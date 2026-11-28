@@ -63,3 +63,12 @@ test('CI-WATCHDOG-01 only exact approved test harness blob, ancestry, index and 
  for(const key of ['protectedWorktreeDelta','protectedIndexDelta','protectedUntracked'])rejects(e=>e[key].push('corretor/v2/scan-safe/tests/official-browser.mjs'),/Uncommitted protected sources changed/);
  rejects(e=>e.protectedDelta.push('corretor/v2/scan-safe/processor.mjs'),/Integrated protected sources changed/);
 });
+
+test('CI-WEBKIT-BASELINE-01 preserves exact watchdog ancestor and rejects rollback or arbitrary diagnostic blobs',()=>{
+ assert.equal(assertCorrectionLocalIntegratedEvidence(baseline),true);
+ rejects(e=>e.baselineDiagnosticAnchorAncestor=false,/historical watchdog pin or ancestry/);
+ rejects(e=>e.baselineDiagnosticAnchorBlob=e.harnessAnchorBlob,/historical watchdog pin or ancestry/);
+ rejects(e=>e.baselineDiagnosticAnchorMode='100755',/historical watchdog pin or ancestry/);
+ for(const key of ['harnessHeadBlob','harnessIndexBlob','harnessWorktreeBlob'])rejects(e=>e[key]=e.baselineDiagnosticAnchorBlob,/Watchdog harness changed/);
+ rejects(e=>e.protectedDelta.push('corretor/v2/scan-safe/worker.mjs'),/Integrated protected sources changed/);
+});

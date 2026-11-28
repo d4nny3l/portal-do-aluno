@@ -19,6 +19,7 @@ export function assertCompleteReport(report){
  assert.deepEqual(report.results.filter(x=>x.directReplacementAccepted).map(x=>x.name),['chromium','webkit']);
  for(const name of ['chromium','webkit'])assert.deepEqual(report.results.filter(x=>x.name===name&&x.geometry).map(x=>x.width),[320,390,768,1440]);
  assert.equal(report.serverClosed,true);assert.equal(report.cleanupComplete,true);assert.deepEqual(report.errors,[]);assert.deepEqual(report.cleanupErrors,[]);
+ for(const name of ['chromium','webkit'])assertBaselineTrace(report.baselineDiagnostics?.[name]);
 }
 export function createWatchdog(out,report,{operationMs=30000,cleanupMs=30000}={}){
  mkdirSync(out,{recursive:true});
@@ -43,9 +44,68 @@ export function createWatchdog(out,report,{operationMs=30000,cleanupMs=30000}={}
  const drain=async from=>{for(const resource of resources.slice(from).reverse()){try{await close(resource)}catch{/* recorded; continue closing other resources */}}};
  return {event,op,fail,add,close,drain,checkpoint,mark:()=>resources.length,resetLoss:()=>{lost=null;},resources};
 }
+// CI-WEBKIT-BASELINE-01: observation only. All suboperations run inside the
+// original single page.evaluate with its original total 30s deadline.
+// No added await, media property changes, retries, gesture or playback fallback.
+const baselineOrder=[
+ ['BEGIN','dom'],['END','dom'],['BEGIN','getUserMedia'],['END','getUserMedia'],
+ ['BEGIN','srcObject'],['END','srcObject'],['BEGIN','video.play'],['END','video.play'],
+ ['BEGIN','fixture.show'],['BEGIN','image.decode'],['END','image.decode'],['END','fixture.show'],
+ ['BEGIN','grade-dom'],['END','grade-dom']
+];
+export function assertBaselineTrace(records){
+ assert.ok(Array.isArray(records),'baseline trace missing');
+ assert.deepEqual(records.filter(x=>x.state!=='MEDIA').map(x=>[x.state,x.step]),baselineOrder,'baseline suboperations must complete in original order');
+}
+export function pendingBaselineStep(records){
+ const stack=[];
+ for(const e of records??[]){
+  if(e.state==='BEGIN')stack.push(e.step);
+  else if(e.state==='END'&&stack.at(-1)===e.step)stack.pop();
+ }
+ return stack.at(-1)??null;
+}
+// Serializable Playwright page function. Console emission is synchronous and
+// transported independently of the pending evaluate promise. No real data.
+export async function prepareHistoricalBaseline(src){
+ const v=document.getElementById('video');
+ let acquired=null;
+ const emit=(state,step,extra={})=>{
+  const stream=v?.srcObject??acquired;
+  const snapshot={visibilityState:document.visibilityState,hasFocus:document.hasFocus(),
+   video:v?{readyState:v.readyState,networkState:v.networkState,paused:v.paused,muted:v.muted,
+    autoplay:v.autoplay,playsInline:v.playsInline,videoWidth:v.videoWidth,videoHeight:v.videoHeight,
+    hasSrcObject:!!v.srcObject,errorCode:v.error?.code??null}:null,
+   streamActive:stream?.active??null,
+   tracks:(stream?.getTracks?.()??[]).map(t=>({kind:t.kind,readyState:t.readyState,enabled:t.enabled,muted:t.muted}))};
+  console.log('SALTA_BASELINE_TRACE '+JSON.stringify({state,step,snapshot,...extra}));
+ };
+ const mediaEvents=['loadedmetadata','loadeddata','canplay','playing','waiting','pause','stalled','error'];
+ const mediaEvent=e=>emit('MEDIA',e.type);
+ for(const type of mediaEvents)v?.addEventListener(type,mediaEvent);
+ try{
+  emit('BEGIN','dom');
+  document.getElementById('loading').hidden=true;document.body.classList.add('salta-auth-ready');
+  document.querySelectorAll('.module-view').forEach(e=>e.classList.toggle('active',e.id==='corrigir'));
+  document.getElementById('cameraStage').hidden=false;
+  emit('END','dom');
+  emit('BEGIN','getUserMedia');
+  acquired=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+  emit('END','getUserMedia');
+  emit('BEGIN','srcObject');v.srcObject=acquired;emit('END','srcObject');
+  emit('BEGIN','video.play');await v.play();emit('END','video.play');
+  emit('BEGIN','fixture.show');
+  await window.__scanFixture.show(src,(state,step,extra)=>emit(state,step,extra));
+  emit('END','fixture.show');
+  emit('BEGIN','grade-dom');
+  document.getElementById('cameraGrade').hidden=false;
+  document.getElementById('cameraGradeValue').textContent='1,00';
+  emit('END','grade-dom');
+ }finally{for(const type of mediaEvents)v?.removeEventListener(type,mediaEvent);}
+}
 async function runOfficial(){
  const out=process.env.SALTA_SCAN_EVIDENCE||path.join(root,'tmp/scan-safe-browser');
- const report={synthetic:true,productionRequests:0,physicalCamera:false,status:'RUNNING',sourceHead:null,sourceHashes:{},versions:{},results:[],errors:[],cleanupErrors:[],completedEngines:[],completedCycles:[],serverClosed:false};
+ const report={synthetic:true,productionRequests:0,physicalCamera:false,status:'RUNNING',sourceHead:null,sourceHashes:{},versions:{},results:[],errors:[],cleanupErrors:[],completedEngines:[],completedCycles:[],serverClosed:false,baselineDiagnostics:{},baselineFailures:[]};
  const watchdog=createWatchdog(out,report),{op,event}=watchdog;
  let primary=null;
  try{
@@ -57,6 +117,7 @@ async function runOfficial(){
 const types={'.html':'text/html','.css':'text/css','.mjs':'text/javascript','.js':'text/javascript','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.gz':'application/gzip'};
 const reference='195585572bdcefee809981aada4ee7614b7e023f';
 const baseline=execFileSync('git',['show',reference+':plataforma/corretor-v2.html'],{cwd:root,encoding:'utf8',timeout:15000}).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
+report.baselineReference={commit:reference,htmlSha256:createHash('sha256').update(baseline).digest('hex'),fixture:'corretor/v2/scan-safe/validation/moderate-A.png'};
 const server=createServer(async(req,res)=>{try{
  const name=decodeURIComponent(new URL(req.url,'http://localhost').pathname),file=path.resolve(root,'.'+name);
  if(name==='/plataforma/__scan_visual_baseline'){res.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});res.end(baseline);return;}
@@ -100,7 +161,11 @@ report.sourceHashes=await op('source-hashes',async()=>Object.fromEntries(await P
     const ctx=canvas.getContext('2d');let image=null,timer=null,stream=null,offset=120,blocked=false;
     const fixture={requests:[],constraints:[],stopped:0};
     const draw=()=>{ctx.fillStyle=blocked?'#000':'#253343';ctx.fillRect(0,0,1000,1500);if(!blocked){ctx.fillStyle='#394757';ctx.fillRect(0,240,42,300);ctx.fillRect(958,645,42,375);ctx.fillRect(200,0,230,63);ctx.fillRect(570,1437,230,63);}if(image&&!blocked)ctx.drawImage(image,offset,100,760,1075);stream?.getVideoTracks()[0]?.requestFrame?.();};
-    fixture.show=async src=>{offset=120;blocked=false;if(!src){image=null;draw();return;}const next=new Image();next.src=src;await next.decode();image=next;draw();};
+    fixture.show=async (src,trace)=>{offset=120;blocked=false;if(!src){image=null;draw();return;}const next=new Image();next.src=src;
+     trace?.('BEGIN','image.decode',{image:{complete:next.complete,naturalWidth:next.naturalWidth,naturalHeight:next.naturalHeight}});
+     await next.decode();
+     trace?.('END','image.decode',{image:{complete:next.complete,naturalWidth:next.naturalWidth,naturalHeight:next.naturalHeight}});
+     image=next;draw();};
     fixture.cover=value=>{blocked=value;draw();};
     fixture.cleanup=()=>{clearInterval(timer);fixture.stopPerformance?.();for(const track of stream?.getTracks()||[])if(track.readyState!=='ended')track.stop();image=null;return (stream?.getTracks()||[]).every(track=>track.readyState==='ended');};
     // Observe actual translated paper pixels before the exposed original desk.
@@ -157,14 +222,23 @@ report.sourceHashes=await op('source-hashes',async()=>Object.fromEntries(await P
    const before=await op("c.newPage:L155",()=>c.newPage());
    const baselineResource=watchdog.add(name+':baseline-page',async()=>{if(!before.isClosed()){assert.equal(await before.evaluate(()=>window.__scanFixture?.cleanup()??true),true);await before.close();assert.equal(before.isClosed(),true);}});
    await op("before.goto:L157",()=>before.goto(origin+'/plataforma/__scan_visual_baseline'));
-   await op("before.evaluate:L158",()=>before.evaluate(async src=>{
-    document.getElementById('loading').hidden=true;document.body.classList.add('salta-auth-ready');
-    document.querySelectorAll('.module-view').forEach(e=>e.classList.toggle('active',e.id==='corrigir'));
-    const v=document.getElementById('video');document.getElementById('cameraStage').hidden=false;
-    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});await v.play();
-    await window.__scanFixture.show(src);document.getElementById('cameraGrade').hidden=false;
-    document.getElementById('cameraGradeValue').textContent='1,00';
-   },origin+'/corretor/v2/scan-safe/validation/moderate-A.png'));
+   const baselineTrace=report.baselineDiagnostics[name]=[];
+   const onBaselineConsole=message=>{
+    const prefix='SALTA_BASELINE_TRACE ',text=message.text();
+    if(!text.startsWith(prefix))return;
+    const item=JSON.parse(text.slice(prefix.length));
+    baselineTrace.push(item);
+    event(item.state,'baseline:'+item.step,{snapshot:item.snapshot,...(item.image?{image:item.image}:{})});
+   };
+   before.on('console',onBaselineConsole);
+   try{
+    await op("before.evaluate:L158",()=>before.evaluate(prepareHistoricalBaseline,origin+'/corretor/v2/scan-safe/validation/moderate-A.png'),30000);
+    assertBaselineTrace(baselineTrace);
+   }catch(error){
+    const failure={engine:name,pendingStep:pendingBaselineStep(baselineTrace),lastTrace:baselineTrace.at(-1)??null,error:String(error.message??error)};
+    report.baselineFailures.push(failure);event('FAIL','baseline-diagnostic',{failure});throw error;
+   }finally{before.off('console',onBaselineConsole);}
+
    const native=await op("p.evaluate:L166",()=>p.evaluate(()=>({w:document.querySelector('#video').videoWidth,h:document.querySelector('#video').videoHeight,requests:window.__scanFixture.requests,constraints:window.__scanFixture.constraints})));
    assert.equal(native.requests.length,1);assert.equal(native.requests[0].video.facingMode,'environment');
    for(const width of [320,390,768,1440]){

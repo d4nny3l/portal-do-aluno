@@ -34,15 +34,31 @@ const oldWorkflow=g('show',repaired+':.github/workflows/test-corretor-integrated
 git('node',['--test','scripts/verify-camera-harness-selection.test.mjs'],{stdio:'inherit'});console.log('P0 camera selection scope PASS; #141 repair and all other sources byte-exact; selector counterexamples executed.');
 
  // CI-WATCHDOG-01, authorization #7244702718: exact six paths, no other delta.
+ const watchdogPin='cc2658bcf94f3669ff658038435ab940544ee83e';
  const watchdogPaths=new Set([".github/workflows/test-corretor-integrated.yml","scripts/verify-correction-local-scope.mjs","corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs","scripts/verify-design-salta-06.mjs","scripts/verify-camera-harness-selection.test.mjs","corretor/v2/scan-safe/tests/official-browser.mjs"]);
- g('merge-base','--is-ancestor',selectorPin,'HEAD');
- const watchdogDelta=g('diff','--no-renames','--name-only',selectorPin,'HEAD','--').split('\n').filter(Boolean);
+ g('merge-base','--is-ancestor',selectorPin,watchdogPin);
+ const watchdogDelta=g('diff','--no-renames','--name-only',selectorPin,watchdogPin,'--').split('\n').filter(Boolean);
  assert.equal(watchdogDelta.length,watchdogPaths.size);assert.ok(watchdogDelta.every(p=>watchdogPaths.has(p)),watchdogDelta.join('\n'));
- g('diff','--check',selectorPin,'HEAD');
+ g('diff','--check',selectorPin,watchdogPin);
  const watchdogRest=[...watchdogPaths].map(p=>':(exclude)'+p);
- assert.equal(g('diff','--no-ext-diff','--name-only',selectorPin,'HEAD','--','.',...watchdogRest).trim(),'');
+ assert.equal(g('diff','--no-ext-diff','--name-only',selectorPin,watchdogPin,'--','.',...watchdogRest).trim(),'');
  assert.equal(g('diff','--no-ext-diff','--name-only','HEAD','--','.',...watchdogRest).trim(),'');
  assert.equal(g('diff','--cached','--name-only','HEAD','--','.',...watchdogRest).trim(),'');
- assert.equal(g('rev-parse','HEAD:corretor/v2/scan-safe/tests/official-browser.mjs').trim(),'27eee5bfbfaaac17841198a199b553fc9e93b1aa');
+ assert.equal(g('rev-parse',watchdogPin+':corretor/v2/scan-safe/tests/official-browser.mjs').trim(),'27eee5bfbfaaac17841198a199b553fc9e93b1aa');
  assert.equal(verifyCorrectionLocalIntegrated(),true);
  console.log('CI-WATCHDOG-01 exact six-path incremental scope PASS; remaining sources byte-exact.');
+
+ // CI-WEBKIT-BASELINE-01, Directorate #7245806083. Preserve all previous
+ // visual/guard assertions against their exact historical pins.
+ const diagnosticPaths=new Set(["corretor/v2/scan-safe/tests/official-browser.mjs","scripts/verify-correction-local-scope.mjs","corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs","scripts/verify-design-salta-06.mjs","scripts/verify-camera-harness-selection.test.mjs"]);
+ g('merge-base','--is-ancestor',watchdogPin,'HEAD');
+ const diagnosticDelta=g('diff','--no-renames','--name-only',watchdogPin,'HEAD','--').split('\n').filter(Boolean);
+ assert.equal(diagnosticDelta.length,diagnosticPaths.size);assert.ok(diagnosticDelta.every(p=>diagnosticPaths.has(p)),diagnosticDelta.join('\n'));
+ g('diff','--check',watchdogPin,'HEAD');
+ const diagnosticRest=[...diagnosticPaths].map(p=>':(exclude)'+p);
+ assert.equal(g('diff','--no-ext-diff','--name-only',watchdogPin,'HEAD','--','.',...diagnosticRest).trim(),'');
+ assert.equal(g('diff','--no-ext-diff','--name-only','HEAD','--','.',...diagnosticRest).trim(),'');
+ assert.equal(g('diff','--cached','--name-only','HEAD','--','.',...diagnosticRest).trim(),'');
+ assert.equal(g('rev-parse','HEAD:corretor/v2/scan-safe/tests/official-browser.mjs').trim(),'a169a4214f6686b892f4280fb8b1abe0138b8b73');
+ assert.equal(verifyCorrectionLocalIntegrated(),true);
+ console.log('CI-WEBKIT-BASELINE-01 five-path observation-only scope PASS; workflow and all other sources byte-exact.');
