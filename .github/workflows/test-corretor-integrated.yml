@@ -78,11 +78,27 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/salta-camera-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.65.1
           node "$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/cli.js" install --with-deps chromium webkit
-          if node scripts/verify-correction-local-scope.mjs || node scripts/verify-scan-integration-scope.mjs; then
+          node --test scripts/verify-camera-harness-selection.test.mjs
+          # BEGIN camera harness selection (tested verbatim)
+          if git merge-base --is-ancestor b8968b70b7eebbe4d34b29acdb0336ba5e568f20 HEAD; then
+            node --input-type=module -e "import {verifyCorrectionLocalIntegrated} from './scripts/verify-correction-local-scope.mjs'; if (verifyCorrectionLocalIntegrated() !== true) throw Error('Integrated correction integrity not established')"
+            echo 'Camera harness: official Scan Safe (verified post-squash)'
             SALTA_SCAN_CYCLES=100 SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/index.mjs" node corretor/v2/scan-safe/tests/official-browser.mjs
           else
-            SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/index.mjs" node scripts/verify-camera-focus-browser.mjs
+            ancestry_status=$?
+            if [ "$ancestry_status" -ne 1 ]; then
+              echo "Cannot determine integrated squash ancestry (exit $ancestry_status)" >&2
+              exit "$ancestry_status"
+            fi
+            if node scripts/verify-correction-local-scope.mjs || node scripts/verify-scan-integration-scope.mjs; then
+              echo 'Camera harness: official Scan Safe (authorized historical scope)'
+              SALTA_SCAN_CYCLES=100 SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/index.mjs" node corretor/v2/scan-safe/tests/official-browser.mjs
+            else
+              echo 'Camera harness: legacy pre-integration scope'
+              SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/index.mjs" node scripts/verify-camera-focus-browser.mjs
+            fi
           fi
+          # END camera harness selection
       - uses: actions/upload-artifact@v4
         if: always()
         with:
