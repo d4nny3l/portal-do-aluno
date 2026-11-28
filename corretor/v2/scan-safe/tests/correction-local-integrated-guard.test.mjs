@@ -88,3 +88,11 @@ test('CI-WEBKIT-STABILITY-01 pins the observation-only harness and rejects solut
  rejects(e=>e.stabilityAnchorMode='100755',/historical solution pin or ancestry/);
  for(const key of ['harnessHeadBlob','harnessIndexBlob','harnessWorktreeBlob'])rejects(e=>e[key]=e.stabilityAnchorBlob,/Watchdog harness changed/);
 });
+
+test('CI-WEBKIT-BASELINE-ISOLATION-01 pins the isolated harness and rejects stability rollback',()=>{
+ assert.equal(assertCorrectionLocalIntegratedEvidence(baseline),true);
+ rejects(e=>e.isolationAnchorAncestor=false,/historical stability pin or ancestry/);
+ rejects(e=>e.isolationAnchorBlob=e.stabilityAnchorBlob,/historical stability pin or ancestry/);
+ rejects(e=>e.isolationAnchorMode='100755',/historical stability pin or ancestry/);
+ for(const key of ['harnessHeadBlob','harnessIndexBlob','harnessWorktreeBlob'])rejects(e=>e[key]=e.isolationAnchorBlob,/Watchdog harness changed/);
+});

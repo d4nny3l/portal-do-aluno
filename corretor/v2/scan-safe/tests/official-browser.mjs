@@ -9,6 +9,40 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {CASES,modelFor,svgFor} from '../validation/optical-corpus.mjs';
 const root=fileURLToPath(new URL('../../../../',import.meta.url));
+// CI-WEBKIT-BASELINE-ISOLATION-01: exact comparison across independent WebKit sessions.
+export function compareHistoricalGeometry(geometry,prior){
+ assert.deepEqual({left:geometry.grade.x-geometry.stage.x,bottom:geometry.stage.y+geometry.stage.h-geometry.grade.y-geometry.grade.h,w:geometry.grade.w,h:geometry.grade.h,font:geometry.font,weight:'800',align:'center'},prior,'grade placement and typography match the frozen official UI');
+}
+export function assertIsolatedBaseline(report){
+ const b=report.isolatedBaseline;
+ assert.ok(b&&b.status==='COMPLETE','isolated WebKit baseline missing');
+ assert.equal(b.version,report.versions.webkit,'same engine version');
+ assert.equal(b.officialStartedAfterClose,true,'official session must start after baseline cleanup');
+ assert.ok(Number.isFinite(b.closedAt)&&Number.isFinite(b.officialLaunchAt)&&b.officialLaunchAt>=b.closedAt,'historical cleanup must precede official launch');
+ assert.equal(b.officialStatus,'COMPLETE');assert.deepEqual(report.sessionFailures,[]);
+ assert.deepEqual(b.resourcesClosed,['webkit:historical:browser','webkit:historical:context','webkit:historical:baseline-page']);
+ assert.equal(b.streamClosed,true);assert.equal(b.cameraRequests,1);assert.equal(b.trackCount,1);
+ assert.equal(report.baselineReference?.commit,'195585572bdcefee809981aada4ee7614b7e023f');
+ assert.equal(report.baselineReference?.htmlSha256,'71efb73c4f78587c9d0b0cf312e754c458a7d89336e5fcd9a058c58fac1219e5');
+ assert.equal(report.baselineReference?.fixture,'corretor/v2/scan-safe/validation/moderate-A.png');
+ assert.match(report.baselineReference?.fixtureSha256??'',/^[a-f0-9]{64}$/);
+ assert.equal(report.baselineReference?.cssSha256,report.sourceHashes?.['plataforma/corretor-v2.css']);
+ assert.match(report.baselineReference?.cssSha256??'',/^[a-f0-9]{64}$/);
+ const played=report.baselineDiagnostics?.webkit?.find(x=>x.state==='END'&&x.step==='video.play')?.snapshot;
+ assert.ok(report.baselineDiagnostics.webkit.some(x=>x.state==='MEDIA'&&x.step==='play-resolved'),'historical play promise must resolve');
+ assert.ok(played?.video?.receivedFrames>0,'historical video must receive a native frame');
+ assert.ok(played?.fixture?.draws>0&&played?.fixture?.frameRequests>0,'historical frame delivery evidence missing');
+ assert.deepEqual(b.geometry.map(x=>x.width),[320,390,768,1440]);
+ const official=report.results.filter(x=>x.name==='webkit'&&x.geometry);
+ assert.equal(official.length,4);
+ for(const [i,row] of b.geometry.entries()){
+  assert.match(row.screenshotSha256,/^[a-f0-9]{64}$/);
+  assert.equal(row.screenshot,'webkit-'+row.width+'-before.png');
+  assert.equal(official[i].width,row.width);assert.equal(official[i].comparisonPassed,true);
+  assert.match(official[i].screenshotSha256,/^[a-f0-9]{64}$/);
+  compareHistoricalGeometry(official[i].geometry,row.prior);
+ }
+}
 // CI-WATCHDOG-01: test-only supervision; no runtime changes.
 export function assertCompleteReport(report){
  assert.deepEqual(report.completedEngines,['chromium','webkit']);
@@ -21,6 +55,7 @@ export function assertCompleteReport(report){
  assert.equal(report.serverClosed,true);assert.equal(report.cleanupComplete,true);assert.deepEqual(report.errors,[]);assert.deepEqual(report.cleanupErrors,[]);
  for(const name of ['chromium','webkit'])assertBaselineTrace(report.baselineDiagnostics?.[name]);
  assertCaptureTrace(report.captureDiagnostics?.webkit);
+ assertIsolatedBaseline(report);
 }
 export function createWatchdog(out,report,{operationMs=30000,cleanupMs=30000}={}){
  mkdirSync(out,{recursive:true});
@@ -109,15 +144,18 @@ export function pendingBaselineStep(records){
 }
 // Serializable Playwright page function. Console emission is synchronous and
 // transported independently of the pending evaluate promise. No real data.
-export async function prepareHistoricalBaseline(src){
+export async function prepareHistoricalBaseline(input){
+ const src=typeof input==='string'?input:input.src,isolated=typeof input!=='string'&&input.isolated;
  const v=document.getElementById('video');
- let acquired=null;
+ let acquired=null,presented=0,frameCallback=null,sampleTimer=null;
+ const received=()=>Math.max(presented,v?.getVideoPlaybackQuality?.()?.totalVideoFrames??0,v?.webkitDecodedFrameCount??0);
  const emit=(state,step,extra={})=>{
   const stream=v?.srcObject??acquired;
   const snapshot={visibilityState:document.visibilityState,hasFocus:document.hasFocus(),
    video:v?{readyState:v.readyState,networkState:v.networkState,paused:v.paused,muted:v.muted,
     autoplay:v.autoplay,playsInline:v.playsInline,videoWidth:v.videoWidth,videoHeight:v.videoHeight,
-    hasSrcObject:!!v.srcObject,errorCode:v.error?.code??null}:null,
+    hasSrcObject:!!v.srcObject,errorCode:v.error?.code??null,...(isolated?{receivedFrames:received(),currentTime:v.currentTime}: {})}:null,
+   ...(isolated?{fixture:window.__scanFixture.frameEvidence()}:{}),
    streamActive:stream?.active??null,
    tracks:(stream?.getTracks?.()??[]).map(t=>({kind:t.kind,readyState:t.readyState,enabled:t.enabled,muted:t.muted}))};
   console.log('SALTA_BASELINE_TRACE '+JSON.stringify({state,step,snapshot,...extra}));
@@ -138,16 +176,24 @@ export async function prepareHistoricalBaseline(src){
   emit('BEGIN','fixture.show');
   await window.__scanFixture.show(src,(state,step,extra)=>emit(state,step,extra));
   emit('END','fixture.show');
-  emit('BEGIN','video.play');await v.play();emit('END','video.play');
+  if(isolated){
+   if(v.requestVideoFrameCallback)frameCallback=v.requestVideoFrameCallback(()=>{presented++;emit('MEDIA','frame-presented');});
+   sampleTimer=setInterval(()=>emit('MEDIA','frame-sample'),1000);
+  }
+  emit('BEGIN','video.play');await v.play();
+  if(isolated)emit('MEDIA','play-resolved');
+  // No second deadline: receipt of a real frame remains inside the original 30s evaluate.
+  if(isolated)while(received()<1)await new Promise(resolve=>setTimeout(resolve,33));
+  emit('END','video.play');
   emit('BEGIN','grade-dom');
   document.getElementById('cameraGrade').hidden=false;
   document.getElementById('cameraGradeValue').textContent='1,00';
   emit('END','grade-dom');
- }finally{for(const type of mediaEvents)v?.removeEventListener(type,mediaEvent);}
+ }finally{if(sampleTimer!==null)clearInterval(sampleTimer);if(frameCallback!==null)v.cancelVideoFrameCallback?.(frameCallback);for(const type of mediaEvents)v?.removeEventListener(type,mediaEvent);}
 }
 async function runOfficial(){
  const out=process.env.SALTA_SCAN_EVIDENCE||path.join(root,'tmp/scan-safe-browser');
- const report={synthetic:true,productionRequests:0,physicalCamera:false,status:'RUNNING',sourceHead:null,sourceHashes:{},versions:{},results:[],errors:[],cleanupErrors:[],completedEngines:[],completedCycles:[],serverClosed:false,baselineDiagnostics:{},baselineFailures:[],captureDiagnostics:{},independentBaseline:{}};
+ const report={synthetic:true,productionRequests:0,physicalCamera:false,status:'RUNNING',sourceHead:null,sourceHashes:{},versions:{},results:[],errors:[],cleanupErrors:[],completedEngines:[],completedCycles:[],serverClosed:false,baselineDiagnostics:{},baselineFailures:[],captureDiagnostics:{},isolatedBaseline:null,sessionFailures:[]};
  const watchdog=createWatchdog(out,report),{op,event}=watchdog;
  let primary=null;
  try{
@@ -174,19 +220,18 @@ const model=modelFor(CASES.find(c=>c.id==='moderate-A'));
 const inputs=['plataforma/corretor-v2.html','plataforma/corretor-v2.css','corretor/v2/assessments/block-scoring.mjs',
  'corretor/v2/scan-safe/camera.mjs','corretor/v2/scan-safe/processor.mjs','corretor/v2/scan-safe/worker.mjs','corretor/v2/scan-safe/worker-client.mjs','corretor/v2/scan-safe/session.mjs'];
 report.sourceHashes=await op('source-hashes',async()=>Object.fromEntries(await Promise.all(inputs.map(async file=>[file,createHash('sha256').update(await readFile(path.join(root,file))).digest('hex')]))));
+report.baselineReference.cssSha256=report.sourceHashes['plataforma/corretor-v2.css'];
+report.baselineReference.fixtureSha256=await op('reference-fixture-hash',async()=>createHash('sha256').update(await readFile(path.join(root,report.baselineReference.fixture))).digest('hex'));
 
- for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]){
-  report.engine=name;report.cycle=null;watchdog.resetLoss();event('BEGIN','engine');
-  const mark=watchdog.mark();let engineError=null;
-  try{
+ const openSession=async(name,engine,label)=>{
    const browser=await op("engine.launch:L77",()=>engine.launch({headless:true,timeout:30000}));
    let closing=false;
-   watchdog.add(name+':browser',async()=>{closing=true;await browser.close();assert.equal(browser.isConnected(),false);});
+   watchdog.add(label+':browser',async()=>{closing=true;await browser.close();assert.equal(browser.isConnected(),false);});
    browser.on('disconnected',()=>{if(!closing)watchdog.fail(Error('Unexpected browser loss: '+name));});
-   report.versions[name]=browser.version();
+
    const c=await op("browser.newContext:L82",()=>browser.newContext({viewport:{width:390,height:844},locale:'pt-BR',serviceWorkers:'block'}));
    c.setDefaultTimeout(30000);c.setDefaultNavigationTimeout(30000);
-   watchdog.add(name+':context',()=>c.close());
+   watchdog.add(label+':context',async()=>{await c.close();assert.equal(browser.contexts().includes(c),false);});
    await op("c.route:L85",()=>c.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url());if(u.origin===origin)return route.continue();
     if(u.origin==='https://salta-stats.dannyel-moises.workers.dev'){
@@ -223,6 +268,73 @@ report.sourceHashes=await op('source-hashes',async()=>Object.fromEntries(await P
      timer=setInterval(draw,33);return stream;
     }}});window.__scanFixture=fixture;
    }));
+   return {browser,c};
+ };
+ const openHistoricalBaseline=async(name,c,label,isolated=false)=>{
+   if(isolated)assert.equal(c.pages().length,0,'isolated baseline context must start without other pages');
+   const before=await op("c.newPage:L155",()=>c.newPage());
+   if(isolated)assert.equal(c.pages().length,1,'isolated baseline context must have exactly one page');
+   const baselineResource=watchdog.add(label+':baseline-page',async()=>{if(!before.isClosed()){const closed=await before.evaluate(()=>window.__scanFixture?.cleanup()??true);assert.equal(closed,true);if(isolated)report.isolatedBaseline.streamClosed=closed;await before.close();assert.equal(before.isClosed(),true);}});
+   await op("before.goto:L157",()=>before.goto(origin+'/plataforma/__scan_visual_baseline'));
+   const baselineTrace=report.baselineDiagnostics[name]=[];
+   const onBaselineConsole=message=>{
+    const prefix='SALTA_BASELINE_TRACE ',text=message.text();
+    if(!text.startsWith(prefix))return;
+    const item=JSON.parse(text.slice(prefix.length));
+    baselineTrace.push(item);
+    event(item.state,'baseline:'+item.step,{snapshot:item.snapshot,...(item.image?{image:item.image}:{})});
+   };
+   before.on('console',onBaselineConsole);
+   try{
+    await op("before.evaluate:L158",()=>before.evaluate(prepareHistoricalBaseline,isolated?{src:origin+'/corretor/v2/scan-safe/validation/moderate-A.png',isolated:true}:origin+'/corretor/v2/scan-safe/validation/moderate-A.png'),30000);
+    assertBaselineTrace(baselineTrace);
+    if(isolated){const evidence=await op('historical:stream-evidence',()=>before.evaluate(()=>({requests:window.__scanFixture.requests.length,tracks:document.querySelector('#video').srcObject.getVideoTracks().length})));assert.equal(evidence.requests,1);assert.equal(evidence.tracks,1);report.isolatedBaseline.cameraRequests=evidence.requests;report.isolatedBaseline.trackCount=evidence.tracks;}
+   }catch(error){
+    const failure={engine:name,pendingStep:pendingBaselineStep(baselineTrace),lastTrace:baselineTrace.at(-1)??null,error:String(error.message??error)};
+    report.baselineFailures.push(failure);event('FAIL','baseline-diagnostic',{failure});throw error;
+   }finally{before.off('console',onBaselineConsole);}
+
+   return {before,baselineResource};
+ };
+ const historicalGeometry=()=>{const s=document.getElementById('cameraStage').getBoundingClientRect(),g=document.getElementById('cameraGrade').getBoundingClientRect(),t=getComputedStyle(document.getElementById('cameraGradeValue'));return{left:g.x-s.x,bottom:s.bottom-g.bottom,w:g.width,h:g.height,font:t.fontSize,weight:t.fontWeight,align:t.textAlign};};
+ const isolatedHistorical=async(engine)=>{
+  const name='webkit',label='webkit:historical',mark=watchdog.mark();
+  const b=report.isolatedBaseline={status:'RUNNING',geometry:[],resourcesClosed:[],streamClosed:false,officialStartedAfterClose:false};
+  let error=null;event('BEGIN','isolated-historical-session');
+  try{
+   const {browser,c}=await openSession(name,engine,label);b.version=browser.version();
+   const {before,baselineResource}=await openHistoricalBaseline(name,c,label,true);
+   for(const width of [320,390,768,1440]){
+    await op("before.setViewportSize:L172",()=>before.setViewportSize({width,height:1000}));
+    const prior=await op("before.evaluate:L173",()=>before.evaluate(historicalGeometry));
+    const screenshot=name+'-'+width+'-before.png';
+    const pixels=await op("before.locator:L175",()=>before.locator('#cameraStage').screenshot({path:path.join(out,screenshot)}));
+    b.geometry.push({width,prior,screenshot,screenshotSha256:createHash('sha256').update(pixels).digest('hex')});
+    event('OBSERVE','isolated-historical-geometry',{width,prior});
+   }
+   await watchdog.close(baselineResource);
+  }catch(e){error=e;report.sessionFailures.push({session:label,error:String(e.message??e)});event('FAIL','isolated-historical-session',{error:String(e.message??e)});}
+  finally{
+   await watchdog.drain(mark);const resources=watchdog.resources.slice(mark);
+   b.resourcesClosed=resources.filter(x=>x.closed).map(x=>x.name);
+   if(resources.some(x=>!x.closed)&&!error)error=Error('Historical cleanup failed');
+   b.closedAt=Date.now();b.status=error?'FAIL':'COMPLETE';event(error?'FAIL':'END','isolated-historical-cleanup',{resourcesClosed:b.resourcesClosed,streamClosed:b.streamClosed});
+  }
+  return {error,closed:watchdog.resources.slice(mark).every(x=>x.closed)};
+ };
+ for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]){
+  report.engine=name;report.cycle=null;watchdog.resetLoss();event('BEGIN','engine');
+  let historicalError=null;
+  if(name==='webkit'){
+   const historical=await isolatedHistorical(engine);historicalError=historical.error;
+   if(!historical.closed)throw historicalError??Error('Historical session not closed; official session forbidden');
+   watchdog.resetLoss();report.isolatedBaseline.officialStartedAfterClose=true;report.isolatedBaseline.officialLaunchAt=Date.now();report.isolatedBaseline.officialStatus='RUNNING';event('BEGIN','official-session-after-historical-cleanup');
+  }
+  const mark=watchdog.mark();let engineError=null;
+  try{
+   const {browser,c}=await openSession(name,engine,name);
+   report.versions[name]=browser.version();
+   if(name==='webkit'&&report.isolatedBaseline?.version)assert.equal(browser.version(),report.isolatedBaseline.version);
    const p=await op("c.newPage:L116",()=>c.newPage());p.on('pageerror',e=>report.errors.push(name+': '+e.message));
    const pageResource=watchdog.add(name+':page-fixture',async()=>{if(!p.isClosed())assert.equal(await p.evaluate(()=>window.__scanFixture?.cleanup()??true),true);});
    await op("p.goto:L118",()=>p.goto(url));await op("p.waitForFunction:L118",()=>p.waitForFunction(()=>document.body.classList.contains('salta-auth-ready')));
@@ -253,30 +365,6 @@ report.sourceHashes=await op('source-hashes',async()=>Object.fromEntries(await P
     if(provisional)assert.equal(await op("p.locator:L143",()=>p.locator('#photoGrade').innerText()),'Nota provisória 1,00');
     else assert.equal(await op("p.locator:L144",()=>p.locator('#photoGrade').getAttribute('hidden')),'','partial marks stay blocked with pending identity');
    }
-   // The same historical preparation is used for the official comparison and the failure-only independent probe.
-   const openHistoricalBaseline=async()=>{
-   const before=await op("c.newPage:L155",()=>c.newPage());
-   const baselineResource=watchdog.add(name+':baseline-page',async()=>{if(!before.isClosed()){assert.equal(await before.evaluate(()=>window.__scanFixture?.cleanup()??true),true);await before.close();assert.equal(before.isClosed(),true);}});
-   await op("before.goto:L157",()=>before.goto(origin+'/plataforma/__scan_visual_baseline'));
-   const baselineTrace=report.baselineDiagnostics[name]=[];
-   const onBaselineConsole=message=>{
-    const prefix='SALTA_BASELINE_TRACE ',text=message.text();
-    if(!text.startsWith(prefix))return;
-    const item=JSON.parse(text.slice(prefix.length));
-    baselineTrace.push(item);
-    event(item.state,'baseline:'+item.step,{snapshot:item.snapshot,...(item.image?{image:item.image}:{})});
-   };
-   before.on('console',onBaselineConsole);
-   try{
-    await op("before.evaluate:L158",()=>before.evaluate(prepareHistoricalBaseline,origin+'/corretor/v2/scan-safe/validation/moderate-A.png'),30000);
-    assertBaselineTrace(baselineTrace);
-   }catch(error){
-    const failure={engine:name,pendingStep:pendingBaselineStep(baselineTrace),lastTrace:baselineTrace.at(-1)??null,error:String(error.message??error)};
-    report.baselineFailures.push(failure);event('FAIL','baseline-diagnostic',{failure});throw error;
-   }finally{before.off('console',onBaselineConsole);}
-
-    return {before,baselineResource};
-   };
    const importedCount=await op("p.locator:L146",()=>p.locator('#captureHistory li').count());
    const captureTrace=report.captureDiagnostics[name]=[];
    const onCaptureConsole=message=>{
@@ -303,30 +391,12 @@ report.sourceHashes=await op('source-hashes',async()=>Object.fromEntries(await P
     if(observing){try{await op('capture-observe:stop',()=>p.evaluate(()=>window.__scanFixture.captureTrace.stop()),15000);}catch(error){if(!captureError)captureError=error;else event('OBSERVE','capture-observation-error',{error:String(error.message??error)});}finally{p.off('console',onCaptureConsole);}}
    }
    if(observing&&!captureError){try{assertCaptureTrace(captureTrace);}catch(error){captureError=error;}}
-   if(captureError){
-    if(!observing)throw captureError;
-    event('FAIL','capture-primary',{error:String(captureError.message??captureError)});
-    await preserveCaptureFailure(captureError,async()=>{
-     const diagnostic=report.independentBaseline[name]={status:'RUNNING',geometry:[]};event('BEGIN','independent-baseline');
-     const {before,baselineResource}=await openHistoricalBaseline();
-     for(const width of [320,390,768,1440]){
-      await op('independent-baseline:viewport',()=>before.setViewportSize({width,height:1000}));
-      const geometry=await op('independent-baseline:geometry',()=>before.evaluate(()=>{
-       const s=document.getElementById('cameraStage').getBoundingClientRect(),g=document.getElementById('cameraGrade').getBoundingClientRect(),t=getComputedStyle(document.getElementById('cameraGradeValue'));
-       return {stageWidth:s.width,stageHeight:s.height,left:g.x-s.x,bottom:s.bottom-g.bottom,w:g.width,h:g.height,font:t.fontSize,weight:t.fontWeight,align:t.textAlign};
-      }));
-      assert.ok(geometry.stageWidth>0&&geometry.stageHeight>0&&geometry.w>0&&geometry.h>0);
-      assert.equal(geometry.font,'30px');assert.equal(geometry.weight,'800');assert.equal(geometry.align,'center');
-      diagnostic.geometry.push({width,...geometry});event('OBSERVE','independent-baseline:geometry',{width,geometry});
-      await op('independent-baseline:screenshot',()=>before.locator('#cameraStage').screenshot({path:path.join(out,name+'-'+width+'-independent-before.png')}));
-     }
-     await watchdog.close(baselineResource);diagnostic.status='COMPLETE';event('END','independent-baseline');
-    },error=>{report.independentBaseline[name]={...report.independentBaseline[name],status:'FAIL',error:String(error.message??error)};event('FAIL','independent-baseline',{error:String(error.message??error)});});
-   }
+   if(captureError)throw captureError;
    await op("p.waitForFunction:L151",()=>p.waitForFunction(()=>!document.querySelector('#cameraGrade').hidden));
    assert.equal(await op("p.locator:L152",()=>p.locator('#cameraGradeValue').innerText()),'1,00');
    await op("p.evaluate:L153",()=>p.evaluate(()=>window.__scanFixture.show(null)));
-   const {before,baselineResource}=await openHistoricalBaseline();
+   const liveBaseline=name==='chromium'?await openHistoricalBaseline(name,c,name):null;
+   const before=liveBaseline?.before;
 
    const native=await op("p.evaluate:L166",()=>p.evaluate(()=>({w:document.querySelector('#video').videoWidth,h:document.querySelector('#video').videoHeight,requests:window.__scanFixture.requests,constraints:window.__scanFixture.constraints})));
    assert.equal(native.requests.length,1);assert.equal(native.requests[0].video.facingMode,'environment');
@@ -334,14 +404,19 @@ report.sourceHashes=await op('source-hashes',async()=>Object.fromEntries(await P
     await op("p.setViewportSize:L169",()=>p.setViewportSize({width,height:1000}));
     const geometry=await op("p.evaluate:L170",()=>p.evaluate(()=>{const stage=document.querySelector('#cameraStage'),video=document.querySelector('#video'),preview=document.querySelector('#cameraPreview'),grade=document.querySelector('#cameraGrade');const rect=(e)=>{const r=e.getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height};};return{stage:rect(stage),video:rect(video),preview:rect(preview),grade:rect(grade),font:getComputedStyle(document.querySelector('#cameraGradeValue')).fontSize,presentation:stage.classList.contains('canvas-preview')?'canvas':'video'};}));
     assert.ok(Math.abs(geometry.stage.w/geometry.stage.h-native.w/native.h)<.005);assert.equal(geometry.font,'30px');
-    await op("before.setViewportSize:L172",()=>before.setViewportSize({width,height:1000}));
-    const prior=await op("before.evaluate:L173",()=>before.evaluate(()=>{const s=document.getElementById('cameraStage').getBoundingClientRect(),g=document.getElementById('cameraGrade').getBoundingClientRect(),t=getComputedStyle(document.getElementById('cameraGradeValue'));return{left:g.x-s.x,bottom:s.bottom-g.bottom,w:g.width,h:g.height,font:t.fontSize,weight:t.fontWeight,align:t.textAlign};}));
-    assert.deepEqual({left:geometry.grade.x-geometry.stage.x,bottom:geometry.stage.y+geometry.stage.h-geometry.grade.y-geometry.grade.h,w:geometry.grade.w,h:geometry.grade.h,font:geometry.font,weight:'800',align:'center'},prior,'grade placement and typography match the frozen official UI');
-    await op("before.locator:L175",()=>before.locator('#cameraStage').screenshot({path:path.join(out,name+'-'+width+'-before.png')}));
-    await op("p.locator:L176",()=>p.locator('#cameraStage').screenshot({path:path.join(out,name+'-'+width+'.png')}));
-    report.results.push({name,width,geometry});
+    let prior;
+    if(before){
+     await op("before.setViewportSize:L172",()=>before.setViewportSize({width,height:1000}));
+     prior=await op("before.evaluate:L173",()=>before.evaluate(historicalGeometry));
+    }else prior=report.isolatedBaseline.geometry.find(row=>row.width===width)?.prior;
+    let comparisonPassed=false;
+    if(prior){compareHistoricalGeometry(geometry,prior);comparisonPassed=true;}
+    else{assert.ok(historicalError,'missing historical geometry without primary failure');event('OBSERVE','comparison-unavailable',{width});}
+    if(before)await op("before.locator:L175",()=>before.locator('#cameraStage').screenshot({path:path.join(out,name+'-'+width+'-before.png')}));
+    const pixels=await op("p.locator:L176",()=>p.locator('#cameraStage').screenshot({path:path.join(out,name+'-'+width+'.png')}));
+    report.results.push({name,width,geometry,comparisonPassed,screenshotSha256:createHash('sha256').update(pixels).digest('hex')});
    }
-   await watchdog.close(baselineResource);
+   if(liveBaseline)await watchdog.close(liveBaseline.baselineResource);
    const first=await op("p.locator:L180",()=>p.locator('#captureHistory li').first().textContent());
    await op("p.evaluate:L181",()=>p.evaluate(src=>window.__scanFixture.show(src),origin+'/corretor/v2/scan-safe/validation/moderate-A.png'));
    await op("p.waitForFunction:L182",()=>p.waitForFunction(old=>document.querySelector('#captureHistory li').textContent!==old&&!document.getElementById('cameraGrade').hidden,first,{timeout:15000}),15000);
@@ -382,8 +457,11 @@ report.sourceHashes=await op('source-hashes',async()=>Object.fromEntries(await P
    await op("p.locator:L217",()=>p.locator('#camera').click());assert.equal(await op("p.locator:L217",()=>p.locator('#video').evaluate(v=>v.srcObject)),null);
    report.results.push({name,photoGrade,native,directReplacementAccepted:true,withdrawalGateRemoved:true});
    await watchdog.close(pageResource);
-  }catch(e){engineError=e;throw e;}
-  finally{await watchdog.drain(mark);if(!engineError&&report.cleanupErrors.length)throw Error('Engine cleanup failed: '+report.cleanupErrors.join('; '));}
+  }catch(e){engineError=e;report.sessionFailures.push({session:name+':official',error:String(e.message??e)});event('FAIL','official-session',{error:String(e.message??e)});}
+  finally{await watchdog.drain(mark);if(!engineError&&report.cleanupErrors.length)engineError=Error('Engine cleanup failed: '+report.cleanupErrors.join('; '));}
+  if(name==='webkit'){report.isolatedBaseline.officialStatus=engineError?'FAIL':'COMPLETE';event(engineError?'FAIL':'END','official-webkit-session',{status:report.isolatedBaseline.officialStatus});}
+  if(historicalError)throw historicalError;
+  if(engineError)throw engineError;
   report.completedEngines.push(name);event('END','engine');
  }
  assert.deepEqual(report.errors,[]);
