@@ -49,6 +49,10 @@ const pins=Object.freeze({
  'plataforma/avaliacoes-biblioteca.mjs':'7a1316bd37b062dde7a32a2d37cf68fe13cc3da3',
  'plataforma/corretor-v2.html':'cbd32c090562bd59409f97733e75221f725d8ee3'
 });
+const watchdogBase='99fbcc2baf93a1e797085a4a998295bf02985abe';
+const harnessPath='corretor/v2/scan-safe/tests/official-browser.mjs';
+const harnessOld='be6be39e5d75a0ce222bdcb6b401c8b2308f6d53';
+const harnessApproved='27eee5bfbfaaac17841198a199b553fc9e93b1aa';
 const historicProtected=['corretor/v2/omr','corretor/v2/scan-safe',':(exclude)corretor/v2/scan-safe/tests/protected-sources.test.mjs','laboratorio','auth-worker','stats-worker','assessments-service',':(exclude)assessments-service/tests/correction-local-browser.mjs'];
 // Freeze full integrated optical/assessment trees, backend, presentation and
 // private-library transport. Only the two explicitly authorized test files
@@ -73,7 +77,12 @@ export function assertCorrectionLocalIntegratedEvidence(e){
   assert(e.squashBlobs[p]===pin,'Invalid #141 squash pin: '+p);
   assert(e.headBlobs[p]===pin&&e.worktreeBlobs[p]===pin,'Integrated correction module changed or rolled back: '+p);
  }
- assert(e.protectedDelta.length===0,'Integrated protected sources changed: '+e.protectedDelta.join(','));
+ assert(e.harnessAnchorAncestor&&e.harnessSquashBlob===harnessOld&&e.harnessAnchorBlob===harnessOld,'Invalid watchdog historical harness pin or ancestry');
+ assert(e.harnessHeadBlob===harnessApproved&&e.harnessIndexBlob===harnessApproved&&e.harnessWorktreeBlob===harnessApproved,'Watchdog harness changed or rolled back');
+ assert(e.harnessModes.every(mode=>mode==='100644')&&e.harnessModes.length===4,'Watchdog harness mode changed');
+ const unexpected=e.protectedDelta.filter(p=>p!==harnessPath);
+ assert(e.protectedDelta.filter(p=>p===harnessPath).length===1&&unexpected.length===0,'Integrated protected sources changed: '+e.protectedDelta.join(','));
+
  assert(e.protectedWorktreeDelta.length===0&&e.protectedIndexDelta.length===0&&e.protectedUntracked.length===0,'Uncommitted protected sources changed: '+[...e.protectedWorktreeDelta,...e.protectedIndexDelta,...e.protectedUntracked].join(','));
  return true;
 }
@@ -86,6 +95,10 @@ export function collectCorrectionLocalIntegratedEvidence(){
   historicalDelta:diffNames(base,squash),historicalProtectedDelta:diffNames(base,squash,historicProtected),
   baseHtml:show(base,p),squashHtml:show(squash,p),headHtml:show('HEAD',p),worktreeHtml:read(p),
   squashBlobs:blobs(p=>blobAt(squash,p)),headBlobs:blobs(p=>blobAt('HEAD',p)),worktreeBlobs:blobs(fileBlob),
+  // The historical anchor proves provenance; the current HEAD must descend from #141's squash, not a pre-merge PR commit that a later squash discards.
+  harnessAnchorAncestor:ancestor(squash,watchdogBase),harnessSquashBlob:blobAt(squash,harnessPath),harnessAnchorBlob:blobAt(watchdogBase,harnessPath),
+  harnessHeadBlob:blobAt('HEAD',harnessPath),harnessIndexBlob:git('rev-parse',':'+harnessPath),harnessWorktreeBlob:fileBlob(harnessPath),
+  harnessModes:[...([squash,watchdogBase,'HEAD'].map(rev=>git('ls-tree',rev,'--',harnessPath).split(' ')[0])),git('ls-files','--stage','--',harnessPath).split(' ')[0]],
   protectedDelta:diffNames(squash,'HEAD',integratedProtected),
   protectedWorktreeDelta:list('diff','--no-ext-diff','--no-renames','--name-only','-z','HEAD','--',...integratedProtected),
   protectedIndexDelta:list('diff','--cached','--no-ext-diff','--no-renames','--name-only','-z','HEAD','--',...integratedProtected),

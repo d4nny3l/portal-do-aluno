@@ -29,6 +29,7 @@ permissions:
 jobs:
   static-integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,17 +74,44 @@ jobs:
           SALTA_SHARP_MODULE="$RUNNER_TEMP/salta-raster/node_modules/sharp/dist/index.cjs" node scripts/verify-card-header-raster.mjs
           SALTA_SHARP_MODULE="$RUNNER_TEMP/salta-raster/node_modules/sharp/dist/index.cjs" node scripts/verify-camera-geometry.mjs
           SALTA_SHARP_MODULE="$RUNNER_TEMP/salta-raster/node_modules/sharp/dist/index.cjs" node scripts/verify-camera-focus-raster.mjs
-      - name: Camera flow in isolated Chromium and WebKit (synthetic MediaStream, not a physical camera)
-        if: always() && hashFiles('tmp/camera-focus-evidence/a4-v2-manifest.json') != ''
+      - name: Install-Playwright
+        id: install-playwright
+        if: always() && !cancelled()
+        timeout-minutes: 11
         run: |
-          npm install --prefix "$RUNNER_TEMP/salta-camera-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.65.1
-          node "$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/cli.js" install --with-deps chromium webkit
-          node --test scripts/verify-camera-harness-selection.test.mjs
+          set -Eeuo pipefail
+          mkdir -p tmp/scan-safe-browser
+          printf 'BEGIN %s\n' "$(date -u +%FT%TZ)" | tee tmp/scan-safe-browser/Install-Playwright.log
+          trap 'rc=$?; printf "END %s exit=%s\n" "$(date -u +%FT%TZ)" "$rc" | tee -a tmp/scan-safe-browser/Install-Playwright.log; exit "$rc"' EXIT
+          test -s tmp/camera-focus-evidence/a4-v2-manifest.json
+          timeout --signal=TERM --kill-after=5s 595s npm install --prefix "$RUNNER_TEMP/salta-camera-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.65.1 2>&1 | tee -a tmp/scan-safe-browser/Install-Playwright.log
+      - name: Install-Chromium-WebKit
+        id: install-browsers
+        if: "!cancelled() && steps.install-playwright.conclusion == 'success'"
+        timeout-minutes: 11
+        run: |
+          set -Eeuo pipefail
+          mkdir -p tmp/scan-safe-browser
+          printf 'BEGIN %s\n' "$(date -u +%FT%TZ)" | tee tmp/scan-safe-browser/Install-Chromium-WebKit.log
+          trap 'rc=$?; printf "END %s exit=%s\n" "$(date -u +%FT%TZ)" "$rc" | tee -a tmp/scan-safe-browser/Install-Chromium-WebKit.log; exit "$rc"' EXIT
+          timeout --signal=TERM --kill-after=5s 595s node "$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/cli.js" install --with-deps chromium webkit 2>&1 | tee -a tmp/scan-safe-browser/Install-Chromium-WebKit.log
+      - name: Camera flow in isolated Chromium and WebKit (synthetic MediaStream, not a physical camera)
+        if: "!cancelled() && steps.install-browsers.conclusion == 'success'"
+        timeout-minutes: 47
+        env:
+          SALTA_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p tmp/scan-safe-browser
+          printf 'BEGIN %s\n' "$(date -u +%FT%TZ)" | tee tmp/scan-safe-browser/harness-supervisor.log
+          trap 'rc=$?; printf "END %s exit=%s\n" "$(date -u +%FT%TZ)" "$rc" | tee -a tmp/scan-safe-browser/harness-supervisor.log; exit "$rc"' EXIT
+          timeout --signal=TERM --kill-after=5s 115s node --test scripts/verify-camera-harness-selection.test.mjs
           # BEGIN camera harness selection (tested verbatim)
           if git merge-base --is-ancestor b8968b70b7eebbe4d34b29acdb0336ba5e568f20 HEAD; then
             node --input-type=module -e "import {verifyCorrectionLocalIntegrated} from './scripts/verify-correction-local-scope.mjs'; if (verifyCorrectionLocalIntegrated() !== true) throw Error('Integrated correction integrity not established')"
             echo 'Camera harness: official Scan Safe (verified post-squash)'
-            SALTA_SCAN_CYCLES=100 SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/index.mjs" node corretor/v2/scan-safe/tests/official-browser.mjs
+            SALTA_SCAN_CYCLES=100 SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/index.mjs" timeout --signal=TERM --kill-after=5s 2695s node corretor/v2/scan-safe/tests/official-browser.mjs
+            node --input-type=module -e "import {readFileSync,writeFileSync,renameSync} from 'node:fs'; import {assertCompleteReport} from './corretor/v2/scan-safe/tests/official-browser.mjs'; const p='tmp/scan-safe-browser/report.json',r=JSON.parse(readFileSync(p,'utf8')); if(r.status!=='COMPLETE'||r.sourceHead!==process.env.SALTA_EXPECTED_HEAD)throw Error('Incomplete or foreign harness report'); assertCompleteReport(r); r.status='PASS'; r.supervisorExit=0; writeFileSync(p+'.tmp',JSON.stringify(r,null,2)+'\\n',{flush:true}); renameSync(p+'.tmp',p); console.log('SCAN SAFE REAL BROWSER PASS')"
           else
             ancestry_status=$?
             if [ "$ancestry_status" -ne 1 ]; then
@@ -92,10 +120,11 @@ jobs:
             fi
             if node scripts/verify-correction-local-scope.mjs || node scripts/verify-scan-integration-scope.mjs; then
               echo 'Camera harness: official Scan Safe (authorized historical scope)'
-              SALTA_SCAN_CYCLES=100 SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/index.mjs" node corretor/v2/scan-safe/tests/official-browser.mjs
+              SALTA_SCAN_CYCLES=100 SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/index.mjs" timeout --signal=TERM --kill-after=5s 2695s node corretor/v2/scan-safe/tests/official-browser.mjs
+              node --input-type=module -e "import {readFileSync,writeFileSync,renameSync} from 'node:fs'; import {assertCompleteReport} from './corretor/v2/scan-safe/tests/official-browser.mjs'; const p='tmp/scan-safe-browser/report.json',r=JSON.parse(readFileSync(p,'utf8')); if(r.status!=='COMPLETE'||r.sourceHead!==process.env.SALTA_EXPECTED_HEAD)throw Error('Incomplete or foreign harness report'); assertCompleteReport(r); r.status='PASS'; r.supervisorExit=0; writeFileSync(p+'.tmp',JSON.stringify(r,null,2)+'\\n',{flush:true}); renameSync(p+'.tmp',p); console.log('SCAN SAFE REAL BROWSER PASS')"
             else
               echo 'Camera harness: legacy pre-integration scope'
-              SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/index.mjs" node scripts/verify-camera-focus-browser.mjs
+              SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/index.mjs" timeout --signal=TERM --kill-after=5s 2695s node scripts/verify-camera-focus-browser.mjs
             fi
           fi
           # END camera harness selection

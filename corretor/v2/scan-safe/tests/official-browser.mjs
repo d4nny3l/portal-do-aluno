@@ -1,6 +1,7 @@
 // Hermetic real UI, native MediaStream and module Worker. Synthetic pixels only.
 import {createServer} from 'node:http';
-import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
+import {mkdirSync,appendFileSync,writeFileSync,renameSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -8,31 +9,82 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {CASES,modelFor,svgFor} from '../validation/optical-corpus.mjs';
 const root=fileURLToPath(new URL('../../../../',import.meta.url));
-const out=process.env.SALTA_SCAN_EVIDENCE||path.join(root,'tmp/scan-safe-browser');await mkdir(out,{recursive:true});
-const {chromium,webkit}=await import(process.env.SALTA_PLAYWRIGHT_MODULE||'playwright');
+// CI-WATCHDOG-01: test-only supervision; no runtime changes.
+export function assertCompleteReport(report){
+ assert.deepEqual(report.completedEngines,['chromium','webkit']);
+ assert.deepEqual(report.completedCycles,Array.from({length:100},(_,i)=>i+1));
+ assert.equal(report.performance?.count,100);
+ assert.deepEqual(report.performance.memory.map(x=>x.cycle),report.completedCycles);
+ assert.ok(typeof report.versions.chromium==='string'&&report.versions.chromium.length&&typeof report.versions.webkit==='string'&&report.versions.webkit.length,'both browser versions required');
+ assert.deepEqual(report.results.filter(x=>x.directReplacementAccepted).map(x=>x.name),['chromium','webkit']);
+ for(const name of ['chromium','webkit'])assert.deepEqual(report.results.filter(x=>x.name===name&&x.geometry).map(x=>x.width),[320,390,768,1440]);
+ assert.equal(report.serverClosed,true);assert.equal(report.cleanupComplete,true);assert.deepEqual(report.errors,[]);assert.deepEqual(report.cleanupErrors,[]);
+}
+export function createWatchdog(out,report,{operationMs=30000,cleanupMs=30000}={}){
+ mkdirSync(out,{recursive:true});
+ let lost=null,activeReject=null;const resources=[];
+ const checkpoint=()=>{const temp=path.join(out,'report.json.tmp');writeFileSync(temp,JSON.stringify(report,null,2)+'\n',{flush:true});renameSync(temp,path.join(out,'report.json'));};
+ const event=(state,operation,extra={})=>{const record={at:new Date().toISOString(),state,engine:report.engine??null,cycle:report.cycle??null,operation,...extra};report.lastEvent=record;appendFileSync(path.join(out,'progress.jsonl'),JSON.stringify(record)+'\n',{flush:true});checkpoint();console.log('OMR_WATCHDOG '+JSON.stringify(record));};
+ const fail=error=>{lost=error;report.errors.push(String(error.message??error));event('FAIL','browser-disconnected',{error:String(error.message??error)});activeReject?.(error);};
+ const op=async(operation,fn,ms=operationMs,{cleanup=false}={})=>{
+  event('BEGIN',operation);let timer,rejectLoss;
+  try{
+   if(lost&&!cleanup)throw lost;
+   const pending=Promise.resolve().then(fn);
+   const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error('TIMEOUT '+operation+' after '+ms+'ms'),{code:'OMR_TIMEOUT'})),ms)});
+   const loss=new Promise((_,reject)=>{rejectLoss=reject;});
+   if(!cleanup)activeReject=rejectLoss;
+   const value=await Promise.race(cleanup?[pending,deadline]:[pending,deadline,loss]);event('END',operation);return value;
+  }catch(error){event('FAIL',operation,{error:String(error.message??error)});throw error;}
+  finally{clearTimeout(timer);if(activeReject===rejectLoss)activeReject=null;}
+ };
+ const add=(name,fn)=>{const resource={name,fn,closed:false,attempted:false};resources.push(resource);return resource;};
+ const close=async resource=>{if(!resource||resource.attempted)return;resource.attempted=true;try{await op('cleanup:'+resource.name,resource.fn,cleanupMs,{cleanup:true});resource.closed=true;}catch(e){report.cleanupErrors.push(resource.name+': '+String(e.message??e));checkpoint();throw e;}};
+ const drain=async from=>{for(const resource of resources.slice(from).reverse()){try{await close(resource)}catch{/* recorded; continue closing other resources */}}};
+ return {event,op,fail,add,close,drain,checkpoint,mark:()=>resources.length,resetLoss:()=>{lost=null;},resources};
+}
+async function runOfficial(){
+ const out=process.env.SALTA_SCAN_EVIDENCE||path.join(root,'tmp/scan-safe-browser');
+ const report={synthetic:true,productionRequests:0,physicalCamera:false,status:'RUNNING',sourceHead:null,sourceHashes:{},versions:{},results:[],errors:[],cleanupErrors:[],completedEngines:[],completedCycles:[],serverClosed:false};
+ const watchdog=createWatchdog(out,report),{op,event}=watchdog;
+ let primary=null;
+ try{
+ event('BEGIN','harness');
+ assert.equal(Number(process.env.SALTA_SCAN_CYCLES),100,'exactly 100 camera cycles required');
+ const {chromium,webkit}=await op('import-playwright',()=>import(process.env.SALTA_PLAYWRIGHT_MODULE||'playwright'));
+ assert.ok(chromium&&webkit,'both browsers required');
+ report.sourceHead=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8',timeout:15000}).trim();
 const types={'.html':'text/html','.css':'text/css','.mjs':'text/javascript','.js':'text/javascript','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.gz':'application/gzip'};
 const reference='195585572bdcefee809981aada4ee7614b7e023f';
-const baseline=execFileSync('git',['show',reference+':plataforma/corretor-v2.html'],{cwd:root,encoding:'utf8'}).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
+const baseline=execFileSync('git',['show',reference+':plataforma/corretor-v2.html'],{cwd:root,encoding:'utf8',timeout:15000}).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
 const server=createServer(async(req,res)=>{try{
  const name=decodeURIComponent(new URL(req.url,'http://localhost').pathname),file=path.resolve(root,'.'+name);
  if(name==='/plataforma/__scan_visual_baseline'){res.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});res.end(baseline);return;}
  if(!file.startsWith(root))throw Error('path');const body=await readFile(file);
  res.writeHead(200,{'content-type':types[path.extname(file)]||'application/octet-stream','cache-control':'no-store'});res.end(body);
 }catch{res.writeHead(404);res.end();}});
-await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const sockets=new Set();server.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));});
+ watchdog.add('http-server',async()=>{if(server.listening){const closed=new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));server.closeAllConnections?.();for(const socket of sockets)socket.destroy();await closed;}assert.equal(server.listening,false);report.serverClosed=true;});
+ await op('server-listen',()=>new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});}),15000);
 const origin='http://127.0.0.1:'+server.address().port,url=origin+'/plataforma/corretor-v2.html';
 const model=modelFor(CASES.find(c=>c.id==='moderate-A'));
 const inputs=['plataforma/corretor-v2.html','plataforma/corretor-v2.css','corretor/v2/assessments/block-scoring.mjs',
  'corretor/v2/scan-safe/camera.mjs','corretor/v2/scan-safe/processor.mjs','corretor/v2/scan-safe/worker.mjs','corretor/v2/scan-safe/worker-client.mjs','corretor/v2/scan-safe/session.mjs'];
-const sourceHashes=Object.fromEntries(await Promise.all(inputs.map(async file=>[file,createHash('sha256').update(await readFile(path.join(root,file))).digest('hex')])));
-const report={synthetic:true,productionRequests:0,physicalCamera:false,sourceHead:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),sourceHashes,versions:{},results:[],errors:[]};
-try{
+report.sourceHashes=await op('source-hashes',async()=>Object.fromEntries(await Promise.all(inputs.map(async file=>[file,createHash('sha256').update(await readFile(path.join(root,file))).digest('hex')]))));
+
  for(const [name,engine] of [['chromium',chromium],['webkit',webkit]]){
-  const browser=await engine.launch({headless:true});
-  report.versions[name]=browser.version();
+  report.engine=name;report.cycle=null;watchdog.resetLoss();event('BEGIN','engine');
+  const mark=watchdog.mark();let engineError=null;
   try{
-   const c=await browser.newContext({viewport:{width:390,height:844},locale:'pt-BR',serviceWorkers:'block'});
-   await c.route('**/*',async route=>{
+   const browser=await op("engine.launch:L77",()=>engine.launch({headless:true,timeout:30000}));
+   let closing=false;
+   watchdog.add(name+':browser',async()=>{closing=true;await browser.close();assert.equal(browser.isConnected(),false);});
+   browser.on('disconnected',()=>{if(!closing)watchdog.fail(Error('Unexpected browser loss: '+name));});
+   report.versions[name]=browser.version();
+   const c=await op("browser.newContext:L82",()=>browser.newContext({viewport:{width:390,height:844},locale:'pt-BR',serviceWorkers:'block'}));
+   c.setDefaultTimeout(30000);c.setDefaultNavigationTimeout(30000);
+   watchdog.add(name+':context',()=>c.close());
+   await op("c.route:L85",()=>c.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url());if(u.origin===origin)return route.continue();
     if(u.origin==='https://salta-stats.dannyel-moises.workers.dev'){
      const body=u.pathname==='/auth/session'?{ok:true,authenticated:true,user:'synthetic-scan-only'}:
@@ -42,14 +94,15 @@ try{
      return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':origin,'access-control-allow-credentials':'true'},body:JSON.stringify(body)});
     }
     report.errors.push('External request blocked: '+u.origin);return route.abort();
-   });
-   await c.addInitScript(()=>{
+   }));
+   await op("c.addInitScript:L96",()=>c.addInitScript(()=>{
     const canvas=document.createElement('canvas');canvas.width=1000;canvas.height=1500;
     const ctx=canvas.getContext('2d');let image=null,timer=null,stream=null,offset=120,blocked=false;
     const fixture={requests:[],constraints:[],stopped:0};
     const draw=()=>{ctx.fillStyle=blocked?'#000':'#253343';ctx.fillRect(0,0,1000,1500);if(!blocked){ctx.fillStyle='#394757';ctx.fillRect(0,240,42,300);ctx.fillRect(958,645,42,375);ctx.fillRect(200,0,230,63);ctx.fillRect(570,1437,230,63);}if(image&&!blocked)ctx.drawImage(image,offset,100,760,1075);stream?.getVideoTracks()[0]?.requestFrame?.();};
     fixture.show=async src=>{offset=120;blocked=false;if(!src){image=null;draw();return;}const next=new Image();next.src=src;await next.decode();image=next;draw();};
     fixture.cover=value=>{blocked=value;draw();};
+    fixture.cleanup=()=>{clearInterval(timer);fixture.stopPerformance?.();for(const track of stream?.getTracks()||[])if(track.readyState!=='ended')track.stop();image=null;return (stream?.getTracks()||[]).every(track=>track.readyState==='ended');};
     // Observe actual translated paper pixels before the exposed original desk.
     fixture.withdraw=async()=>{offset=65;draw();await new Promise(r=>setTimeout(r,330));offset=-420;draw();await new Promise(r=>setTimeout(r,140));image=null;draw();};
     Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{async getUserMedia(options){
@@ -61,105 +114,126 @@ try{
       applyConstraints:{value:async q=>fixture.constraints.push(q)},stop:{value:()=>{clearInterval(timer);stop();fixture.stopped++;}}});
      timer=setInterval(draw,33);return stream;
     }}});window.__scanFixture=fixture;
-   });
-   const p=await c.newPage();p.on('pageerror',e=>report.errors.push(name+': '+e.message));
-   await p.goto(url);await p.waitForFunction(()=>document.body.classList.contains('salta-auth-ready'));
-   await p.locator('#teacherShellToggle').waitFor();
+   }));
+   const p=await op("c.newPage:L116",()=>c.newPage());p.on('pageerror',e=>report.errors.push(name+': '+e.message));
+   const pageResource=watchdog.add(name+':page-fixture',async()=>{if(!p.isClosed())assert.equal(await p.evaluate(()=>window.__scanFixture?.cleanup()??true),true);});
+   await op("p.goto:L118",()=>p.goto(url));await op("p.waitForFunction:L118",()=>p.waitForFunction(()=>document.body.classList.contains('salta-auth-ready')));
+   await op("p.locator:L119",()=>p.locator('#teacherShellToggle').waitFor());
    // Complete the viewport movement before a real pointer click: WebKit's
    // smooth document scrolling can otherwise leave the tab under the fixed bar.
-   await p.locator('[data-view="corrigir"]').evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
-   await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-   await p.locator('[data-view="corrigir"]').click();
-   await p.locator('#loadManifest').setInputFiles({name:'modelo-sintetico.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(model.manifest))});
-   await p.waitForFunction(()=>document.querySelector('#scanModelStatus').textContent.includes('Modelo importado'));
-   await p.locator('#file').setInputFiles(path.join(root,'corretor/v2/scan-safe/validation/moderate-A.png'));
-   await p.waitForFunction(()=>document.getElementById('status').textContent.includes('Gabarito necessário'));
-   assert.equal(await p.locator('#photoGrade').getAttribute('hidden'),'');
-   await p.locator('#answerKey').evaluate((e,text)=>{e.value=text;e.dispatchEvent(new Event('input',{bubbles:true}));},model.template.questions.map(q=>q.number+' A').join('\n'));
-   await p.waitForFunction(()=>document.querySelector('#captureHistory').textContent.includes('nota final'));
-   const photoGrade=await p.locator('#photoGrade').innerText();assert.equal(photoGrade,'Nota 1,00');
-   assert.equal(await p.locator('#canvas').getAttribute('hidden'),null);
-   assert.equal(await p.locator('#captureComparison').count(),0);
+   await op("p.locator:L122",()=>p.locator('[data-view="corrigir"]').evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'})));
+   await op("p.evaluate:L123",()=>p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
+   await op("p.locator:L124",()=>p.locator('[data-view="corrigir"]').click());
+   await op("p.locator:L125",()=>p.locator('#loadManifest').setInputFiles({name:'modelo-sintetico.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(model.manifest))}));
+   await op("p.waitForFunction:L126",()=>p.waitForFunction(()=>document.querySelector('#scanModelStatus').textContent.includes('Modelo importado')));
+   await op("p.locator:L127",()=>p.locator('#file').setInputFiles(path.join(root,'corretor/v2/scan-safe/validation/moderate-A.png')));
+   await op("p.waitForFunction:L128",()=>p.waitForFunction(()=>document.getElementById('status').textContent.includes('Gabarito necessário')));
+   assert.equal(await op("p.locator:L129",()=>p.locator('#photoGrade').getAttribute('hidden')),'');
+   await op("p.locator:L130",()=>p.locator('#answerKey').evaluate((e,text)=>{e.value=text;e.dispatchEvent(new Event('input',{bubbles:true}));},model.template.questions.map(q=>q.number+' A').join('\n')));
+   await op("p.waitForFunction:L131",()=>p.waitForFunction(()=>document.querySelector('#captureHistory').textContent.includes('nota final')));
+   const photoGrade=await op("p.locator:L132",()=>p.locator('#photoGrade').innerText());assert.equal(photoGrade,'Nota 1,00');
+   assert.equal(await op("p.locator:L133",()=>p.locator('#canvas').getAttribute('hidden')),null);
+   assert.equal(await op("p.locator:L134",()=>p.locator('#captureComparison').count()),0);
    for(const [ink,provisional] of [[25,true],[130,false]]){
     const spec={...CASES.find(c=>c.id==='identity-pending'),marks:[{choice:'A',ink}]};
-    const png=await p.evaluate(async svg=>{const image=new Image();image.src='data:image/svg+xml;base64,'+btoa(unescape(encodeURIComponent(svg)));await image.decode();const canvas=document.createElement('canvas');canvas.width=900;canvas.height=1273;canvas.getContext('2d').drawImage(image,0,0,900,1273);return canvas.toDataURL('image/png').split(',')[1];},svgFor(spec));
-    const old=await p.locator('#captureHistory li').first().textContent();
-    await p.locator('#file').setInputFiles({name:'identificacao-pendente.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
-    await p.waitForFunction(text=>document.querySelector('#captureHistory li').textContent!==text,old);
-    const state=await p.locator('#scanScore').evaluate(e=>({...e.dataset}));
+    const png=await op("p.evaluate:L137",()=>p.evaluate(async svg=>{const image=new Image();image.src='data:image/svg+xml;base64,'+btoa(unescape(encodeURIComponent(svg)));await image.decode();const canvas=document.createElement('canvas');canvas.width=900;canvas.height=1273;canvas.getContext('2d').drawImage(image,0,0,900,1273);return canvas.toDataURL('image/png').split(',')[1];},svgFor(spec)));
+    const old=await op("p.locator:L138",()=>p.locator('#captureHistory li').first().textContent());
+    await op("p.locator:L139",()=>p.locator('#file').setInputFiles({name:'identificacao-pendente.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')}));
+    await op("p.waitForFunction:L140",()=>p.waitForFunction(text=>document.querySelector('#captureHistory li').textContent!==text,old));
+    const state=await op("p.locator:L141",()=>p.locator('#scanScore').evaluate(e=>({...e.dataset})));
     assert.equal(state.identity,'review');assert.equal(state.provisional,provisional?'true':'false');
-    if(provisional)assert.equal(await p.locator('#photoGrade').innerText(),'Nota provisória 1,00');
-    else assert.equal(await p.locator('#photoGrade').getAttribute('hidden'),'','partial marks stay blocked with pending identity');
+    if(provisional)assert.equal(await op("p.locator:L143",()=>p.locator('#photoGrade').innerText()),'Nota provisória 1,00');
+    else assert.equal(await op("p.locator:L144",()=>p.locator('#photoGrade').getAttribute('hidden')),'','partial marks stay blocked with pending identity');
    }
-   const importedCount=await p.locator('#captureHistory li').count();
-   await p.locator('#camera').click();
-   await p.waitForFunction(()=>document.querySelector('#video').videoWidth>0);
-   await p.evaluate(src=>window.__scanFixture.show(src),origin+'/corretor/v2/scan-safe/validation/moderate-A.png');
-   await p.waitForFunction(n=>document.querySelectorAll('#captureHistory li').length===n,importedCount+1,{timeout:15000});
-   await p.waitForFunction(()=>!document.querySelector('#cameraGrade').hidden);
-   assert.equal(await p.locator('#cameraGradeValue').innerText(),'1,00');
-   await p.evaluate(()=>window.__scanFixture.show(null));
+   const importedCount=await op("p.locator:L146",()=>p.locator('#captureHistory li').count());
+   await op("p.locator:L147",()=>p.locator('#camera').click());
+   await op("p.waitForFunction:L148",()=>p.waitForFunction(()=>document.querySelector('#video').videoWidth>0));
+   await op("p.evaluate:L149",()=>p.evaluate(src=>window.__scanFixture.show(src),origin+'/corretor/v2/scan-safe/validation/moderate-A.png'));
+   await op("p.waitForFunction:L150",()=>p.waitForFunction(n=>document.querySelectorAll('#captureHistory li').length===n,importedCount+1,{timeout:15000}),15000);
+   await op("p.waitForFunction:L151",()=>p.waitForFunction(()=>!document.querySelector('#cameraGrade').hidden));
+   assert.equal(await op("p.locator:L152",()=>p.locator('#cameraGradeValue').innerText()),'1,00');
+   await op("p.evaluate:L153",()=>p.evaluate(()=>window.__scanFixture.show(null)));
    // Original DOM/CSS are used ONLY as a visual baseline, never as an app/test fallback.
-   const before=await c.newPage();await before.goto(origin+'/plataforma/__scan_visual_baseline');
-   await before.evaluate(async src=>{
+   const before=await op("c.newPage:L155",()=>c.newPage());
+   const baselineResource=watchdog.add(name+':baseline-page',async()=>{if(!before.isClosed()){assert.equal(await before.evaluate(()=>window.__scanFixture?.cleanup()??true),true);await before.close();assert.equal(before.isClosed(),true);}});
+   await op("before.goto:L157",()=>before.goto(origin+'/plataforma/__scan_visual_baseline'));
+   await op("before.evaluate:L158",()=>before.evaluate(async src=>{
     document.getElementById('loading').hidden=true;document.body.classList.add('salta-auth-ready');
     document.querySelectorAll('.module-view').forEach(e=>e.classList.toggle('active',e.id==='corrigir'));
     const v=document.getElementById('video');document.getElementById('cameraStage').hidden=false;
     v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});await v.play();
     await window.__scanFixture.show(src);document.getElementById('cameraGrade').hidden=false;
     document.getElementById('cameraGradeValue').textContent='1,00';
-   },origin+'/corretor/v2/scan-safe/validation/moderate-A.png');
-   const native=await p.evaluate(()=>({w:document.querySelector('#video').videoWidth,h:document.querySelector('#video').videoHeight,requests:window.__scanFixture.requests,constraints:window.__scanFixture.constraints}));
+   },origin+'/corretor/v2/scan-safe/validation/moderate-A.png'));
+   const native=await op("p.evaluate:L166",()=>p.evaluate(()=>({w:document.querySelector('#video').videoWidth,h:document.querySelector('#video').videoHeight,requests:window.__scanFixture.requests,constraints:window.__scanFixture.constraints})));
    assert.equal(native.requests.length,1);assert.equal(native.requests[0].video.facingMode,'environment');
    for(const width of [320,390,768,1440]){
-    await p.setViewportSize({width,height:1000});
-    const geometry=await p.evaluate(()=>{const stage=document.querySelector('#cameraStage'),video=document.querySelector('#video'),preview=document.querySelector('#cameraPreview'),grade=document.querySelector('#cameraGrade');const rect=(e)=>{const r=e.getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height};};return{stage:rect(stage),video:rect(video),preview:rect(preview),grade:rect(grade),font:getComputedStyle(document.querySelector('#cameraGradeValue')).fontSize,presentation:stage.classList.contains('canvas-preview')?'canvas':'video'};});
+    await op("p.setViewportSize:L169",()=>p.setViewportSize({width,height:1000}));
+    const geometry=await op("p.evaluate:L170",()=>p.evaluate(()=>{const stage=document.querySelector('#cameraStage'),video=document.querySelector('#video'),preview=document.querySelector('#cameraPreview'),grade=document.querySelector('#cameraGrade');const rect=(e)=>{const r=e.getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height};};return{stage:rect(stage),video:rect(video),preview:rect(preview),grade:rect(grade),font:getComputedStyle(document.querySelector('#cameraGradeValue')).fontSize,presentation:stage.classList.contains('canvas-preview')?'canvas':'video'};}));
     assert.ok(Math.abs(geometry.stage.w/geometry.stage.h-native.w/native.h)<.005);assert.equal(geometry.font,'30px');
-    await before.setViewportSize({width,height:1000});
-    const prior=await before.evaluate(()=>{const s=document.getElementById('cameraStage').getBoundingClientRect(),g=document.getElementById('cameraGrade').getBoundingClientRect(),t=getComputedStyle(document.getElementById('cameraGradeValue'));return{left:g.x-s.x,bottom:s.bottom-g.bottom,w:g.width,h:g.height,font:t.fontSize,weight:t.fontWeight,align:t.textAlign};});
+    await op("before.setViewportSize:L172",()=>before.setViewportSize({width,height:1000}));
+    const prior=await op("before.evaluate:L173",()=>before.evaluate(()=>{const s=document.getElementById('cameraStage').getBoundingClientRect(),g=document.getElementById('cameraGrade').getBoundingClientRect(),t=getComputedStyle(document.getElementById('cameraGradeValue'));return{left:g.x-s.x,bottom:s.bottom-g.bottom,w:g.width,h:g.height,font:t.fontSize,weight:t.fontWeight,align:t.textAlign};}));
     assert.deepEqual({left:geometry.grade.x-geometry.stage.x,bottom:geometry.stage.y+geometry.stage.h-geometry.grade.y-geometry.grade.h,w:geometry.grade.w,h:geometry.grade.h,font:geometry.font,weight:'800',align:'center'},prior,'grade placement and typography match the frozen official UI');
-    await before.locator('#cameraStage').screenshot({path:path.join(out,name+'-'+width+'-before.png')});
-    await p.locator('#cameraStage').screenshot({path:path.join(out,name+'-'+width+'.png')});
+    await op("before.locator:L175",()=>before.locator('#cameraStage').screenshot({path:path.join(out,name+'-'+width+'-before.png')}));
+    await op("p.locator:L176",()=>p.locator('#cameraStage').screenshot({path:path.join(out,name+'-'+width+'.png')}));
     report.results.push({name,width,geometry});
    }
-   await before.close();
-   const first=await p.locator('#captureHistory li').first().textContent();
-   await p.evaluate(src=>window.__scanFixture.show(src),origin+'/corretor/v2/scan-safe/validation/moderate-A.png');
-   await p.waitForFunction(old=>document.querySelector('#captureHistory li').textContent!==old&&!document.getElementById('cameraGrade').hidden,first,{timeout:15000});
-   const previous=await p.locator('#captureHistory li').first().textContent();
+   await watchdog.close(baselineResource);
+   const first=await op("p.locator:L180",()=>p.locator('#captureHistory li').first().textContent());
+   await op("p.evaluate:L181",()=>p.evaluate(src=>window.__scanFixture.show(src),origin+'/corretor/v2/scan-safe/validation/moderate-A.png'));
+   await op("p.waitForFunction:L182",()=>p.waitForFunction(old=>document.querySelector('#captureHistory li').textContent!==old&&!document.getElementById('cameraGrade').hidden,first,{timeout:15000}),15000);
+   const previous=await op("p.locator:L183",()=>p.locator('#captureHistory li').first().textContent());
    // Direct replacement: no desk observation, movement proof or withdrawal wait.
-   await p.evaluate(src=>window.__scanFixture.show(src),origin+'/corretor/v2/scan-safe/validation/moderate-AB.png');
-   await p.waitForFunction(old=>document.querySelector('#captureHistory li').textContent!==old&&!document.getElementById('cameraGrade').hidden&&document.getElementById('cameraGradeValue').textContent==='0,00',previous,{timeout:15000});
-   await p.evaluate(()=>window.__scanFixture.show(null));
+   await op("p.evaluate:L185",()=>p.evaluate(src=>window.__scanFixture.show(src),origin+'/corretor/v2/scan-safe/validation/moderate-AB.png'));
+   await op("p.waitForFunction:L186",()=>p.waitForFunction(old=>document.querySelector('#captureHistory li').textContent!==old&&!document.getElementById('cameraGrade').hidden&&document.getElementById('cameraGradeValue').textContent==='0,00',previous,{timeout:15000}),15000);
+   await op("p.evaluate:L187",()=>p.evaluate(()=>window.__scanFixture.show(null)));
    if(name==='chromium'&&Number(process.env.SALTA_SCAN_CYCLES)>=100){
-    await p.evaluate(()=>{
-     const f=window.__scanFixture;f.performance={latencies:[],frames:0,maxFrameGapMs:0};let last=null,start=null;
-     const frame=t=>{if(last!==null)f.performance.maxFrameGapMs=Math.max(f.performance.maxFrameGapMs,t-last);last=t;f.performance.frames++;requestAnimationFrame(frame);};requestAnimationFrame(frame);
+    await op("p.evaluate:L189",()=>p.evaluate(()=>{
+     const f=window.__scanFixture;f.performance={latencies:[],frames:0,maxFrameGapMs:0};let last=null,start=null,raf;
+     const frame=t=>{if(last!==null)f.performance.maxFrameGapMs=Math.max(f.performance.maxFrameGapMs,t-last);last=t;f.performance.frames++;raf=requestAnimationFrame(frame);};raf=requestAnimationFrame(frame);
      const flash=document.getElementById('scanFlash'),grade=document.getElementById('cameraGrade');
-     new MutationObserver(records=>{
+     const observer=new MutationObserver(records=>{
       if(records.some(r=>r.target===flash)&&flash.classList.contains('go'))start=performance.now();
       if(start!==null&&!grade.hidden){f.performance.latencies.push(performance.now()-start);start=null;}
-     }).observe(document.getElementById('cameraStage'),{attributes:true,subtree:true,attributeFilter:['hidden','class']});
-    });
-    const cdp=await c.newCDPSession(p),memory=[];
+     });observer.observe(document.getElementById('cameraStage'),{attributes:true,subtree:true,attributeFilter:['hidden','class']});
+     f.stopPerformance=()=>{cancelAnimationFrame(raf);observer.disconnect();};
+    }));
+    const cdp=await op("c.newCDPSession:L199",()=>c.newCDPSession(p)),memory=[];
+    const cdpResource=watchdog.add(name+':cdp',()=>cdp.detach());
     for(let cycle=1;cycle<=Number(process.env.SALTA_SCAN_CYCLES);cycle++){
-     const previous=await p.locator('#captureHistory li').first().textContent();
-     await p.evaluate(src=>window.__scanFixture.show(src),origin+'/corretor/v2/scan-safe/validation/moderate-A.png');
-     await p.waitForFunction(old=>document.querySelector('#captureHistory li').textContent!==old&&!document.getElementById('cameraGrade').hidden,previous,{timeout:15000});
-     await p.evaluate(()=>window.__scanFixture.show(null));
-     memory.push({cycle,...await cdp.send('Runtime.getHeapUsage')});
+     report.cycle=cycle;event('BEGIN','cycle');
+     const previous=await op("p.locator:L203",()=>p.locator('#captureHistory li').first().textContent());
+     await op("p.evaluate:L204",()=>p.evaluate(src=>window.__scanFixture.show(src),origin+'/corretor/v2/scan-safe/validation/moderate-A.png'));
+     await op("p.waitForFunction:L205",()=>p.waitForFunction(old=>document.querySelector('#captureHistory li').textContent!==old&&!document.getElementById('cameraGrade').hidden,previous,{timeout:15000}),15000);
+     await op("p.evaluate:L206",()=>p.evaluate(()=>window.__scanFixture.show(null)));
+     memory.push({cycle,...await op("cdp.send:L207",()=>cdp.send('Runtime.getHeapUsage'))});
+     report.completedCycles.push(cycle);report.partialMemory=memory;event('END','cycle');
      if(cycle%20===0)console.log('Actual camera → grade cycles '+cycle);
     }
-    const performance=await p.evaluate(()=>window.__scanFixture.performance),sorted=[...performance.latencies].sort((a,b)=>a-b);
+    const performance=await op("p.evaluate:L211",()=>p.evaluate(()=>window.__scanFixture.performance)),sorted=[...performance.latencies].sort((a,b)=>a-b);
     assert.equal(sorted.length,Number(process.env.SALTA_SCAN_CYCLES));
     report.performance={scope:'Synthetic native MediaStream, repeated labelled moderate-A sheet, no withdrawal gate. Real Worker and grade DOM. No physical sensor or temperature measurement.',count:sorted.length,medianMs:sorted[Math.ceil(sorted.length*.5)-1],p95Ms:sorted[Math.ceil(sorted.length*.95)-1],...performance,memory};
     console.log('Camera → grade median/p95',report.performance.medianMs,report.performance.p95Ms);
+    await watchdog.close(cdpResource);report.cycle=null;
    }
-   await p.locator('#camera').click();assert.equal(await p.locator('#video').evaluate(v=>v.srcObject),null);
+   await op("p.locator:L217",()=>p.locator('#camera').click());assert.equal(await op("p.locator:L217",()=>p.locator('#video').evaluate(v=>v.srcObject)),null);
    report.results.push({name,photoGrade,native,directReplacementAccepted:true,withdrawalGateRemoved:true});
-   await c.close();
-  }finally{await browser.close();}
+   await watchdog.close(pageResource);
+  }catch(e){engineError=e;throw e;}
+  finally{await watchdog.drain(mark);if(!engineError&&report.cleanupErrors.length)throw Error('Engine cleanup failed: '+report.cleanupErrors.join('; '));}
+  report.completedEngines.push(name);event('END','engine');
  }
- assert.deepEqual(report.errors,[]);console.log('SCAN SAFE REAL BROWSER PASS');
-}catch(error){report.errors.push(error.stack);throw error;}
-finally{server.close();await writeFile(path.join(out,'report.json'),JSON.stringify(report,null,2)+'\n');}
+ assert.deepEqual(report.errors,[]);
+ }catch(error){primary=error;report.errors.push(String(error.stack??error));report.status=(error.code==='OMR_TIMEOUT'||error.name==='TimeoutError')?'TIMEOUT':'FAIL';event('FAIL','primary-error',{error:String(error.message??error)});}
+ finally{
+  await watchdog.drain(0);
+  report.engine=null;report.cycle=null;
+  report.cleanupComplete=watchdog.resources.every(r=>r.closed);
+  if(!primary){try{assertCompleteReport(report);assert.ok(report.cleanupComplete,'all resources closed');}catch(e){primary=e;report.errors.push(String(e.stack??e));}}
+  report.status=primary?((primary.code==='OMR_TIMEOUT'||primary.name==='TimeoutError')?'TIMEOUT':'FAIL'):'COMPLETE';
+  event(primary?'FAIL':'END','harness',{status:report.status});
+ }
+ if(primary)throw primary;
+ console.log('SCAN SAFE REAL BROWSER COMPLETE — awaiting external supervisor exit and evidence check');
+}
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))await runOfficial();
