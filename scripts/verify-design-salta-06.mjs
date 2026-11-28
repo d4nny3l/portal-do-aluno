@@ -66,10 +66,21 @@ git('node',['--test','scripts/verify-camera-harness-selection.test.mjs'],{stdio:
  console.log('CI-WEBKIT-BASELINE-01 five-path observation-only scope PASS; workflow and all other sources byte-exact.');
 
  // CI-WEBKIT-BASELINE-02, Directorate #7245986684: same five nominal paths.
- const solutionDelta=g('diff','--no-renames','--name-only',diagnosticPin,'HEAD','--').split('\n').filter(Boolean);
+ const solutionPin='2e3796a5751a0760368c65ad15b6c1d447d77f3e';
+ g('merge-base','--is-ancestor',diagnosticPin,solutionPin);g('merge-base','--is-ancestor',solutionPin,'HEAD');
+ const solutionDelta=g('diff','--no-renames','--name-only',diagnosticPin,solutionPin,'--').split('\n').filter(Boolean);
  assert.equal(solutionDelta.length,diagnosticPaths.size);assert.ok(solutionDelta.every(p=>diagnosticPaths.has(p)),solutionDelta.join('\n'));
- g('diff','--check',diagnosticPin,'HEAD');
- assert.equal(g('diff','--no-ext-diff','--name-only',diagnosticPin,'HEAD','--','.',...diagnosticRest).trim(),'');
- assert.equal(g('rev-parse','HEAD:corretor/v2/scan-safe/tests/official-browser.mjs').trim(),'60d95d5e096574296827a03eee280f6f6c1c0176');
+ g('diff','--check',diagnosticPin,solutionPin);
+ assert.equal(g('diff','--no-ext-diff','--name-only',diagnosticPin,solutionPin,'--','.',...diagnosticRest).trim(),'');
+ assert.equal(g('rev-parse',solutionPin+':corretor/v2/scan-safe/tests/official-browser.mjs').trim(),'60d95d5e096574296827a03eee280f6f6c1c0176');
  assert.equal(verifyCorrectionLocalIntegrated(),true);
  console.log('CI-WEBKIT-BASELINE-02 exact five-path scope and approved harness PASS; workflow and all other sources byte-exact.');
+
+ // CI-WEBKIT-STABILITY-01, Directorate #7246244761: exact five paths.
+ const stabilityDelta=g('diff','--no-renames','--name-only',solutionPin,'HEAD','--').split('\n').filter(Boolean);
+ assert.equal(stabilityDelta.length,diagnosticPaths.size);assert.ok(stabilityDelta.every(p=>diagnosticPaths.has(p)),stabilityDelta.join('\n'));
+ g('diff','--check',solutionPin,'HEAD');
+ assert.equal(g('diff','--no-ext-diff','--name-only',solutionPin,'HEAD','--','.',...diagnosticRest).trim(),'');
+ assert.equal(g('rev-parse','HEAD:corretor/v2/scan-safe/tests/official-browser.mjs').trim(),'5c8dd5622c450ace738f593d47f95228675eaa1c');
+ assert.equal(verifyCorrectionLocalIntegrated(),true);
+ console.log('CI-WEBKIT-STABILITY-01 exact five-path scope and approved harness PASS; workflow and all other sources byte-exact.');

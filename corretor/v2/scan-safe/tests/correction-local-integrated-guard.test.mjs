@@ -80,3 +80,11 @@ test('CI-WEBKIT-BASELINE-02 only the authorized new harness pin passes; diagnost
  rejects(e=>e.baselineSolutionAnchorMode='100755',/historical diagnostic pin or ancestry/);
  for(const key of ['harnessHeadBlob','harnessIndexBlob','harnessWorktreeBlob'])rejects(e=>e[key]=e.baselineSolutionAnchorBlob,/Watchdog harness changed/);
 });
+
+test('CI-WEBKIT-STABILITY-01 pins the observation-only harness and rejects solution rollback',()=>{
+ assert.equal(assertCorrectionLocalIntegratedEvidence(baseline),true);
+ rejects(e=>e.stabilityAnchorAncestor=false,/historical solution pin or ancestry/);
+ rejects(e=>e.stabilityAnchorBlob=e.baselineSolutionAnchorBlob,/historical solution pin or ancestry/);
+ rejects(e=>e.stabilityAnchorMode='100755',/historical solution pin or ancestry/);
+ for(const key of ['harnessHeadBlob','harnessIndexBlob','harnessWorktreeBlob'])rejects(e=>e[key]=e.stabilityAnchorBlob,/Watchdog harness changed/);
+});

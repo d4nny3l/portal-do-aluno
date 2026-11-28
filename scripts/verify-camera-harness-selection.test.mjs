@@ -71,10 +71,11 @@ test('historical official and legacy harness failures remain fatal',()=>{
 import {mkdtempSync,rmSync,writeFileSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {createWatchdog,assertCompleteReport,assertBaselineTrace,pendingBaselineStep,prepareHistoricalBaseline} from '../corretor/v2/scan-safe/tests/official-browser.mjs';
+import {createWatchdog,assertCompleteReport,assertBaselineTrace,pendingBaselineStep,prepareHistoricalBaseline,assertCaptureTrace,preserveCaptureFailure,observeOfficialCapture} from '../corretor/v2/scan-safe/tests/official-browser.mjs';
 const baselineSequence=[['BEGIN','dom'],['END','dom'],['BEGIN','getUserMedia'],['END','getUserMedia'],['BEGIN','srcObject'],['END','srcObject'],['BEGIN','fixture.show'],['BEGIN','image.decode'],['END','image.decode'],['END','fixture.show'],['BEGIN','video.play'],['END','video.play'],['BEGIN','grade-dom'],['END','grade-dom']];
 const completedBaseline=()=>baselineSequence.map(([state,step])=>({state,step,...(state==='END'&&step==='image.decode'?{image:{complete:true,naturalWidth:900,naturalHeight:1273}}:{}),...(state==='END'&&step==='video.play'?{snapshot:{video:{readyState:4,videoWidth:1000,videoHeight:1500}}}:{})}));
-const fixture=()=>({baselineDiagnostics:{chromium:completedBaseline(),webkit:completedBaseline()},completedEngines:['chromium','webkit'],completedCycles:Array.from({length:100},(_,i)=>i+1),performance:{count:100,memory:Array.from({length:100},(_,i)=>({cycle:i+1}))},versions:{chromium:'synthetic',webkit:'synthetic'},results:['chromium','webkit'].flatMap(name=>[...[320,390,768,1440].map(width=>({name,width,geometry:{}})),{name,directReplacementAccepted:true}]),serverClosed:true,cleanupComplete:true,errors:[],cleanupErrors:[]});
+const captureTrace=()=>[{phase:'before-camera',expected:4,count:3},{phase:'after-show',expected:4,count:3},{phase:'after-L150',expected:4,count:4}];
+const fixture=()=>({captureDiagnostics:{webkit:captureTrace()},baselineDiagnostics:{chromium:completedBaseline(),webkit:completedBaseline()},completedEngines:['chromium','webkit'],completedCycles:Array.from({length:100},(_,i)=>i+1),performance:{count:100,memory:Array.from({length:100},(_,i)=>({cycle:i+1}))},versions:{chromium:'synthetic',webkit:'synthetic'},results:['chromium','webkit'].flatMap(name=>[...[320,390,768,1440].map(width=>({name,width,geometry:{}})),{name,directReplacementAccepted:true}]),serverClosed:true,cleanupComplete:true,errors:[],cleanupErrors:[]});
 function sandbox(fn){const dir=mkdtempSync(path.join(tmpdir(),'salta-watchdog-'));return Promise.resolve().then(()=>fn(dir)).finally(()=>rmSync(dir,{recursive:true,force:true}));}
 test('timeout and promise/DOM never resolving fail fatally with durable checkpoint',()=>sandbox(async dir=>{
  const report={engine:'chromium',cycle:17,errors:[],cleanupErrors:[]},w=createWatchdog(dir,report,{operationMs:25});
@@ -164,4 +165,17 @@ test('full approval requires both complete baseline traces; missing or out-of-or
 test('baseline evidence rejects incomplete image decode or playback without native video data',()=>{
  const find=(r,step)=>r.baselineDiagnostics.webkit.find(x=>x.state==='END'&&x.step===step);
  for(const mutate of [r=>delete find(r,'image.decode').image,r=>find(r,'image.decode').image.complete=false,r=>find(r,'image.decode').image.naturalWidth=0,r=>find(r,'image.decode').image.naturalHeight=1,r=>delete find(r,'video.play').snapshot,r=>find(r,'video.play').snapshot.video.readyState=1,r=>find(r,'video.play').snapshot.video.videoWidth=0,r=>find(r,'video.play').snapshot.video.videoHeight=1]){const r=fixture();mutate(r);assert.throws(()=>assertCompleteReport(r));}
+});
+
+test('STABILITY-01 L150 evidence requires one exact new history item, not zero or duplicates',()=>{
+ assert.doesNotThrow(()=>assertCaptureTrace(captureTrace()));
+ for(const mutate of [r=>r.pop(),r=>r.splice(1,1),r=>r[2].count=3,r=>r[2].count=5,r=>r[1].count=5,r=>r[0].expected=5,r=>r[1].expected=5]){const r=captureTrace();mutate(r);assert.throws(()=>assertCaptureTrace(r));}
+ const r=fixture();delete r.captureDiagnostics.webkit;assert.throws(()=>assertCompleteReport(r));
+});
+test('STABILITY-01 independent baseline success or secondary failure cannot replace capture timeout',async()=>{
+ const primary=Object.assign(Error('L150'),{code:'OMR_TIMEOUT'});let calls=0,secondary;
+ await assert.rejects(preserveCaptureFailure(primary,async()=>{calls++;},()=>assert.fail('unexpected secondary error')),e=>e===primary);
+ const error=Error('baseline failed');await assert.rejects(preserveCaptureFailure(primary,async()=>{calls++;throw error;},e=>{secondary=e;}),e=>e===primary);
+ assert.equal(calls,2);assert.equal(secondary,error);
+ await assert.rejects(preserveCaptureFailure(primary,async()=>{throw error;},()=>{throw Error('observer');}),e=>e===primary);
 });

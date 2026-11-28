@@ -20,6 +20,7 @@ export function assertCompleteReport(report){
  for(const name of ['chromium','webkit'])assert.deepEqual(report.results.filter(x=>x.name===name&&x.geometry).map(x=>x.width),[320,390,768,1440]);
  assert.equal(report.serverClosed,true);assert.equal(report.cleanupComplete,true);assert.deepEqual(report.errors,[]);assert.deepEqual(report.cleanupErrors,[]);
  for(const name of ['chromium','webkit'])assertBaselineTrace(report.baselineDiagnostics?.[name]);
+ assertCaptureTrace(report.captureDiagnostics?.webkit);
 }
 export function createWatchdog(out,report,{operationMs=30000,cleanupMs=30000}={}){
  mkdirSync(out,{recursive:true});
@@ -63,6 +64,40 @@ export function assertBaselineTrace(records){
  const played=records.find(x=>x.state==='END'&&x.step==='video.play')?.snapshot?.video;
  assert.ok(played?.readyState>=2,'baseline video must have data after play resolves');
  assert.equal(played?.videoWidth,1000,'baseline native video width');assert.equal(played?.videoHeight,1500,'baseline native video height');
+}
+// STABILITY-01: observation only; an independent probe must never hide the primary failure.
+export async function preserveCaptureFailure(primary,probe,onSecondary){
+ try{await probe();}catch(error){onSecondary(error);}finally{throw primary;}
+}
+export function observeOfficialCapture(expected){
+ const video=document.getElementById('video'),history=document.getElementById('captureHistory');
+ const text=id=>document.getElementById(id)?.textContent??null;
+ const sample=phase=>{
+  const stream=video.srcObject,quality=video.getVideoPlaybackQuality?.();
+  const record={phase,at:performance.now(),expected,count:history.querySelectorAll('li').length,
+   history:Array.from(history.querySelectorAll('li'),e=>e.textContent),
+   status:text('status'),score:text('scanScore'),scoreData:{...document.getElementById('scanScore')?.dataset},
+   grade:text('cameraGradeValue'),gradeHidden:document.getElementById('cameraGrade')?.hidden,
+   video:{readyState:video.readyState,width:video.videoWidth,height:video.videoHeight,paused:video.paused,currentTime:video.currentTime,
+    totalVideoFrames:quality?.totalVideoFrames??video.webkitDecodedFrameCount??null,droppedVideoFrames:quality?.droppedVideoFrames??null,
+    streamActive:stream?.active??null,tracks:(stream?.getVideoTracks()??[]).map(t=>({readyState:t.readyState,muted:t.muted,enabled:t.enabled}))},
+   fixture:window.__scanFixture?.frameEvidence?.()??null};
+  console.log('SALTA_CAPTURE_TRACE '+JSON.stringify(record));return record;
+ };
+ const observer=new MutationObserver(()=>sample('history-change'));observer.observe(history,{childList:true,subtree:true,characterData:true});
+ const timer=setInterval(()=>sample('sample'),1000);
+ window.__scanFixture.captureTrace={sample,stop:()=>{clearInterval(timer);observer.disconnect();}};
+ return sample('before-camera');
+}
+export function assertCaptureTrace(records){
+ assert.ok(Array.isArray(records)&&records.length>=3,'capture trace missing');
+ const first=records[0],last=records.find(x=>x.phase==='after-L150');
+ assert.equal(first.phase,'before-camera');
+ assert.equal(first.expected,first.count+1,'exact expected capture count');
+ assert.ok(records.some(x=>x.phase==='after-show'),'fixture completion checkpoint missing');
+ assert.ok(last,'L150 completion checkpoint missing');
+ assert.equal(last.count,first.expected,'exactly one new capture');
+ assert.ok(records.every(x=>x.expected===first.expected&&x.count<=first.expected),'unexpected duplicate capture');
 }
 export function pendingBaselineStep(records){
  const stack=[];
@@ -112,7 +147,7 @@ export async function prepareHistoricalBaseline(src){
 }
 async function runOfficial(){
  const out=process.env.SALTA_SCAN_EVIDENCE||path.join(root,'tmp/scan-safe-browser');
- const report={synthetic:true,productionRequests:0,physicalCamera:false,status:'RUNNING',sourceHead:null,sourceHashes:{},versions:{},results:[],errors:[],cleanupErrors:[],completedEngines:[],completedCycles:[],serverClosed:false,baselineDiagnostics:{},baselineFailures:[]};
+ const report={synthetic:true,productionRequests:0,physicalCamera:false,status:'RUNNING',sourceHead:null,sourceHashes:{},versions:{},results:[],errors:[],cleanupErrors:[],completedEngines:[],completedCycles:[],serverClosed:false,baselineDiagnostics:{},baselineFailures:[],captureDiagnostics:{},independentBaseline:{}};
  const watchdog=createWatchdog(out,report),{op,event}=watchdog;
  let primary=null;
  try{
@@ -166,15 +201,16 @@ report.sourceHashes=await op('source-hashes',async()=>Object.fromEntries(await P
    await op("c.addInitScript:L96",()=>c.addInitScript(()=>{
     const canvas=document.createElement('canvas');canvas.width=1000;canvas.height=1500;
     const ctx=canvas.getContext('2d');let image=null,timer=null,stream=null,offset=120,blocked=false;
-    const fixture={requests:[],constraints:[],stopped:0};
-    const draw=()=>{ctx.fillStyle=blocked?'#000':'#253343';ctx.fillRect(0,0,1000,1500);if(!blocked){ctx.fillStyle='#394757';ctx.fillRect(0,240,42,300);ctx.fillRect(958,645,42,375);ctx.fillRect(200,0,230,63);ctx.fillRect(570,1437,230,63);}if(image&&!blocked)ctx.drawImage(image,offset,100,760,1075);stream?.getVideoTracks()[0]?.requestFrame?.();};
+    const fixture={requests:[],constraints:[],stopped:0};let draws=0,frameRequests=0;
+    fixture.frameEvidence=()=>({draws,frameRequests,imageLoaded:!!image,blocked,offset});
+    const draw=()=>{ctx.fillStyle=blocked?'#000':'#253343';ctx.fillRect(0,0,1000,1500);if(!blocked){ctx.fillStyle='#394757';ctx.fillRect(0,240,42,300);ctx.fillRect(958,645,42,375);ctx.fillRect(200,0,230,63);ctx.fillRect(570,1437,230,63);}if(image&&!blocked)ctx.drawImage(image,offset,100,760,1075);draws++;const track=stream?.getVideoTracks()[0];if(track?.requestFrame){track.requestFrame();frameRequests++;}};
     fixture.show=async (src,trace)=>{offset=120;blocked=false;if(!src){image=null;draw();return;}const next=new Image();next.src=src;
      trace?.('BEGIN','image.decode',{image:{complete:next.complete,naturalWidth:next.naturalWidth,naturalHeight:next.naturalHeight}});
      await next.decode();
      trace?.('END','image.decode',{image:{complete:next.complete,naturalWidth:next.naturalWidth,naturalHeight:next.naturalHeight}});
      image=next;draw();};
     fixture.cover=value=>{blocked=value;draw();};
-    fixture.cleanup=()=>{clearInterval(timer);fixture.stopPerformance?.();for(const track of stream?.getTracks()||[])if(track.readyState!=='ended')track.stop();image=null;return (stream?.getTracks()||[]).every(track=>track.readyState==='ended');};
+    fixture.cleanup=()=>{fixture.captureTrace?.stop();clearInterval(timer);fixture.stopPerformance?.();for(const track of stream?.getTracks()||[])if(track.readyState!=='ended')track.stop();image=null;return (stream?.getTracks()||[]).every(track=>track.readyState==='ended');};
     // Observe actual translated paper pixels before the exposed original desk.
     fixture.withdraw=async()=>{offset=65;draw();await new Promise(r=>setTimeout(r,330));offset=-420;draw();await new Promise(r=>setTimeout(r,140));image=null;draw();};
     Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{async getUserMedia(options){
@@ -217,15 +253,8 @@ report.sourceHashes=await op('source-hashes',async()=>Object.fromEntries(await P
     if(provisional)assert.equal(await op("p.locator:L143",()=>p.locator('#photoGrade').innerText()),'Nota provisória 1,00');
     else assert.equal(await op("p.locator:L144",()=>p.locator('#photoGrade').getAttribute('hidden')),'','partial marks stay blocked with pending identity');
    }
-   const importedCount=await op("p.locator:L146",()=>p.locator('#captureHistory li').count());
-   await op("p.locator:L147",()=>p.locator('#camera').click());
-   await op("p.waitForFunction:L148",()=>p.waitForFunction(()=>document.querySelector('#video').videoWidth>0));
-   await op("p.evaluate:L149",()=>p.evaluate(src=>window.__scanFixture.show(src),origin+'/corretor/v2/scan-safe/validation/moderate-A.png'));
-   await op("p.waitForFunction:L150",()=>p.waitForFunction(n=>document.querySelectorAll('#captureHistory li').length===n,importedCount+1,{timeout:15000}),15000);
-   await op("p.waitForFunction:L151",()=>p.waitForFunction(()=>!document.querySelector('#cameraGrade').hidden));
-   assert.equal(await op("p.locator:L152",()=>p.locator('#cameraGradeValue').innerText()),'1,00');
-   await op("p.evaluate:L153",()=>p.evaluate(()=>window.__scanFixture.show(null)));
-   // Original DOM/CSS are used ONLY as a visual baseline, never as an app/test fallback.
+   // The same historical preparation is used for the official comparison and the failure-only independent probe.
+   const openHistoricalBaseline=async()=>{
    const before=await op("c.newPage:L155",()=>c.newPage());
    const baselineResource=watchdog.add(name+':baseline-page',async()=>{if(!before.isClosed()){assert.equal(await before.evaluate(()=>window.__scanFixture?.cleanup()??true),true);await before.close();assert.equal(before.isClosed(),true);}});
    await op("before.goto:L157",()=>before.goto(origin+'/plataforma/__scan_visual_baseline'));
@@ -245,6 +274,59 @@ report.sourceHashes=await op('source-hashes',async()=>Object.fromEntries(await P
     const failure={engine:name,pendingStep:pendingBaselineStep(baselineTrace),lastTrace:baselineTrace.at(-1)??null,error:String(error.message??error)};
     report.baselineFailures.push(failure);event('FAIL','baseline-diagnostic',{failure});throw error;
    }finally{before.off('console',onBaselineConsole);}
+
+    return {before,baselineResource};
+   };
+   const importedCount=await op("p.locator:L146",()=>p.locator('#captureHistory li').count());
+   const captureTrace=report.captureDiagnostics[name]=[];
+   const onCaptureConsole=message=>{
+    const prefix='SALTA_CAPTURE_TRACE ',text=message.text();if(!text.startsWith(prefix))return;
+    const item=JSON.parse(text.slice(prefix.length));captureTrace.push(item);event('OBSERVE','capture:L150',{capture:item});
+   };
+   const observing=name==='webkit';let captureError=null;
+   const captureSample=phase=>op('capture-observe:'+phase,()=>p.evaluate(phase=>window.__scanFixture.captureTrace.sample(phase),phase),15000);
+   if(observing){
+    p.on('console',onCaptureConsole);
+    await op('capture-observe:install',()=>p.evaluate(observeOfficialCapture,importedCount+1),15000);
+   }
+   try{
+    await op("p.locator:L147",()=>p.locator('#camera').click());
+    await op("p.waitForFunction:L148",()=>p.waitForFunction(()=>document.querySelector('#video').videoWidth>0));
+    if(observing)await captureSample('video-ready');
+    await op("p.evaluate:L149",()=>p.evaluate(async src=>{await window.__scanFixture.show(src);window.__scanFixture.captureTrace?.sample('after-show');},origin+'/corretor/v2/scan-safe/validation/moderate-A.png'));
+    await op("p.waitForFunction:L150",()=>p.waitForFunction(n=>document.querySelectorAll('#captureHistory li').length===n,importedCount+1,{timeout:15000}),15000);
+    if(observing)await captureSample('after-L150');
+   }catch(error){
+    captureError=error;
+    if(observing){try{await captureSample('failure');}catch(observationError){event('OBSERVE','capture-observation-error',{error:String(observationError.message??observationError)});}}
+   }finally{
+    if(observing){try{await op('capture-observe:stop',()=>p.evaluate(()=>window.__scanFixture.captureTrace.stop()),15000);}catch(error){if(!captureError)captureError=error;else event('OBSERVE','capture-observation-error',{error:String(error.message??error)});}finally{p.off('console',onCaptureConsole);}}
+   }
+   if(observing&&!captureError){try{assertCaptureTrace(captureTrace);}catch(error){captureError=error;}}
+   if(captureError){
+    if(!observing)throw captureError;
+    event('FAIL','capture-primary',{error:String(captureError.message??captureError)});
+    await preserveCaptureFailure(captureError,async()=>{
+     const diagnostic=report.independentBaseline[name]={status:'RUNNING',geometry:[]};event('BEGIN','independent-baseline');
+     const {before,baselineResource}=await openHistoricalBaseline();
+     for(const width of [320,390,768,1440]){
+      await op('independent-baseline:viewport',()=>before.setViewportSize({width,height:1000}));
+      const geometry=await op('independent-baseline:geometry',()=>before.evaluate(()=>{
+       const s=document.getElementById('cameraStage').getBoundingClientRect(),g=document.getElementById('cameraGrade').getBoundingClientRect(),t=getComputedStyle(document.getElementById('cameraGradeValue'));
+       return {stageWidth:s.width,stageHeight:s.height,left:g.x-s.x,bottom:s.bottom-g.bottom,w:g.width,h:g.height,font:t.fontSize,weight:t.fontWeight,align:t.textAlign};
+      }));
+      assert.ok(geometry.stageWidth>0&&geometry.stageHeight>0&&geometry.w>0&&geometry.h>0);
+      assert.equal(geometry.font,'30px');assert.equal(geometry.weight,'800');assert.equal(geometry.align,'center');
+      diagnostic.geometry.push({width,...geometry});event('OBSERVE','independent-baseline:geometry',{width,geometry});
+      await op('independent-baseline:screenshot',()=>before.locator('#cameraStage').screenshot({path:path.join(out,name+'-'+width+'-independent-before.png')}));
+     }
+     await watchdog.close(baselineResource);diagnostic.status='COMPLETE';event('END','independent-baseline');
+    },error=>{report.independentBaseline[name]={...report.independentBaseline[name],status:'FAIL',error:String(error.message??error)};event('FAIL','independent-baseline',{error:String(error.message??error)});});
+   }
+   await op("p.waitForFunction:L151",()=>p.waitForFunction(()=>!document.querySelector('#cameraGrade').hidden));
+   assert.equal(await op("p.locator:L152",()=>p.locator('#cameraGradeValue').innerText()),'1,00');
+   await op("p.evaluate:L153",()=>p.evaluate(()=>window.__scanFixture.show(null)));
+   const {before,baselineResource}=await openHistoricalBaseline();
 
    const native=await op("p.evaluate:L166",()=>p.evaluate(()=>({w:document.querySelector('#video').videoWidth,h:document.querySelector('#video').videoHeight,requests:window.__scanFixture.requests,constraints:window.__scanFixture.constraints})));
    assert.equal(native.requests.length,1);assert.equal(native.requests[0].video.facingMode,'environment');
