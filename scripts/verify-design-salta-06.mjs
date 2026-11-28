@@ -51,14 +51,25 @@ git('node',['--test','scripts/verify-camera-harness-selection.test.mjs'],{stdio:
  // CI-WEBKIT-BASELINE-01, Directorate #7245806083. Preserve all previous
  // visual/guard assertions against their exact historical pins.
  const diagnosticPaths=new Set(["corretor/v2/scan-safe/tests/official-browser.mjs","scripts/verify-correction-local-scope.mjs","corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs","scripts/verify-design-salta-06.mjs","scripts/verify-camera-harness-selection.test.mjs"]);
- g('merge-base','--is-ancestor',watchdogPin,'HEAD');
- const diagnosticDelta=g('diff','--no-renames','--name-only',watchdogPin,'HEAD','--').split('\n').filter(Boolean);
+ const diagnosticPin='a4e4064e08861559173cb19cf4c7ec45e36264bf';
+ g('merge-base','--is-ancestor',watchdogPin,diagnosticPin);
+ g('merge-base','--is-ancestor',diagnosticPin,'HEAD');
+ const diagnosticDelta=g('diff','--no-renames','--name-only',watchdogPin,diagnosticPin,'--').split('\n').filter(Boolean);
  assert.equal(diagnosticDelta.length,diagnosticPaths.size);assert.ok(diagnosticDelta.every(p=>diagnosticPaths.has(p)),diagnosticDelta.join('\n'));
- g('diff','--check',watchdogPin,'HEAD');
+ g('diff','--check',watchdogPin,diagnosticPin);
  const diagnosticRest=[...diagnosticPaths].map(p=>':(exclude)'+p);
- assert.equal(g('diff','--no-ext-diff','--name-only',watchdogPin,'HEAD','--','.',...diagnosticRest).trim(),'');
+ assert.equal(g('diff','--no-ext-diff','--name-only',watchdogPin,diagnosticPin,'--','.',...diagnosticRest).trim(),'');
  assert.equal(g('diff','--no-ext-diff','--name-only','HEAD','--','.',...diagnosticRest).trim(),'');
  assert.equal(g('diff','--cached','--name-only','HEAD','--','.',...diagnosticRest).trim(),'');
- assert.equal(g('rev-parse','HEAD:corretor/v2/scan-safe/tests/official-browser.mjs').trim(),'a169a4214f6686b892f4280fb8b1abe0138b8b73');
+ assert.equal(g('rev-parse',diagnosticPin+':corretor/v2/scan-safe/tests/official-browser.mjs').trim(),'a169a4214f6686b892f4280fb8b1abe0138b8b73');
  assert.equal(verifyCorrectionLocalIntegrated(),true);
  console.log('CI-WEBKIT-BASELINE-01 five-path observation-only scope PASS; workflow and all other sources byte-exact.');
+
+ // CI-WEBKIT-BASELINE-02, Directorate #7245986684: same five nominal paths.
+ const solutionDelta=g('diff','--no-renames','--name-only',diagnosticPin,'HEAD','--').split('\n').filter(Boolean);
+ assert.equal(solutionDelta.length,diagnosticPaths.size);assert.ok(solutionDelta.every(p=>diagnosticPaths.has(p)),solutionDelta.join('\n'));
+ g('diff','--check',diagnosticPin,'HEAD');
+ assert.equal(g('diff','--no-ext-diff','--name-only',diagnosticPin,'HEAD','--','.',...diagnosticRest).trim(),'');
+ assert.equal(g('rev-parse','HEAD:corretor/v2/scan-safe/tests/official-browser.mjs').trim(),'60d95d5e096574296827a03eee280f6f6c1c0176');
+ assert.equal(verifyCorrectionLocalIntegrated(),true);
+ console.log('CI-WEBKIT-BASELINE-02 exact five-path scope and approved harness PASS; workflow and all other sources byte-exact.');

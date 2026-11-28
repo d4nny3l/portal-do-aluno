@@ -72,8 +72,8 @@ import {mkdtempSync,rmSync,writeFileSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createWatchdog,assertCompleteReport,assertBaselineTrace,pendingBaselineStep,prepareHistoricalBaseline} from '../corretor/v2/scan-safe/tests/official-browser.mjs';
-const baselineSequence=[['BEGIN','dom'],['END','dom'],['BEGIN','getUserMedia'],['END','getUserMedia'],['BEGIN','srcObject'],['END','srcObject'],['BEGIN','video.play'],['END','video.play'],['BEGIN','fixture.show'],['BEGIN','image.decode'],['END','image.decode'],['END','fixture.show'],['BEGIN','grade-dom'],['END','grade-dom']];
-const completedBaseline=()=>baselineSequence.map(([state,step])=>({state,step}));
+const baselineSequence=[['BEGIN','dom'],['END','dom'],['BEGIN','getUserMedia'],['END','getUserMedia'],['BEGIN','srcObject'],['END','srcObject'],['BEGIN','fixture.show'],['BEGIN','image.decode'],['END','image.decode'],['END','fixture.show'],['BEGIN','video.play'],['END','video.play'],['BEGIN','grade-dom'],['END','grade-dom']];
+const completedBaseline=()=>baselineSequence.map(([state,step])=>({state,step,...(state==='END'&&step==='image.decode'?{image:{complete:true,naturalWidth:900,naturalHeight:1273}}:{}),...(state==='END'&&step==='video.play'?{snapshot:{video:{readyState:4,videoWidth:1000,videoHeight:1500}}}:{})}));
 const fixture=()=>({baselineDiagnostics:{chromium:completedBaseline(),webkit:completedBaseline()},completedEngines:['chromium','webkit'],completedCycles:Array.from({length:100},(_,i)=>i+1),performance:{count:100,memory:Array.from({length:100},(_,i)=>({cycle:i+1}))},versions:{chromium:'synthetic',webkit:'synthetic'},results:['chromium','webkit'].flatMap(name=>[...[320,390,768,1440].map(width=>({name,width,geometry:{}})),{name,directReplacementAccepted:true}]),serverClosed:true,cleanupComplete:true,errors:[],cleanupErrors:[]});
 function sandbox(fn){const dir=mkdtempSync(path.join(tmpdir(),'salta-watchdog-'));return Promise.resolve().then(()=>fn(dir)).finally(()=>rmSync(dir,{recursive:true,force:true}));}
 test('timeout and promise/DOM never resolving fail fatally with durable checkpoint',()=>sandbox(async dir=>{
@@ -125,7 +125,7 @@ function baselineProbe({stall,receive=()=>{}}={}){
  const tracks=[{kind:'video',readyState:'live',enabled:true,muted:false}],stream={active:true,getTracks:()=>tracks};
  const video={srcObject:null,readyState:0,networkState:2,paused:true,muted:true,autoplay:true,playsInline:true,videoWidth:0,videoHeight:0,
   addEventListener:(type,f)=>listeners.set(type,f),removeEventListener:type=>listeners.delete(type),
-  play:async()=>{actions.push('play');if(stall==='video.play')await never();video.paused=false;video.readyState=4;video.videoWidth=1000;video.videoHeight=1500;listeners.get('playing')?.({type:'playing'});}
+  play:async()=>{assert.ok(actions.includes('draw'),'fixture must draw before play');actions.push('play');if(stall==='video.play')await never();video.paused=false;video.readyState=4;video.videoWidth=1000;video.videoHeight=1500;listeners.get('playing')?.({type:'playing'});}
  };
  const elements={video,loading:{hidden:false},cameraStage:{hidden:true},cameraGrade:{hidden:true},cameraGradeValue:{textContent:''}};
  const document={visibilityState:'visible',hasFocus:()=>true,getElementById:id=>elements[id],body:{classList:{add:()=>actions.push('dom')}},querySelectorAll:()=>[]};
@@ -137,9 +137,9 @@ function baselineProbe({stall,receive=()=>{}}={}){
  const promise=runInNewContext('('+prepareHistoricalBaseline.toString()+')("synthetic.png")',ctx);
  return {promise,records,actions,video,elements,listeners};
 }
-test('baseline instrumentation preserves original DOM/media/show/decode order and state observations',async()=>{
+test('baseline instrumentation requires authorized DOM/media/show/decode-before-play order and state observations',async()=>{
  const p=baselineProbe();await p.promise;assertBaselineTrace(p.records);assert.equal(pendingBaselineStep(p.records),null);
- assert.deepEqual(p.actions,['dom','getUserMedia','play','decode','draw']);
+ assert.deepEqual(p.actions,['dom','getUserMedia','decode','draw','play']);
  assert.equal(p.elements.cameraGrade.hidden,false);assert.equal(p.elements.cameraGradeValue.textContent,'1,00');assert.equal(p.listeners.size,0);
  const assigned=p.records.find(x=>x.step==='srcObject'&&x.state==='END');assert.equal(assigned.snapshot.video.hasSrcObject,true);assert.equal(assigned.snapshot.tracks[0].readyState,'live');
  const played=p.records.find(x=>x.step==='video.play'&&x.state==='END');assert.equal(played.snapshot.video.paused,false);assert.equal(played.snapshot.video.videoWidth,1000);assert.equal(played.snapshot.video.muted,true);assert.equal(played.snapshot.video.autoplay,true);assert.equal(played.snapshot.video.playsInline,true);
@@ -152,9 +152,16 @@ test('baseline diagnostic distinguishes stalled getUserMedia, video.play and nes
   const saved=JSON.parse(readFileSync(path.join(dir,stall,'report.json'),'utf8'));
   assert.equal(pendingBaselineStep(saved.baselineDiagnostics),stall);assert.throws(()=>assertBaselineTrace(saved.baselineDiagnostics));
   assert.equal(saved.lastEvent.state,'FAIL');assert.equal(p.elements.cameraGrade.hidden,true);
+  if(stall==='image.decode')assert.ok(!p.actions.includes('play'));
+  if(stall==='video.play')assert.ok(saved.baselineDiagnostics.some(x=>x.state==='END'&&x.step==='image.decode'&&x.image.complete));
  }
 }));
 test('full approval requires both complete baseline traces; missing or out-of-order markers rejected',()=>{
  const good=fixture();assert.doesNotThrow(()=>assertCompleteReport(good));
  for(const mutate of [r=>delete r.baselineDiagnostics.webkit,r=>r.baselineDiagnostics.webkit.pop(),r=>r.baselineDiagnostics.webkit.splice(8,1),r=>r.baselineDiagnostics.webkit.reverse()]){const r=fixture();mutate(r);assert.throws(()=>assertCompleteReport(r));}
+});
+
+test('baseline evidence rejects incomplete image decode or playback without native video data',()=>{
+ const find=(r,step)=>r.baselineDiagnostics.webkit.find(x=>x.state==='END'&&x.step===step);
+ for(const mutate of [r=>delete find(r,'image.decode').image,r=>find(r,'image.decode').image.complete=false,r=>find(r,'image.decode').image.naturalWidth=0,r=>find(r,'image.decode').image.naturalHeight=1,r=>delete find(r,'video.play').snapshot,r=>find(r,'video.play').snapshot.video.readyState=1,r=>find(r,'video.play').snapshot.video.videoWidth=0,r=>find(r,'video.play').snapshot.video.videoHeight=1]){const r=fixture();mutate(r);assert.throws(()=>assertCompleteReport(r));}
 });

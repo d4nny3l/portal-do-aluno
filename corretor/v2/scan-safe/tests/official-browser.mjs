@@ -44,18 +44,25 @@ export function createWatchdog(out,report,{operationMs=30000,cleanupMs=30000}={}
  const drain=async from=>{for(const resource of resources.slice(from).reverse()){try{await close(resource)}catch{/* recorded; continue closing other resources */}}};
  return {event,op,fail,add,close,drain,checkpoint,mark:()=>resources.length,resetLoss:()=>{lost=null;},resources};
 }
-// CI-WEBKIT-BASELINE-01: observation only. All suboperations run inside the
-// original single page.evaluate with its original total 30s deadline.
+// CI-WEBKIT-BASELINE-02: authorized fixture-before-play order in the historical
+// reference only. Same single page.evaluate and original total 30s deadline.
 // No added await, media property changes, retries, gesture or playback fallback.
 const baselineOrder=[
  ['BEGIN','dom'],['END','dom'],['BEGIN','getUserMedia'],['END','getUserMedia'],
- ['BEGIN','srcObject'],['END','srcObject'],['BEGIN','video.play'],['END','video.play'],
+ ['BEGIN','srcObject'],['END','srcObject'],
  ['BEGIN','fixture.show'],['BEGIN','image.decode'],['END','image.decode'],['END','fixture.show'],
+ ['BEGIN','video.play'],['END','video.play'],
  ['BEGIN','grade-dom'],['END','grade-dom']
 ];
 export function assertBaselineTrace(records){
  assert.ok(Array.isArray(records),'baseline trace missing');
- assert.deepEqual(records.filter(x=>x.state!=='MEDIA').map(x=>[x.state,x.step]),baselineOrder,'baseline suboperations must complete in original order');
+ assert.deepEqual(records.filter(x=>x.state!=='MEDIA').map(x=>[x.state,x.step]),baselineOrder,'baseline suboperations must complete in authorized fixture-before-play order');
+ const decoded=records.find(x=>x.state==='END'&&x.step==='image.decode')?.image;
+ assert.equal(decoded?.complete,true,'baseline image decode must complete');
+ assert.equal(decoded?.naturalWidth,900,'baseline image width');assert.equal(decoded?.naturalHeight,1273,'baseline image height');
+ const played=records.find(x=>x.state==='END'&&x.step==='video.play')?.snapshot?.video;
+ assert.ok(played?.readyState>=2,'baseline video must have data after play resolves');
+ assert.equal(played?.videoWidth,1000,'baseline native video width');assert.equal(played?.videoHeight,1500,'baseline native video height');
 }
 export function pendingBaselineStep(records){
  const stack=[];
@@ -93,10 +100,10 @@ export async function prepareHistoricalBaseline(src){
   acquired=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
   emit('END','getUserMedia');
   emit('BEGIN','srcObject');v.srcObject=acquired;emit('END','srcObject');
-  emit('BEGIN','video.play');await v.play();emit('END','video.play');
   emit('BEGIN','fixture.show');
   await window.__scanFixture.show(src,(state,step,extra)=>emit(state,step,extra));
   emit('END','fixture.show');
+  emit('BEGIN','video.play');await v.play();emit('END','video.play');
   emit('BEGIN','grade-dom');
   document.getElementById('cameraGrade').hidden=false;
   document.getElementById('cameraGradeValue').textContent='1,00';

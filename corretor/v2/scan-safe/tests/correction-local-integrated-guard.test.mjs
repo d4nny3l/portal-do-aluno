@@ -72,3 +72,11 @@ test('CI-WEBKIT-BASELINE-01 preserves exact watchdog ancestor and rejects rollba
  for(const key of ['harnessHeadBlob','harnessIndexBlob','harnessWorktreeBlob'])rejects(e=>e[key]=e.baselineDiagnosticAnchorBlob,/Watchdog harness changed/);
  rejects(e=>e.protectedDelta.push('corretor/v2/scan-safe/worker.mjs'),/Integrated protected sources changed/);
 });
+
+test('CI-WEBKIT-BASELINE-02 only the authorized new harness pin passes; diagnostic rollback rejected',()=>{
+ assert.equal(assertCorrectionLocalIntegratedEvidence(baseline),true);
+ rejects(e=>e.baselineSolutionAnchorAncestor=false,/historical diagnostic pin or ancestry/);
+ rejects(e=>e.baselineSolutionAnchorBlob=e.baselineDiagnosticAnchorBlob,/historical diagnostic pin or ancestry/);
+ rejects(e=>e.baselineSolutionAnchorMode='100755',/historical diagnostic pin or ancestry/);
+ for(const key of ['harnessHeadBlob','harnessIndexBlob','harnessWorktreeBlob'])rejects(e=>e[key]=e.baselineSolutionAnchorBlob,/Watchdog harness changed/);
+});

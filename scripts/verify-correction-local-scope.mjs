@@ -54,7 +54,9 @@ const harnessPath='corretor/v2/scan-safe/tests/official-browser.mjs';
 const harnessOld='be6be39e5d75a0ce222bdcb6b401c8b2308f6d53';
 const watchdogHarness='27eee5bfbfaaac17841198a199b553fc9e93b1aa';
 const baselineDiagnosticAnchor='cc2658bcf94f3669ff658038435ab940544ee83e';
-const harnessApproved='a169a4214f6686b892f4280fb8b1abe0138b8b73';
+const baselineSolutionAnchor='a4e4064e08861559173cb19cf4c7ec45e36264bf';
+const diagnosticHarness='a169a4214f6686b892f4280fb8b1abe0138b8b73';
+const harnessApproved='60d95d5e096574296827a03eee280f6f6c1c0176';
 const historicProtected=['corretor/v2/omr','corretor/v2/scan-safe',':(exclude)corretor/v2/scan-safe/tests/protected-sources.test.mjs','laboratorio','auth-worker','stats-worker','assessments-service',':(exclude)assessments-service/tests/correction-local-browser.mjs'];
 // Freeze full integrated optical/assessment trees, backend, presentation and
 // private-library transport. Only the two explicitly authorized test files
@@ -81,6 +83,7 @@ export function assertCorrectionLocalIntegratedEvidence(e){
  }
  assert(e.harnessAnchorAncestor&&e.harnessSquashBlob===harnessOld&&e.harnessAnchorBlob===harnessOld,'Invalid watchdog historical harness pin or ancestry');
  assert(e.baselineDiagnosticAnchorAncestor&&e.baselineDiagnosticAnchorBlob===watchdogHarness&&e.baselineDiagnosticAnchorMode==='100644','Invalid CI-WEBKIT-BASELINE-01 historical watchdog pin or ancestry');
+ assert(e.baselineSolutionAnchorAncestor&&e.baselineSolutionAnchorBlob===diagnosticHarness&&e.baselineSolutionAnchorMode==='100644','Invalid CI-WEBKIT-BASELINE-02 historical diagnostic pin or ancestry');
  assert(e.harnessHeadBlob===harnessApproved&&e.harnessIndexBlob===harnessApproved&&e.harnessWorktreeBlob===harnessApproved,'Watchdog harness changed or rolled back');
  assert(e.harnessModes.every(mode=>mode==='100644')&&e.harnessModes.length===4,'Watchdog harness mode changed');
  const unexpected=e.protectedDelta.filter(p=>p!==harnessPath);
@@ -101,6 +104,7 @@ export function collectCorrectionLocalIntegratedEvidence(){
   // The historical anchor proves provenance; the current HEAD must descend from #141's squash, not a pre-merge PR commit that a later squash discards.
   harnessAnchorAncestor:ancestor(squash,watchdogBase),harnessSquashBlob:blobAt(squash,harnessPath),harnessAnchorBlob:blobAt(watchdogBase,harnessPath),
   baselineDiagnosticAnchorAncestor:ancestor(watchdogBase,baselineDiagnosticAnchor),baselineDiagnosticAnchorBlob:blobAt(baselineDiagnosticAnchor,harnessPath),baselineDiagnosticAnchorMode:git('ls-tree',baselineDiagnosticAnchor,'--',harnessPath).split(' ')[0],
+  baselineSolutionAnchorAncestor:ancestor(baselineDiagnosticAnchor,baselineSolutionAnchor),baselineSolutionAnchorBlob:blobAt(baselineSolutionAnchor,harnessPath),baselineSolutionAnchorMode:git('ls-tree',baselineSolutionAnchor,'--',harnessPath).split(' ')[0],
   harnessHeadBlob:blobAt('HEAD',harnessPath),harnessIndexBlob:git('rev-parse',':'+harnessPath),harnessWorktreeBlob:fileBlob(harnessPath),
   harnessModes:[...([squash,watchdogBase,'HEAD'].map(rev=>git('ls-tree',rev,'--',harnessPath).split(' ')[0])),git('ls-files','--stage','--',harnessPath).split(' ')[0]],
   protectedDelta:diffNames(squash,'HEAD',integratedProtected),
