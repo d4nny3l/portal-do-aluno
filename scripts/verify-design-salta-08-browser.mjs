@@ -37,7 +37,7 @@ const printProof=async(name,markers)=>{
   const entry={engine:engine.name(),variant,name,metrics,sha256:createHash('sha256').update(png).digest('hex')};
   if(engine===chromium){
    const pdf=await p.pdf({path:file+'.pdf',preferCSSPageSize:true,printBackground:true,format:'A4',landscape:true});
-   const extracted=execFileSync('pdftotext',['-layout',file+'.pdf','-'],{encoding:'utf8'}).replace(/\s+/g,' ');
+   const extracted=execFileSync('pdftotext',['-raw',file+'.pdf','-'],{encoding:'utf8'}).replace(/\s+/g,' ');
    const info=execFileSync('pdfinfo',[file+'.pdf'],{encoding:'utf8'});
    entry.pdf={sha256:createHash('sha256').update(pdf).digest('hex'),pages:Number(info.match(/Pages:\s+(\d+)/)?.[1]),text:extracted};
    if(variant==='after'){assert.ok(entry.pdf.pages>0);for(const marker of markers)assert.ok(extracted.includes(marker),'PDF missing '+name+' '+marker);assert.ok(!extracted.includes('Sessão administrativa protegida'),'PDF contains sidebar');}

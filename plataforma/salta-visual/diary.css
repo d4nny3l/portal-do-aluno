@@ -150,3 +150,12 @@ body.salta8-closure button.history-item[aria-current=true]{background:#E5EFF8!im
   .salta8-closure .history { margin-top:18px; }
   .salta8-closure :is(#previewButton,#closeButton,#downloadJson,#downloadCsv) { display:none !important; }
 }
+
+/* Keep the brand name available to assistive technology at the shell's extra-narrow breakpoint. */
+@media screen and (max-width:300px) {
+  .salta8-closure .teacher-shell-brand-copy { display:flex; position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+}
+@media print {
+  .salta8-closure .history-item, .salta8-closure .history-item[aria-current=true] { color:#17324D !important; background:#fff !important; border:1px solid #BBC7D2 !important; box-shadow:none !important; }
+  .salta8-closure .history-item :is(strong,span) { color:#17324D !important; }
+}
