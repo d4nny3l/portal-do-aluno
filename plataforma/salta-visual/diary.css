@@ -124,3 +124,29 @@ body.salta8-closure button.history-item[aria-current=true]{background:#E5EFF8!im
 @media(max-width:480px){.salta8-diary .attendance-calendar{gap:2px}.salta8-diary .calendar-day{padding:2px;min-height:62px}.salta8-diary .calendar-weekday{font-size:10px}.salta8-diary .attendance-occurrence strong,.salta8-diary .attendance-occurrence small{font-size:10px}.salta8-diary .attendance-occurrence{padding:2px!important}.salta8-diary .attendance-matrix .attendance-student-name,.salta8-diary .attendance-matrix .attendance-student-head,.salta8-diary .gradebook th:first-child{min-width:105px;max-width:120px}.salta8-diary .form-card,.salta8-closure .card{padding:12px}.salta8-diary .class-grid,.salta8-diary .admin-grid,.salta8-diary .class-action-grid{grid-template-columns:1fr 1fr}.salta8-diary .class-card,.salta8-diary .admin-card,.salta8-diary .class-action{padding:10px}.salta8-diary .class-card strong,.salta8-diary .admin-card strong,.salta8-diary .class-action strong{font-size:14px}.salta8-diary .class-card small,.salta8-diary .admin-card small,.salta8-diary .class-action small{font-size:12px}.salta8-diary .filter-row .field{flex-basis:100%}}
 @media(max-width:350px){.salta8-diary .class-grid,.salta8-diary .admin-grid,.salta8-diary .class-action-grid{grid-template-columns:1fr}}
 }
+
+/* AV-08-01: only the reported legacy paragraph, using the approved muted token. */
+@media screen {
+  .salta8-diary .teacher-shell-note > p { color: #516579; }
+}
+/* AV-08-02: print existing visible academic data, without changing screen layout or controls. */
+@media print {
+  @page { size: A4 landscape; margin: 12mm; }
+  body:is(.salta8-diary,.salta8-closure) { background: #fff !important; color: #17324D; min-height: 0 !important; }
+  body:is(.salta8-diary,.salta8-closure)::before { display: none !important; }
+  body:is(.salta8-diary,.salta8-closure) :is(.teacher-shell-topbar,.teacher-shell-sidebar,.teacher-shell-overlay) { display:none !important; }
+  body:is(.salta8-diary,.salta8-closure) > main { width:100% !important; max-width:none !important; margin:0 !important; padding:0 !important; }
+  .salta8-diary .content:not(.active) { display:none !important; }
+  body:is(.salta8-diary,.salta8-closure) :is(.panel,.card,.table-wrap,.tablewrap,.attendance-matrix-scroll,.attendance-quick-wrap,#attendanceEditor) { box-shadow:none !important; overflow:visible !important; max-height:none !important; max-width:100% !important; background:white !important; backdrop-filter:none !important; }
+  body:is(.salta8-diary,.salta8-closure) :is(.table-wrap,.tablewrap,.attendance-matrix-scroll) { border:0; }
+  body:is(.salta8-diary,.salta8-closure) :is(.gradebook,.attendance-matrix,table) { width:100% !important; min-width:0 !important; table-layout:fixed; border-collapse:collapse; }
+  body:is(.salta8-diary,.salta8-closure) :is(th,td) { position:static !important; min-width:0 !important; max-width:none !important; overflow-wrap:anywhere; white-space:normal !important; font-size:10pt; padding:5px; }
+  body:is(.salta8-diary,.salta8-closure) thead { display:table-header-group; }
+  body:is(.salta8-diary,.salta8-closure) tr { break-inside:avoid; }
+  .salta8-diary :is(.back-row,.entry-nav,.gradebook-item button,.add-entry-button,.attendance-all-present,.attendance-confirm,[data-prepare-attendance],[data-cancel-attendance],[data-reopen-attendance],#refreshButton,#exportXlsx,#loadReport) { display:none !important; }
+  .salta8-diary .gradebook input { max-width:100%; color:#17324D !important; border:1px solid #8195A8 !important; }
+  .salta8-diary .attendance-mark { color:#17324D !important; background:#fff !important; box-shadow:none !important; border:1px solid #8195A8 !important; }
+  .salta8-closure .layout { display:block; }
+  .salta8-closure .history { margin-top:18px; }
+  .salta8-closure :is(#previewButton,#closeButton,#downloadJson,#downloadCsv) { display:none !important; }
+}
