@@ -43,6 +43,48 @@ export function assertIsolatedBaseline(report){
   compareHistoricalGeometry(official[i].geometry,row.prior);
  }
 }
+// OMR-CI-WEBKIT-08: single manually clocked native CanvasCaptureMediaStreamTrack.
+// Serializable factory, also exercised directly by deterministic scheduler tests.
+export function createManualFrameProducer(track,paint,raf,caf){
+ if(typeof track.requestFrame!=='function')throw Error('Manual canvas frame capture unavailable');
+ let running=false,handle=null,last=null,requests=0,paints=0,waiters=[];
+ const tick=now=>{
+  handle=null;if(!running)return;
+  if(track.readyState!=='live'){stop();return;}
+  if(last===null||now-last>=1000/30-1){
+   // Set the native capture request BEFORE the complete, unchanged scene paint.
+   track.requestFrame();requests++;paint();paints++;last=now;
+   for(const resolve of waiters.splice(0))resolve(true);
+  }
+  if(running)handle=raf(tick);
+ };
+ function stop(){running=false;if(handle!==null)caf(handle);handle=null;for(const resolve of waiters.splice(0))resolve(false);}
+ return {
+  start(){if(running)return;running=true;last=null;handle=raf(tick);},
+  nextPaint(){if(!running)return Promise.resolve(false);return new Promise(resolve=>waiters.push(resolve));},
+  stop,
+  evidence:()=>({running,pending:handle===null?0:1,requests,paints,waiting:waiters.length})
+ };
+}
+export function assertWebkitDelivery(report){
+ const trace=report.baselineDiagnostics?.webkit??[];
+ const first=trace.find(x=>x.state==='MEDIA'&&x.step==='first-native-frame')?.snapshot;
+ const advanced=trace.find(x=>x.state==='MEDIA'&&x.step==='native-frame-progress')?.snapshot;
+ assert.ok(first?.video?.receivedFrames>=1,'historical first native frame missing');
+ assert.ok(advanced?.video?.receivedFrames>first.video.receivedFrames,'historical native frame progression missing');
+ assert.equal(advanced.fixture?.producer,'manual-raf');
+ const capture=report.captureDiagnostics?.webkit??[];
+ const shown=capture.find(x=>x.phase==='after-show'),done=capture.find(x=>x.phase==='after-L150');
+ assert.ok(Number.isFinite(shown?.video?.totalVideoFrames)&&done?.video?.totalVideoFrames>=2&&done.video.totalVideoFrames>shown.video.totalVideoFrames,'official native frames did not progress after show');
+ assert.equal(done.fixture?.producer,'manual-raf');
+ for(const session of ['historical','official']){
+  const e=report.manualCleanup?.[session];
+  assert.equal(e?.producer,'manual-raf');
+  assert.equal(e?.running,false);assert.equal(e?.pending,0);assert.equal(e?.waiting,0);
+  assert.deepEqual(e?.tracks,['ended'],'manual track must end');
+  assert.ok(e?.requests>0&&e.requests===e.paints,'manual request/paint accounting');
+ }
+}
 // CI-WATCHDOG-01: test-only supervision; no runtime changes.
 export function assertCompleteReport(report){
  assert.deepEqual(report.completedEngines,['chromium','webkit']);
@@ -56,6 +98,7 @@ export function assertCompleteReport(report){
  for(const name of ['chromium','webkit'])assertBaselineTrace(report.baselineDiagnostics?.[name]);
  assertCaptureTrace(report.captureDiagnostics?.webkit);
  assertIsolatedBaseline(report);
+ assertWebkitDelivery(report);
 }
 export function createWatchdog(out,report,{operationMs=30000,cleanupMs=30000}={}){
  mkdirSync(out,{recursive:true});
@@ -106,6 +149,9 @@ export async function preserveCaptureFailure(primary,probe,onSecondary){
 }
 export function observeOfficialCapture(expected){
  const video=document.getElementById('video'),history=document.getElementById('captureHistory');
+ let presented=0,frameCallback=null,observing=true;
+ const onFrame=()=>{presented++;if(observing)frameCallback=video.requestVideoFrameCallback(onFrame);};
+ if(video.requestVideoFrameCallback)frameCallback=video.requestVideoFrameCallback(onFrame);
  const text=id=>document.getElementById(id)?.textContent??null;
  const sample=phase=>{
   const stream=video.srcObject,quality=video.getVideoPlaybackQuality?.();
@@ -114,14 +160,14 @@ export function observeOfficialCapture(expected){
    status:text('status'),score:text('scanScore'),scoreData:{...document.getElementById('scanScore')?.dataset},
    grade:text('cameraGradeValue'),gradeHidden:document.getElementById('cameraGrade')?.hidden,
    video:{readyState:video.readyState,width:video.videoWidth,height:video.videoHeight,paused:video.paused,currentTime:video.currentTime,
-    totalVideoFrames:quality?.totalVideoFrames??video.webkitDecodedFrameCount??null,droppedVideoFrames:quality?.droppedVideoFrames??null,
+    totalVideoFrames:Math.max(presented,quality?.totalVideoFrames??0,video.webkitDecodedFrameCount??0),droppedVideoFrames:quality?.droppedVideoFrames??null,
     streamActive:stream?.active??null,tracks:(stream?.getVideoTracks()??[]).map(t=>({readyState:t.readyState,muted:t.muted,enabled:t.enabled}))},
    fixture:window.__scanFixture?.frameEvidence?.()??null};
   console.log('SALTA_CAPTURE_TRACE '+JSON.stringify(record));return record;
  };
  const observer=new MutationObserver(()=>sample('history-change'));observer.observe(history,{childList:true,subtree:true,characterData:true});
  const timer=setInterval(()=>sample('sample'),1000);
- window.__scanFixture.captureTrace={sample,stop:()=>{clearInterval(timer);observer.disconnect();}};
+ window.__scanFixture.captureTrace={sample,stop:()=>{observing=false;if(frameCallback!==null)video.cancelVideoFrameCallback?.(frameCallback);clearInterval(timer);observer.disconnect();}};
  return sample('before-camera');
 }
 export function assertCaptureTrace(records){
@@ -177,13 +223,18 @@ export async function prepareHistoricalBaseline(input){
   await window.__scanFixture.show(src,(state,step,extra)=>emit(state,step,extra));
   emit('END','fixture.show');
   if(isolated){
-   if(v.requestVideoFrameCallback)frameCallback=v.requestVideoFrameCallback(()=>{presented++;emit('MEDIA','frame-presented');});
+   if(v.requestVideoFrameCallback){const onFrame=()=>{presented++;frameCallback=v.requestVideoFrameCallback(onFrame);};frameCallback=v.requestVideoFrameCallback(onFrame);}
    sampleTimer=setInterval(()=>emit('MEDIA','frame-sample'),1000);
   }
   emit('BEGIN','video.play');await v.play();
   if(isolated)emit('MEDIA','play-resolved');
   // No second deadline: receipt of a real frame remains inside the original 30s evaluate.
-  if(isolated)while(received()<1)await new Promise(resolve=>setTimeout(resolve,33));
+  if(isolated){
+   while(received()<1)await new Promise(resolve=>setTimeout(resolve,33));
+   const first=received();emit('MEDIA','first-native-frame');
+   while(received()<=first)await new Promise(resolve=>setTimeout(resolve,33));
+   emit('MEDIA','native-frame-progress');
+  }
   emit('END','video.play');
   emit('BEGIN','grade-dom');
   document.getElementById('cameraGrade').hidden=false;
@@ -193,7 +244,7 @@ export async function prepareHistoricalBaseline(input){
 }
 async function runOfficial(){
  const out=process.env.SALTA_SCAN_EVIDENCE||path.join(root,'tmp/scan-safe-browser');
- const report={synthetic:true,productionRequests:0,physicalCamera:false,status:'RUNNING',sourceHead:null,sourceHashes:{},versions:{},results:[],errors:[],cleanupErrors:[],completedEngines:[],completedCycles:[],serverClosed:false,baselineDiagnostics:{},baselineFailures:[],captureDiagnostics:{},isolatedBaseline:null,sessionFailures:[]};
+ const report={synthetic:true,productionRequests:0,physicalCamera:false,status:'RUNNING',sourceHead:null,sourceHashes:{},versions:{},results:[],errors:[],cleanupErrors:[],completedEngines:[],completedCycles:[],serverClosed:false,baselineDiagnostics:{},baselineFailures:[],captureDiagnostics:{},isolatedBaseline:null,sessionFailures:[],manualCleanup:{}};
  const watchdog=createWatchdog(out,report),{op,event}=watchdog;
  let primary=null;
  try{
@@ -243,38 +294,42 @@ report.baselineReference.fixtureSha256=await op('reference-fixture-hash',async()
     }
     report.errors.push('External request blocked: '+u.origin);return route.abort();
    }));
-   await op("c.addInitScript:L96",()=>c.addInitScript(()=>{
+   const installFixture=(manual,createManualFrameProducer)=>{
     const canvas=document.createElement('canvas');canvas.width=1000;canvas.height=1500;
-    const ctx=canvas.getContext('2d');let image=null,timer=null,stream=null,offset=120,blocked=false;
+    const ctx=canvas.getContext('2d');let image=null,timer=null,stream=null,offset=120,blocked=false,producer=null;
     const fixture={requests:[],constraints:[],stopped:0};let draws=0,frameRequests=0;
-    fixture.frameEvidence=()=>({draws,frameRequests,imageLoaded:!!image,blocked,offset});
-    const draw=()=>{ctx.fillStyle=blocked?'#000':'#253343';ctx.fillRect(0,0,1000,1500);if(!blocked){ctx.fillStyle='#394757';ctx.fillRect(0,240,42,300);ctx.fillRect(958,645,42,375);ctx.fillRect(200,0,230,63);ctx.fillRect(570,1437,230,63);}if(image&&!blocked)ctx.drawImage(image,offset,100,760,1075);draws++;const track=stream?.getVideoTracks()[0];if(track?.requestFrame){track.requestFrame();frameRequests++;}};
-    fixture.show=async (src,trace)=>{offset=120;blocked=false;if(!src){image=null;draw();return;}const next=new Image();next.src=src;
+    fixture.frameEvidence=()=>({draws,frameRequests,imageLoaded:!!image,blocked,offset,producer:manual?'manual-raf':'legacy-interval',...(manual?{scheduler:producer?.evidence()??null}: {})});
+    fixture.cleanupEvidence=()=>({producer:'manual-raf',...(producer?.evidence()??{running:false,pending:0,waiting:0,requests:0,paints:0}),tracks:(stream?.getTracks()??[]).map(t=>t.readyState)});
+    const paint=()=>{ctx.fillStyle=blocked?'#000':'#253343';ctx.fillRect(0,0,1000,1500);if(!blocked){ctx.fillStyle='#394757';ctx.fillRect(0,240,42,300);ctx.fillRect(958,645,42,375);ctx.fillRect(200,0,230,63);ctx.fillRect(570,1437,230,63);}if(image&&!blocked)ctx.drawImage(image,offset,100,760,1075);draws++;};
+    const draw=()=>{if(manual&&producer)return producer.nextPaint();paint();const track=stream?.getVideoTracks()[0];if(track?.requestFrame){track.requestFrame();frameRequests++;}};
+    fixture.show=async (src,trace)=>{offset=120;blocked=false;if(!src){image=null;const pending=draw();if(pending&&!(await pending))throw Error('manual producer stopped before clear');return;}const next=new Image();next.src=src;
      trace?.('BEGIN','image.decode',{image:{complete:next.complete,naturalWidth:next.naturalWidth,naturalHeight:next.naturalHeight}});
      await next.decode();
      trace?.('END','image.decode',{image:{complete:next.complete,naturalWidth:next.naturalWidth,naturalHeight:next.naturalHeight}});
-     image=next;draw();};
+     image=next;const pending=draw();if(pending&&!(await pending))throw Error('manual producer stopped before paint');};
     fixture.cover=value=>{blocked=value;draw();};
-    fixture.cleanup=()=>{fixture.captureTrace?.stop();clearInterval(timer);fixture.stopPerformance?.();for(const track of stream?.getTracks()||[])if(track.readyState!=='ended')track.stop();image=null;return (stream?.getTracks()||[]).every(track=>track.readyState==='ended');};
+    fixture.cleanup=()=>{fixture.captureTrace?.stop();producer?.stop();clearInterval(timer);fixture.stopPerformance?.();for(const track of stream?.getTracks()||[])if(track.readyState!=='ended')track.stop();image=null;return (stream?.getTracks()||[]).every(track=>track.readyState==='ended')&&(!producer||(!producer.evidence().running&&producer.evidence().pending===0&&producer.evidence().waiting===0));};
     // Observe actual translated paper pixels before the exposed original desk.
-    fixture.withdraw=async()=>{offset=65;draw();await new Promise(r=>setTimeout(r,330));offset=-420;draw();await new Promise(r=>setTimeout(r,140));image=null;draw();};
+    fixture.withdraw=async()=>{offset=65;const a=draw();if(a&&!(await a))throw Error('manual producer stopped');await new Promise(r=>setTimeout(r,330));offset=-420;const b=draw();if(b&&!(await b))throw Error('manual producer stopped');await new Promise(r=>setTimeout(r,140));image=null;const c=draw();if(c&&!(await c))throw Error('manual producer stopped');};
     Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{async getUserMedia(options){
      fixture.requests.push(options);
      if(!canvas.captureStream)throw Error('Synthetic captureStream unavailable');
      canvas.style.cssText='position:fixed;width:10px;height:15px;left:0;top:0;pointer-events:none';document.body.append(canvas);draw();
-     stream=canvas.captureStream(30);const track=stream.getVideoTracks()[0],stop=track.stop.bind(track);
+     stream=canvas.captureStream(manual?0:30);const track=stream.getVideoTracks()[0],stop=track.stop.bind(track);
      Object.defineProperties(track,{getCapabilities:{value:()=>({focusMode:['continuous']})},
-      applyConstraints:{value:async q=>fixture.constraints.push(q)},stop:{value:()=>{clearInterval(timer);stop();fixture.stopped++;}}});
-     timer=setInterval(draw,33);return stream;
+      applyConstraints:{value:async q=>fixture.constraints.push(q)},stop:{value:()=>{producer?.stop();clearInterval(timer);stop();fixture.stopped++;}}});
+     if(manual){producer=createManualFrameProducer(track,()=>{frameRequests++;paint();},requestAnimationFrame.bind(window),cancelAnimationFrame.bind(window));producer.start();}
+     else timer=setInterval(draw,33);return stream;
     }}});window.__scanFixture=fixture;
-   }));
+   };
+   await op('c.addInitScript:L96',()=>c.addInitScript({content:'('+installFixture.toString()+')('+JSON.stringify(name==='webkit')+',('+createManualFrameProducer.toString()+'));'}));
    return {browser,c};
  };
  const openHistoricalBaseline=async(name,c,label,isolated=false)=>{
    if(isolated)assert.equal(c.pages().length,0,'isolated baseline context must start without other pages');
    const before=await op("c.newPage:L155",()=>c.newPage());
    if(isolated)assert.equal(c.pages().length,1,'isolated baseline context must have exactly one page');
-   const baselineResource=watchdog.add(label+':baseline-page',async()=>{if(!before.isClosed()){const closed=await before.evaluate(()=>window.__scanFixture?.cleanup()??true);assert.equal(closed,true);if(isolated)report.isolatedBaseline.streamClosed=closed;await before.close();assert.equal(before.isClosed(),true);}});
+   const baselineResource=watchdog.add(label+':baseline-page',async()=>{if(!before.isClosed()){const result=await before.evaluate(()=>({closed:window.__scanFixture?.cleanup()??true,evidence:window.__scanFixture?.cleanupEvidence()}));assert.equal(result.closed,true);if(isolated){report.isolatedBaseline.streamClosed=result.closed;report.manualCleanup.historical=result.evidence;}await before.close();assert.equal(before.isClosed(),true);}});
    await op("before.goto:L157",()=>before.goto(origin+'/plataforma/__scan_visual_baseline'));
    const baselineTrace=report.baselineDiagnostics[name]=[];
    const onBaselineConsole=message=>{
@@ -336,7 +391,7 @@ report.baselineReference.fixtureSha256=await op('reference-fixture-hash',async()
    report.versions[name]=browser.version();
    if(name==='webkit'&&report.isolatedBaseline?.version)assert.equal(browser.version(),report.isolatedBaseline.version);
    const p=await op("c.newPage:L116",()=>c.newPage());p.on('pageerror',e=>report.errors.push(name+': '+e.message));
-   const pageResource=watchdog.add(name+':page-fixture',async()=>{if(!p.isClosed())assert.equal(await p.evaluate(()=>window.__scanFixture?.cleanup()??true),true);});
+   const pageResource=watchdog.add(name+':page-fixture',async()=>{if(!p.isClosed()){const result=await p.evaluate(()=>({closed:window.__scanFixture?.cleanup()??true,evidence:window.__scanFixture?.cleanupEvidence()}));assert.equal(result.closed,true);if(name==='webkit')report.manualCleanup.official=result.evidence;}});
    await op("p.goto:L118",()=>p.goto(url));await op("p.waitForFunction:L118",()=>p.waitForFunction(()=>document.body.classList.contains('salta-auth-ready')));
    await op("p.locator:L119",()=>p.locator('#teacherShellToggle').waitFor());
    // Complete the viewport movement before a real pointer click: WebKit's

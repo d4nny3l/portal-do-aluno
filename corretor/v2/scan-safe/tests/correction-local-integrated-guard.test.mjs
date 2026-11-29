@@ -96,3 +96,16 @@ test('CI-WEBKIT-BASELINE-ISOLATION-01 pins the isolated harness and rejects stab
  rejects(e=>e.isolationAnchorMode='100755',/historical stability pin or ancestry/);
  for(const key of ['harnessHeadBlob','harnessIndexBlob','harnessWorktreeBlob'])rejects(e=>e[key]=e.isolationAnchorBlob,/Watchdog harness changed/);
 });
+
+test('OMR-CI-WEBKIT-08 retains published isolation pin and rejects unauthorized harness changes',()=>{
+ assert.equal(assertCorrectionLocalIntegratedEvidence(baseline),true);
+ rejects(e=>e.webkit08AnchorAncestor=false,/published isolation pin or ancestry/);
+ rejects(e=>e.webkit08AnchorBlob=e.isolationAnchorBlob,/published isolation pin or ancestry/);
+ rejects(e=>e.webkit08AnchorMode='100755',/published isolation pin or ancestry/);
+ for(const key of ['harnessHeadBlob','harnessIndexBlob','harnessWorktreeBlob']){
+  rejects(e=>e[key]=e.webkit08AnchorBlob,/Watchdog harness changed/);
+  rejects(e=>e[key]='0'.repeat(40),/Watchdog harness changed/);
+ }
+ rejects(e=>e.harnessModes[3]='100755',/Watchdog harness mode changed/);
+ rejects(e=>e.protectedDelta.push('corretor/v2/scan-safe/camera.mjs'),/Integrated protected sources changed/);
+});

@@ -1,7 +1,23 @@
 import assert from 'node:assert/strict';import {execFileSync} from 'node:child_process';import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 const base='a152633e4b481006cde84cadb95f6b629a0eb52f',git=(...a)=>execFileSync('git',a,{encoding:'utf8',maxBuffer:32*1024*1024}),read=p=>readFileSync(p,'utf8'),old=p=>git('show',base+':'+p);
 const allow=["index.html","preview-aluno.html","plataforma/diario-teste.html","plataforma/fechamento-bimestre.html","plataforma/salta-visual/diary.css",".github/workflows/test-design-salta-07.yml","plataforma/tests/design-salta-07.test.mjs","scripts/verify-design-salta-08.mjs","scripts/verify-design-salta-08-browser.mjs",".github/workflows/test-design-salta-08.yml","plataforma/tests/design-salta-08.test.mjs","docs/DESIGN_SALTA_08.md"];
-git('merge-base','--is-ancestor',base,'HEAD');assert.deepEqual(git('diff','--no-renames','--name-only',base,'HEAD').trim().split('\n').sort(),[...allow].sort());git('diff','--check',base,'HEAD');assert.equal(git('status','--porcelain','--untracked-files=no').trim(),'');
+// OMR-CI-WEBKIT-08 / Directorate #7259359693: freeze the exact Stage C candidate and authorize only the nominal test increment.
+const stageCPin='fd07174c0b3024a7b02ddfb1603bc9f615cf0149';
+const technical=['corretor/v2/scan-safe/tests/official-browser.mjs','scripts/verify-camera-harness-selection.test.mjs','scripts/verify-correction-local-scope.mjs','corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs'];
+const guardC='scripts/verify-design-salta-08.mjs';
+const delta=(from,to)=>git('diff','--no-renames','--name-only',from,to).trim().split('\n').filter(Boolean).sort();
+git('merge-base','--is-ancestor',base,'HEAD');git('merge-base','--is-ancestor',base,stageCPin);git('merge-base','--is-ancestor',stageCPin,'HEAD');
+assert.deepEqual(delta(base,stageCPin),[...allow].sort());
+assert.deepEqual(delta(stageCPin,'HEAD'),[...technical,guardC].sort());
+assert.deepEqual(delta(base,'HEAD'),[...allow,...technical].sort());
+for(const p of allow.filter(p=>p!==guardC))assert.equal(git('ls-tree','HEAD','--',p),git('ls-tree',stageCPin,'--',p),'Stage C changed: '+p);
+for(const p of [...technical,guardC]){
+ assert.equal(git('ls-tree',stageCPin,'--',p).split(' ')[0],'100644');
+ assert.equal(git('ls-tree','HEAD','--',p).split(' ')[0],'100644');
+}
+assert.equal(git('rev-parse',stageCPin+':'+technical[0]).trim(),'c0865e4897fe0f4d495dff1621354113176bc730');
+assert.equal(git('rev-parse','HEAD:'+technical[0]).trim(),'3ec19ad957894bb842d6e66285fa1165a9283289');
+git('diff','--check',base,'HEAD');git('diff','--check',stageCPin,'HEAD');assert.equal(git('status','--porcelain','--untracked-files=no').trim(),'');
 assert.equal(git('rev-parse','HEAD:plataforma/salta-visual/SALTA-logo-oficial.svg').trim(),'bbcfd86224bac51875b564ec6769e0f83dc41498');
 const inline=s=>[...s.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).filter(x=>x.trim()).join('\0');
 const ids=s=>[...s.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]).sort();const urls=s=>[...s.matchAll(/https?:\/\/[^"'\s<>]+/g)].map(m=>m[0]).sort();
@@ -12,4 +28,4 @@ assert.equal(inline(read(closure)),inline(old(closure)),'closure logic unchanged
 for(const p of ['index.html','preview-aluno.html']){const expected=inline(old(p)).replace('async function lookupStudent(event){','let studentLookupGeneration=0;\nasync function lookupStudent(event){').replace(" if(!code){status.textContent="," if(button.disabled)return;\n const generation=++studentLookupGeneration;\n document.getElementById('studentDashboard').hidden=true;\n if(!code){status.textContent=").replace("  input.value=code;renderStudent(data,gradeRule);","  if(generation!==studentLookupGeneration)return;\n  input.value=code;renderStudent(data,gradeRule);").replace(" }catch(error){\n  status.textContent=error instanceof TypeError?"," }catch(error){\n  if(generation!==studentLookupGeneration)return;\n  document.getElementById('studentDashboard').hidden=true;\n  status.textContent=error instanceof TypeError?").replace("function clearStudent(){\n","function clearStudent(){\n studentLookupGeneration++;\n");assert.equal(inline(read(p)),expected,p+' only authorized lookup visibility/cancellation changes');const tool=s=>s.match(/<section class="s7-tools"[\s\S]*?<\/section>/)[0];assert.equal(tool(read(p)),tool(old(p)),p+' tool links and content unchanged');}
 const attrs=s=>[...s.matchAll(/\b(?:href|data-open-section|data-admin-view|data-class-action|data-entry-mode|data-frequency-mode)="([^"]+)"/g)].map(m=>m[0]).sort();for(const p of [diary,closure]){const before=attrs(old(p)),after=attrs(read(p)).filter(x=>!x.includes('salta-visual/foundation.css')&&!x.includes('salta-visual/diary.css')&&!x.includes('salta-visual/icons.svg#'));assert.deepEqual(after,before,p+' all old routes and actions retained');}
 const hist='b51bfce860d851fa286dbe3581b46e77a2c51623';assert.equal(git('rev-parse',hist+'^{tree}').trim(),git('rev-parse',base+'^{tree}').trim());const wf=read('.github/workflows/test-design-salta-07.yml');assert.ok(wf.includes('ref: '+hist));assert.ok(wf.includes('node scripts/verify-design-salta-07.mjs')&&wf.includes('node scripts/verify-design-salta-07-browser.mjs'));
-mkdirSync('design-salta-08-evidence',{recursive:true});writeFileSync('design-salta-08-evidence/scope.json',JSON.stringify({base,head:git('rev-parse','HEAD').trim(),allow,academic:'inline business scripts byte exact except two static region attributes',historicalB:hist},null,2));console.log('DESIGN-08 exact scope, protected scripts, actions, URLs, identities PASS');
+mkdirSync('design-salta-08-evidence',{recursive:true});writeFileSync('design-salta-08-evidence/scope.json',JSON.stringify({base,head:git('rev-parse','HEAD').trim(),allow,stageCPin,technicalDelta:[...technical,guardC],academic:'inline business scripts byte exact except two static region attributes',historicalB:hist},null,2));console.log('DESIGN-08 exact scope, protected scripts, actions, URLs, identities PASS');
