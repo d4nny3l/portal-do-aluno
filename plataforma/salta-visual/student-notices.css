@@ -62,3 +62,18 @@ body.salta7-notices{--bg:#F5F8FB;--surface:#fff;--ink:#17324D;--muted:#516579;--
 .salta7-student .navlinks a:is(.active,:hover){background:#E5EFF8;color:#17324D}
 .salta7-student .s7-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .salta7-student .table-wrap:focus-visible{outline:3px solid #166AA6;outline-offset:-3px}
+
+/* Override the legacy high-specificity generic button palette only inside B. */
+.salta7-student #lookupButton,.salta7-student #studentDashboard .bim-btn[aria-pressed="true"],.salta7-notices #app #publishButton{background:#166AA6;color:#fff;border-color:#166AA6}
+.salta7-student #lookupButton:hover,.salta7-notices #app #publishButton:hover{background:#17324D;color:#fff}
+.salta7-student #studentDashboard .bim-btn:not([aria-pressed="true"]),.salta7-student #studentDashboard .notice-read,.salta7-student #noticeBell,.salta7-student #clearStudentButton{background:#fff;color:#17324D;border:1px solid #8195A8}
+.salta7-student #noticeBellTop{background:#E5EFF8;color:#17324D;border:1px solid #BBC7D2}
+.salta7-student #studentDashboard #approvalMessageButton{background:#146B4C;color:white}
+.salta7-student #approvalModal #closeApprovalModal{background:#17324D;color:white}
+.salta7-notices #app :is(.reader-toggle,.announcement-toggle,.announcement-delete,#deleteAnnouncementHistory){background:#fff;color:#17324D;border:1px solid #8195A8}
+.salta7-notices #app :is(.announcement-delete,#deleteAnnouncementHistory){color:#9C3030;border-color:#B34444}
+.salta7-notices #app .announcement-toggle.restore{color:#146B4C;border-color:#146B4C}
+.salta7-notices #app :is(.reader-toggle,.announcement-toggle,.announcement-delete,#deleteAnnouncementHistory):hover,.salta7-student #studentDashboard :is(.notice-read,.bim-btn):hover,.salta7-student #noticeBell:hover,.salta7-student #clearStudentButton:hover{background:#E5EFF8;color:#17324D}
+.salta7-notices #app :is(.target-box,.badge,.status.info){background:#E5EFF8;color:#17324D;border-color:#BBC7D2}
+.salta7-notices #app .field{box-shadow:none}
+.salta7-student :is(.panel,.metric,.welcome,.tip),.salta7-notices #app :is(.card,.announcement,.stat){border-color:#BBC7D2}

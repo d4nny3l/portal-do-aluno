@@ -87,3 +87,6 @@ CI A executa checkout histórico original e prova ancestralidade; CI B roda suit
 
 ## Refinamento após primeira CI de navegador
 Artefato #15289232947: contraste da navegação (1,4:1), nomes acessíveis dos sinos e região de tabela não focável. Ajustes locais de CSS/HTML sem alteração dos scripts. O teste de leitura aguardava disabled transitório antes da confirmação; agora aguarda contador zero e texto final Lido. Reprovou também no baseline Chromium, portanto não era prova de regressão. Acrescentados ensaios sintéticos de ocultação/restauração, download e cancelamento da exclusão.
+
+## Inspeção visual e zoom
+As capturas da primeira CI mostraram botões ainda roxos por especificidade do tema legado. Ajuste exclusivamente nos seletores B, sem editar temas compartilhados. Comparativo de geometria dos cartões docentes no painel autenticado sintético e zoom nativo Chromium 200% em entrada, login, acesso/ficha discente e central; WebKit: reflow e ampliação de texto simulada, não zoom nativo. Asserções impeditivas.
