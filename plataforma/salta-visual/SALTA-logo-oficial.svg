@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="58 56 384 384" role="img" aria-label="SALTA">
+  <title>SALTA — símbolo oficial</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.83" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#ffffff"/><stop offset="0.46" stop-color="#f0f6fd"/><stop offset="1" stop-color="#d4e5f8"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#ffffff"/><stop offset="1" stop-color="#edf5ff"/>
+    </linearGradient>
+    <radialGradient id="navyTop" cx="0.16" cy="0.22" r="0.94">
+      <stop stop-color="#064b97"/><stop offset="0.54" stop-color="#032c64"/><stop offset="1" stop-color="#00143d"/>
+    </radialGradient>
+    <radialGradient id="navyBottom" cx="0.18" cy="0.45" r="0.94">
+      <stop stop-color="#064788"/><stop offset="0.65" stop-color="#03275e"/><stop offset="1" stop-color="#00143d"/>
+    </radialGradient>
+    <linearGradient id="ribbon" x1="117" y1="145" x2="374" y2="347" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#86d3f8"/><stop offset="0.47" stop-color="#36a8f1"/><stop offset="0.83" stop-color="#0798f6"/><stop offset="1" stop-color="#138ef2"/>
+    </linearGradient>
+    <radialGradient id="ribbonLight" cx="0.76" cy="0.82" r="0.35">
+      <stop stop-color="#78d2f9" stop-opacity=".55"/><stop offset="1" stop-color="#78d2f9" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="whiteRibbon" x1="0" y1="0" x2="0.75" y2="1">
+      <stop stop-color="#ffffff"/><stop offset="1" stop-color="#f7fafd"/>
+    </linearGradient>
+    <path id="band" d="M190 117H218C195 117 177 137 177 160C177 190 215 205 260 218C326 237 380 253 380 310C380 349 348 378 307 378H288C326 350 327 304 296 275C262 244 213 234 174 221C138 208 117 191 117 171C117 139 150 117 190 117Z"/>
+  </defs>
+  <rect x="69" y="64" width="361" height="367" rx="101" fill="url(#tile)" stroke="url(#edge)" stroke-width="2"/>
+  <path fill="url(#navyTop)" d="M218 117H314C350 117 380 145 380 181V310C380 253 326 237 260 218C215 205 177 190 177 160C177 137 195 117 218 117Z"/>
+  <path fill="url(#navyBottom)" d="M118 239C134 260 171 270 200 280C239 293 260 309 261 335C262 359 244 378 217 378H185C147 378 118 348 118 310Z"/>
+  <path fill="url(#whiteRibbon)" d="M117 171C117 191 138 208 174 221C213 234 262 244 296 275C327 304 326 350 288 378H217C244 378 262 359 261 335C260 309 239 293 200 280C171 270 134 260 118 239Z"/>
+  <use href="#band" fill="url(#ribbon)"/>
+  <use href="#band" fill="url(#ribbonLight)"/>
+</svg>
