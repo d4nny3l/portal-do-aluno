@@ -109,3 +109,17 @@ test('OMR-CI-WEBKIT-08 retains published isolation pin and rejects unauthorized 
  rejects(e=>e.harnessModes[3]='100755',/Watchdog harness mode changed/);
  rejects(e=>e.protectedDelta.push('corretor/v2/scan-safe/camera.mjs'),/Integrated protected sources changed/);
 });
+
+test('OMR-CI-WEBKIT-09 retains AV final manual producer pin and rejects rollback or tampering',()=>{
+ assert.equal(assertCorrectionLocalIntegratedEvidence(baseline),true);
+ rejects(e=>e.webkit09AnchorAncestor=false,/approved manual pin or ancestry/);
+ rejects(e=>e.webkit09AnchorBlob=e.webkit08AnchorBlob,/approved manual pin or ancestry/);
+ rejects(e=>e.webkit09AnchorMode='100755',/approved manual pin or ancestry/);
+ for(const key of ['harnessHeadBlob','harnessIndexBlob','harnessWorktreeBlob']){
+  rejects(e=>e[key]=e.webkit09AnchorBlob,/Watchdog harness changed/);
+  rejects(e=>e[key]='0'.repeat(40),/Watchdog harness changed/);
+ }
+ for(let i=0;i<4;i++)rejects(e=>e.harnessModes[i]='100755',/harness mode changed/);
+ for(const key of ['protectedWorktreeDelta','protectedIndexDelta','protectedUntracked'])rejects(e=>e[key].push('corretor/v2/scan-safe/tests/official-browser.mjs'),/Uncommitted protected sources changed/);
+ rejects(e=>e.protectedDelta.push('corretor/v2/scan-safe/camera.mjs'),/Integrated protected sources changed/);
+});

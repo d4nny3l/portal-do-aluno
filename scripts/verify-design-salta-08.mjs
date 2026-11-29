@@ -6,17 +6,31 @@ const stageCPin='fd07174c0b3024a7b02ddfb1603bc9f615cf0149';
 const technical=['corretor/v2/scan-safe/tests/official-browser.mjs','scripts/verify-camera-harness-selection.test.mjs','scripts/verify-correction-local-scope.mjs','corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs'];
 const guardC='scripts/verify-design-salta-08.mjs';
 const approvedTechnical='3c662bb1126e93e7173a04f4afe8daa26432dce3';
+const approvedAV='201fc16257bee7f05af4ee8c1ca054730f9618d4';
+const webkit09Pins=['89bceba3d0192f78d374475d0e3a77e02707ebea','5896f0ced9186ad5a9d6dbad9368e1987b5c4a50','558b6b47ecde25e49e7e118bcda4a08a3e364d5b','b8a5653121e480909129fe1ee585b4422f8ca9f1'];
 const av=["plataforma/diario-teste.html","plataforma/fechamento-bimestre.html","plataforma/salta-visual/diary.css","scripts/verify-design-salta-08.mjs","scripts/verify-design-salta-08-browser.mjs","plataforma/tests/design-salta-08.test.mjs","docs/DESIGN_SALTA_08.md",".github/workflows/test-design-salta-08.yml"];
 const delta=(from,to)=>git('diff','--no-renames','--name-only',from,to).trim().split('\n').filter(Boolean).sort();
 git('merge-base','--is-ancestor',base,'HEAD');git('merge-base','--is-ancestor',base,stageCPin);git('merge-base','--is-ancestor',stageCPin,'HEAD');
 assert.deepEqual(delta(base,stageCPin),[...allow].sort());
 git('merge-base','--is-ancestor',approvedTechnical,'HEAD');
 assert.deepEqual(delta(stageCPin,approvedTechnical),[...technical,guardC].sort());
-assert.deepEqual(delta(approvedTechnical,'HEAD'),[...av].sort());
+git('merge-base','--is-ancestor',approvedTechnical,approvedAV);git('merge-base','--is-ancestor',approvedAV,'HEAD');
+assert.deepEqual(delta(approvedTechnical,approvedAV),[...av].sort());
+assert.deepEqual(delta(approvedAV,'HEAD'),[...technical,guardC].sort());
+assert.deepEqual(delta(approvedTechnical,'HEAD'),[...technical,...av].sort());
+const entries=rev=>new Map(git('ls-tree','-r',rev).trim().split('\n').map(row=>{const tab=row.indexOf('\t');return [row.slice(tab+1),row.slice(0,tab)];}));
+const avTree=entries(approvedAV),headTree=entries('HEAD');
+assert.equal(avTree.size,470);assert.equal(headTree.size,470);
+const exactDelta=[...new Set([...avTree.keys(),...headTree.keys()])].filter(p=>avTree.get(p)!==headTree.get(p)).sort();
+assert.deepEqual(exactDelta,[...technical,guardC].sort());
+assert.equal([...avTree].filter(([p,entry])=>headTree.get(p)===entry).length,465);
+for(const p of av.filter(p=>p!==guardC))assert.equal(headTree.get(p),avTree.get(p),'AV approved path changed: '+p);
+for(const [i,p] of technical.entries()){assert.equal(git('rev-parse','HEAD:'+p).trim(),webkit09Pins[i]);assert.equal(git('ls-tree',approvedAV,'--',p).split(' ')[0],'100644');}
 assert.deepEqual(delta(stageCPin,'HEAD'),[...technical,...av].sort());
 assert.deepEqual(delta(base,'HEAD'),[...allow,...technical].sort());
 for(const p of allow.filter(p=>p!==guardC))assert.equal(git('ls-tree',approvedTechnical,'--',p),git('ls-tree',stageCPin,'--',p),'Stage C historical change: '+p);
-for(const p of [...technical,'.github/workflows/test-corretor-integrated.yml',...allow.filter(p=>!av.includes(p))])assert.equal(git('ls-tree','HEAD','--',p),git('ls-tree',approvedTechnical,'--',p),'Frozen technical/visual path: '+p);
+for(const p of [...technical,'.github/workflows/test-corretor-integrated.yml',...allow.filter(p=>!av.includes(p))])assert.equal(git('ls-tree',approvedAV,'--',p),git('ls-tree',approvedTechnical,'--',p),'Frozen historical technical/visual path: '+p);
+for(const p of ['.github/workflows/test-corretor-integrated.yml',...allow.filter(p=>!av.includes(p))])assert.equal(git('ls-tree','HEAD','--',p),git('ls-tree',approvedAV,'--',p),'Frozen current technical/visual path: '+p);
 for(const p of av){assert.equal(git('ls-tree','HEAD','--',p).split(' ')[0],'100644');assert.equal(git('ls-tree',approvedTechnical,'--',p).split(' ')[0],'100644');}
 const techSource=p=>git('show',approvedTechnical+':'+p);
 assert.equal(read(".github/workflows/test-design-salta-08.yml"),techSource(".github/workflows/test-design-salta-08.yml").replace("          npx playwright install --with-deps chromium webkit","          npx playwright install --with-deps chromium webkit\n          if ! command -v pdftotext >/dev/null || ! command -v pdfinfo >/dev/null; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi\n          command -v pdftotext\n          command -v pdfinfo"),'AV print extractor installation only');
@@ -28,8 +42,10 @@ for(const p of [...technical,guardC]){
  assert.equal(git('ls-tree','HEAD','--',p).split(' ')[0],'100644');
 }
 assert.equal(git('rev-parse',stageCPin+':'+technical[0]).trim(),'c0865e4897fe0f4d495dff1621354113176bc730');
-assert.equal(git('rev-parse','HEAD:'+technical[0]).trim(),'3ec19ad957894bb842d6e66285fa1165a9283289');
-git('diff','--check',base,'HEAD');git('diff','--check',stageCPin,'HEAD');assert.equal(git('status','--porcelain','--untracked-files=no').trim(),'');
+assert.equal(git('rev-parse',approvedTechnical+':'+technical[0]).trim(),'3ec19ad957894bb842d6e66285fa1165a9283289');
+assert.equal(git('rev-parse',approvedAV+':'+technical[0]).trim(),'3ec19ad957894bb842d6e66285fa1165a9283289');
+assert.equal(git('rev-parse','HEAD:'+technical[0]).trim(),'89bceba3d0192f78d374475d0e3a77e02707ebea');
+git('diff','--check',base,'HEAD');git('diff','--check',stageCPin,'HEAD');git('diff','--check',approvedAV,'HEAD');assert.equal(git('status','--porcelain','--untracked-files=no').trim(),'');
 assert.equal(git('rev-parse','HEAD:plataforma/salta-visual/SALTA-logo-oficial.svg').trim(),'bbcfd86224bac51875b564ec6769e0f83dc41498');
 const inline=s=>[...s.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).filter(x=>x.trim()).join('\0');
 const ids=s=>[...s.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]).sort();const urls=s=>[...s.matchAll(/https?:\/\/[^"'\s<>]+/g)].map(m=>m[0]).sort();
@@ -40,4 +56,4 @@ assert.equal(inline(read(closure)),"import \"./admin-shell.mjs?v=20261129brand-b
 for(const p of ['index.html','preview-aluno.html']){const expected=inline(old(p)).replace('async function lookupStudent(event){','let studentLookupGeneration=0;\nasync function lookupStudent(event){').replace(" if(!code){status.textContent="," if(button.disabled)return;\n const generation=++studentLookupGeneration;\n document.getElementById('studentDashboard').hidden=true;\n if(!code){status.textContent=").replace("  input.value=code;renderStudent(data,gradeRule);","  if(generation!==studentLookupGeneration)return;\n  input.value=code;renderStudent(data,gradeRule);").replace(" }catch(error){\n  status.textContent=error instanceof TypeError?"," }catch(error){\n  if(generation!==studentLookupGeneration)return;\n  document.getElementById('studentDashboard').hidden=true;\n  status.textContent=error instanceof TypeError?").replace("function clearStudent(){\n","function clearStudent(){\n studentLookupGeneration++;\n");assert.equal(inline(read(p)),expected,p+' only authorized lookup visibility/cancellation changes');const tool=s=>s.match(/<section class="s7-tools"[\s\S]*?<\/section>/)[0];assert.equal(tool(read(p)),tool(old(p)),p+' tool links and content unchanged');}
 const attrs=s=>[...s.matchAll(/\b(?:href|data-open-section|data-admin-view|data-class-action|data-entry-mode|data-frequency-mode)="([^"]+)"/g)].map(m=>m[0]).sort();for(const p of [diary,closure]){const before=attrs(old(p)),after=attrs(read(p)).filter(x=>!x.includes('salta-visual/foundation.css')&&!x.includes('salta-visual/diary.css')&&!x.includes('salta-visual/icons.svg#'));assert.deepEqual(after,before,p+' all old routes and actions retained');}
 const hist='b51bfce860d851fa286dbe3581b46e77a2c51623';assert.equal(git('rev-parse',hist+'^{tree}').trim(),git('rev-parse',base+'^{tree}').trim());const wf=read('.github/workflows/test-design-salta-07.yml');assert.ok(wf.includes('ref: '+hist));assert.ok(wf.includes('node scripts/verify-design-salta-07.mjs')&&wf.includes('node scripts/verify-design-salta-07-browser.mjs'));
-mkdirSync('design-salta-08-evidence',{recursive:true});writeFileSync('design-salta-08-evidence/scope.json',JSON.stringify({base,head:git('rev-parse','HEAD').trim(),allow,stageCPin,technicalDelta:[...technical,guardC],approvedTechnical,av,academic:'inline business scripts byte exact except two static region attributes',historicalB:hist},null,2));console.log('DESIGN-08 exact scope, protected scripts, actions, URLs, identities PASS');
+mkdirSync('design-salta-08-evidence',{recursive:true});writeFileSync('design-salta-08-evidence/scope.json',JSON.stringify({base,head:git('rev-parse','HEAD').trim(),allow,stageCPin,technicalDelta:[...technical,guardC],approvedTechnical,approvedAV,av,webkit09Delta:exactDelta,unchangedAgainstAV:465,academic:'inline business scripts byte exact except two static region attributes',historicalB:hist},null,2));console.log('DESIGN-08 exact scope, protected scripts, actions, URLs, identities PASS');

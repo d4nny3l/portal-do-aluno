@@ -71,14 +71,25 @@ test('historical official and legacy harness failures remain fatal',()=>{
 import {mkdtempSync,rmSync,writeFileSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {createWatchdog,assertCompleteReport,assertBaselineTrace,pendingBaselineStep,prepareHistoricalBaseline,assertCaptureTrace,preserveCaptureFailure,observeOfficialCapture,assertIsolatedBaseline,compareHistoricalGeometry,createManualFrameProducer,assertWebkitDelivery} from '../corretor/v2/scan-safe/tests/official-browser.mjs';
+import {createWatchdog,assertCompleteReport,assertBaselineTrace,pendingBaselineStep,prepareHistoricalBaseline,assertCaptureTrace,preserveCaptureFailure,observeOfficialCapture,assertIsolatedBaseline,compareHistoricalGeometry,createManualFrameProducer,assertWebkitDelivery,assertConsumerContent} from '../corretor/v2/scan-safe/tests/official-browser.mjs';
 const baselineSequence=[['BEGIN','dom'],['END','dom'],['BEGIN','getUserMedia'],['END','getUserMedia'],['BEGIN','srcObject'],['END','srcObject'],['BEGIN','fixture.show'],['BEGIN','image.decode'],['END','image.decode'],['END','fixture.show'],['BEGIN','video.play'],['END','video.play'],['BEGIN','grade-dom'],['END','grade-dom']];
 const completedBaseline=()=>baselineSequence.map(([state,step])=>({state,step,...(state==='END'&&step==='image.decode'?{image:{complete:true,naturalWidth:900,naturalHeight:1273}}:{}),...(state==='END'&&step==='video.play'?{snapshot:{video:{readyState:4,videoWidth:1000,videoHeight:1500}}}:{})}));
 const captureTrace=()=>[{phase:'before-camera',expected:4,count:3},{phase:'after-show',expected:4,count:3,video:{totalVideoFrames:1}},{phase:'after-L150',expected:4,count:4,video:{totalVideoFrames:3},fixture:{producer:'manual-raf'}}];
 const hash='a'.repeat(64),widths=[320,390,768,1440];
 const priorGeometry=()=>({left:10,bottom:10,w:80,h:40,font:'30px',weight:'800',align:'center'});
 const officialGeometry=()=>({stage:{x:0,y:0,w:100,h:150},grade:{x:10,y:100,w:80,h:40},font:'30px'});
-const isolatedTrace=()=>{const trace=completedBaseline();const played=trace.find(x=>x.state==='END'&&x.step==='video.play');played.snapshot.video.receivedFrames=2;played.snapshot.fixture={draws:3,frameRequests:2,producer:'manual-raf'};trace.splice(trace.indexOf(played),0,{state:'MEDIA',step:'play-resolved'},{state:'MEDIA',step:'first-native-frame',snapshot:{video:{receivedFrames:1}}},{state:'MEDIA',step:'native-frame-progress',snapshot:{video:{receivedFrames:2},fixture:{producer:'manual-raf'}}});return trace;};
+const regions=[[132,112,200,170],[800,112,868,170],[132,1090,200,1163],[800,1090,868,1163],[425,490,490,550],[510,540,575,600]];
+const deskPoints=[[200,200],[500,200],[800,200],[200,800],[500,800],[800,800]];
+const brightPoints=[[250,220],[500,220],[750,220],[250,850],[500,850],[750,850]];
+const contentFixture=scene=>({source:'video-consumer',scene,width:1000,height:1500,patchSize:8,patches:(scene==='desk'?deskPoints:[...regions.map(([x,y])=>[x+8,y+8]),...brightPoints]).map(([x,y],i)=>{const expected=scene==='desk'?[37,51,67]:i<6?[0,0,0]:[250,250,250];return {x,y,expected,observed:[...expected]};})});
+const isolatedTrace=()=>{
+ const trace=completedBaseline(),show=trace.splice(6,4),played=trace.find(x=>x.state==='END'&&x.step==='video.play');
+ const snap=(receivedFrames,imageLoaded)=>({video:{receivedFrames,readyState:3,videoWidth:1000,videoHeight:1500,paused:false},fixture:{draws:3,frameRequests:2,producer:'manual-raf',imageLoaded}});
+ played.snapshot=snap(1,false);
+ trace.splice(trace.indexOf(played),0,{state:'MEDIA',step:'play-resolved'},{state:'MEDIA',step:'first-native-frame',snapshot:snap(1,false),content:contentFixture('desk')});
+ trace.splice(trace.indexOf(played)+1,0,...show,{state:'MEDIA',step:'post-paint-native-count',snapshot:snap(2,true)},{state:'BEGIN',step:'card-frame'},{state:'MEDIA',step:'native-frame-progress',snapshot:snap(3,true),content:contentFixture('card')},{state:'END',step:'card-frame'});
+ return trace;
+};
 const stoppedProducer=()=>({producer:'manual-raf',running:false,pending:0,waiting:0,requests:3,paints:3,tracks:['ended']});
 const fixture=()=>({manualCleanup:{historical:stoppedProducer(),official:stoppedProducer()},captureDiagnostics:{webkit:captureTrace()},baselineDiagnostics:{chromium:completedBaseline(),webkit:isolatedTrace()},completedEngines:['chromium','webkit'],completedCycles:Array.from({length:100},(_,i)=>i+1),performance:{count:100,memory:Array.from({length:100},(_,i)=>({cycle:i+1}))},versions:{chromium:'synthetic',webkit:'synthetic'},results:['chromium','webkit'].flatMap(name=>[...widths.map(width=>({name,width,geometry:officialGeometry(),comparisonPassed:true,screenshotSha256:hash})),{name,directReplacementAccepted:true}]),serverClosed:true,cleanupComplete:true,errors:[],cleanupErrors:[],sessionFailures:[],
  baselineReference:{commit:'195585572bdcefee809981aada4ee7614b7e023f',htmlSha256:'71efb73c4f78587c9d0b0cf312e754c458a7d89336e5fcd9a058c58fac1219e5',fixture:'corretor/v2/scan-safe/validation/moderate-A.png',fixtureSha256:hash,cssSha256:hash},sourceHashes:{'plataforma/corretor-v2.css':hash},
@@ -211,4 +222,68 @@ test('WEBKIT-08 fail closed without actual native frame progression and ended ma
  assert.doesNotThrow(()=>assertWebkitDelivery(fixture()));
  const phase=(r,step)=>r.baselineDiagnostics.webkit.find(x=>x.step===step);
  for(const mutate of [r=>phase(r,'first-native-frame').snapshot.video.receivedFrames=0,r=>phase(r,'native-frame-progress').snapshot.video.receivedFrames=1,r=>r.baselineDiagnostics.webkit=r.baselineDiagnostics.webkit.filter(x=>x.step!=='native-frame-progress'),r=>r.captureDiagnostics.webkit[2].video.totalVideoFrames=1,r=>delete r.captureDiagnostics.webkit[2].video,r=>r.captureDiagnostics.webkit[2].fixture.producer='legacy-interval',r=>r.manualCleanup.historical.pending=1,r=>r.manualCleanup.official.running=true,r=>r.manualCleanup.official.waiting=1,r=>r.manualCleanup.historical.tracks=['live'],r=>r.manualCleanup.official.paints=2,r=>delete r.manualCleanup.official]){const r=fixture();mutate(r);assert.throws(()=>assertCompleteReport(r));}
+});
+
+// WEBKIT-09 executes the exact page function in a VM. Controlled synthetic video
+// and reference raster are counterexamples, not evidence of actual browser frames.
+function handshakeProbe({decodeDelay=0,stall}={}){
+ const records=[],actions=[],listeners=new Map(),never=()=>new Promise(()=>{});let count=0,ticks=0,scene='desk',imageLoaded=false;
+ const stream={active:true,getTracks:()=>[{kind:'video',readyState:'live',enabled:true,muted:false}]};
+ const video={srcObject:null,readyState:0,networkState:2,paused:true,muted:true,autoplay:true,playsInline:true,videoWidth:0,videoHeight:0,
+  getVideoPlaybackQuality:()=>({totalVideoFrames:count}),addEventListener:(type,f)=>listeners.set(type,f),removeEventListener:type=>listeners.delete(type),
+  play:async()=>{actions.push('play');if(stall==='play')await never();video.paused=false;video.readyState=3;video.videoWidth=1000;video.videoHeight=1500;if(stall!=='metadata-only')count=1;}
+ };
+ const elements={video,loading:{hidden:false},cameraStage:{hidden:true},cameraGrade:{hidden:true},cameraGradeValue:{textContent:''}};
+ const black=(x,y)=>regions.some(([x0,y0,x1,y1])=>x>=x0&&x<x1&&y>=y0&&y<y1);
+ const rgba=(x,y,w,h,which)=>{const data=new Uint8ClampedArray(w*h*4);for(let j=0;j<h;j++)for(let i=0;i<w;i++){const rgb=which==='desk'?[37,51,67]:which==='incompatible'?[128,128,128]:black(x+i,y+j)?[0,0,0]:[250,250,250];const k=(j*w+i)*4;data.set([...rgb,255],k);}return {data};};
+ const fixture={frameEvidence:()=>({draws:3,frameRequests:2,producer:'manual-raf',imageLoaded})};
+ const doc={visibilityState:'visible',hasFocus:()=>true,getElementById:id=>elements[id],body:{classList:{add:()=>actions.push('dom')}},querySelectorAll:()=>[],createElement:tag=>{assert.equal(tag,'canvas');let source;return {getContext:()=>({fillRect(){},drawImage:s=>{source=s;actions.push(s===video?'consumer-read':'reference-read');},getImageData:(x,y,w,h)=>rgba(x,y,w,h,source===video?scene:'card')})};}};
+ const context={document:doc,navigator:{mediaDevices:{getUserMedia:async()=>{actions.push('getUserMedia');return stream;}}},window:{__scanFixture:fixture},fixture,offset:0,blocked:false,image:null,performance:{now:()=>ticks*33},setInterval:()=>1,clearInterval(){},setTimeout(fn){if(++ticks>12)throw Error('controlled native delivery deadline');if(stall!=='metadata-only'&&stall!=='stationary')count++;queueMicrotask(fn);},
+  Image:class{constructor(){this.complete=false;this.naturalWidth=0;this.naturalHeight=0;}async decode(){actions.push('decode');for(let i=0;i<decodeDelay;i++)await Promise.resolve();this.complete=true;this.naturalWidth=900;this.naturalHeight=1273;}},
+  draw:()=>{assert.ok(count>=1,'show cannot paint before native desk frame');imageLoaded=true;actions.push('draw');scene=stall==='desk-persistent'?'desk':stall==='incompatible'?'incompatible':'card';return Promise.resolve(true);},
+  console:{log:line=>records.push(JSON.parse(line.slice('SALTA_BASELINE_TRACE '.length)))}};
+ runInNewContext(showSource,context);
+ const promise=runInNewContext('('+prepareHistoricalBaseline.toString()+')({src:"synthetic.png",isolated:true})',context);
+ return {promise,records,actions,elements,listeners};
+}
+test('WEBKIT-09 exact historical page function gates fast and slow decode on native consumer desk and confirms card content',async()=>{
+ for(const decodeDelay of [0,8]){
+  const p=handshakeProbe({decodeDelay});await p.promise;
+  assertBaselineTrace(p.records,'webkit');assert.throws(()=>assertBaselineTrace(p.records,'chromium'));assert.throws(()=>assertBaselineTrace(completedBaseline(),'webkit'));
+  const r=fixture();r.baselineDiagnostics.webkit=p.records;assertWebkitDelivery(r);
+  assert.equal(pendingBaselineStep(p.records),null);assert.equal(p.elements.cameraGrade.hidden,false);assert.equal(p.listeners.size,0);
+  assert.ok(p.actions.indexOf('play')<p.actions.indexOf('consumer-read'));assert.ok(p.actions.indexOf('consumer-read')<p.actions.indexOf('decode'));assert.ok(p.actions.indexOf('decode')<p.actions.indexOf('draw'));
+  assert.equal(p.actions.filter(x=>x==='getUserMedia').length,1);
+ }
+});
+test('WEBKIT-09 pending play or metadata without native frames cannot show the card',()=>sandbox(async dir=>{
+ const p=handshakeProbe({stall:'play'}),r={errors:[],cleanupErrors:[]},w=createWatchdog(dir,r,{operationMs:25});
+ await assert.rejects(w.op('play',()=>p.promise),e=>e.code==='OMR_TIMEOUT');assert.equal(pendingBaselineStep(p.records),'video.play');assert.ok(!p.actions.includes('decode'));assert.equal(p.elements.cameraGrade.hidden,true);
+ const q=handshakeProbe({stall:'metadata-only'});await assert.rejects(q.promise,/controlled native delivery deadline/);assert.ok(!q.actions.includes('decode'));assert.equal(q.elements.cameraGrade.hidden,true);
+}));
+test('WEBKIT-09 stationary count, stale desk pixels and incompatible consumer card all fail closed',async()=>{
+ for(const stall of ['stationary','desk-persistent','incompatible']){
+  const p=handshakeProbe({stall});await assert.rejects(p.promise,/controlled native delivery deadline/);assert.equal(pendingBaselineStep(p.records),'card-frame');assert.equal(p.elements.cameraGrade.hidden,true);
+  assert.ok(p.records.some(x=>x.step==='first-native-frame'));assert.ok(!p.records.some(x=>x.step==='native-frame-progress'));assert.equal(p.listeners.size,0);
+ }
+});
+test('WEBKIT-09 report evidence rejects wrong order, stale or incompatible consumer pixels and producer samples',()=>{
+ assert.doesNotThrow(()=>assertCompleteReport(fixture()));
+ const step=(r,s)=>r.baselineDiagnostics.webkit.find(x=>x.step===s&&x.state==='MEDIA');
+ for(const mutate of [
+  r=>step(r,'first-native-frame').snapshot.fixture.imageLoaded=true,
+  r=>step(r,'first-native-frame').snapshot.video.receivedFrames=0,
+  r=>step(r,'post-paint-native-count').snapshot.video.receivedFrames=3,
+  r=>step(r,'native-frame-progress').snapshot.video.receivedFrames=2,
+  r=>step(r,'native-frame-progress').content.source='producer-canvas',
+  r=>step(r,'native-frame-progress').content.patches.forEach(p=>p.observed=[37,51,67]),
+  r=>step(r,'native-frame-progress').content.patches[0].observed=[250,250,250],
+  r=>step(r,'native-frame-progress').content.patches[0].expected=[250,250,250],
+  r=>step(r,'first-native-frame').content.patches[0].observed=[0,0,0],
+  r=>step(r,'native-frame-progress').content.patches.pop(),
+  r=>step(r,'native-frame-progress').content.patches[0].x=400,
+  r=>delete step(r,'native-frame-progress').content,
+  r=>r.baselineDiagnostics.webkit=completedBaseline(),
+  r=>r.manualCleanup.historical.tracks=['live']
+ ]){const r=fixture();mutate(r);assert.throws(()=>assertCompleteReport(r));}
 });

@@ -62,7 +62,9 @@ const isolationAnchor='edc32fdc8986768edb57ade35e4a8ad7fe7f2cf6';
 const stabilityHarness='5c8dd5622c450ace738f593d47f95228675eaa1c';
 const webkit08Anchor='a152633e4b481006cde84cadb95f6b629a0eb52f';
 const isolationHarness='c0865e4897fe0f4d495dff1621354113176bc730';
-const harnessApproved='3ec19ad957894bb842d6e66285fa1165a9283289';
+const webkit09Anchor='201fc16257bee7f05af4ee8c1ca054730f9618d4';
+const manualHarness='3ec19ad957894bb842d6e66285fa1165a9283289';
+const harnessApproved='89bceba3d0192f78d374475d0e3a77e02707ebea';
 const historicProtected=['corretor/v2/omr','corretor/v2/scan-safe',':(exclude)corretor/v2/scan-safe/tests/protected-sources.test.mjs','laboratorio','auth-worker','stats-worker','assessments-service',':(exclude)assessments-service/tests/correction-local-browser.mjs'];
 // Freeze full integrated optical/assessment trees, backend, presentation and
 // private-library transport. Only the two explicitly authorized test files
@@ -93,6 +95,7 @@ export function assertCorrectionLocalIntegratedEvidence(e){
  assert(e.stabilityAnchorAncestor&&e.stabilityAnchorBlob===solutionHarness&&e.stabilityAnchorMode==='100644','Invalid CI-WEBKIT-STABILITY-01 historical solution pin or ancestry');
  assert(e.isolationAnchorAncestor&&e.isolationAnchorBlob===stabilityHarness&&e.isolationAnchorMode==='100644','Invalid CI-WEBKIT-BASELINE-ISOLATION-01 historical stability pin or ancestry');
  assert(e.webkit08AnchorAncestor&&e.webkit08AnchorBlob===isolationHarness&&e.webkit08AnchorMode==='100644','Invalid OMR-CI-WEBKIT-08 published isolation pin or ancestry');
+ assert(e.webkit09AnchorAncestor&&e.webkit09AnchorBlob===manualHarness&&e.webkit09AnchorMode==='100644','Invalid OMR-CI-WEBKIT-09 approved manual pin or ancestry');
  assert(e.harnessHeadBlob===harnessApproved&&e.harnessIndexBlob===harnessApproved&&e.harnessWorktreeBlob===harnessApproved,'Watchdog harness changed or rolled back');
  assert(e.harnessModes.every(mode=>mode==='100644')&&e.harnessModes.length===4,'Watchdog harness mode changed');
  const unexpected=e.protectedDelta.filter(p=>p!==harnessPath);
@@ -117,6 +120,7 @@ export function collectCorrectionLocalIntegratedEvidence(){
   stabilityAnchorAncestor:ancestor(baselineSolutionAnchor,stabilityAnchor),stabilityAnchorBlob:blobAt(stabilityAnchor,harnessPath),stabilityAnchorMode:git('ls-tree',stabilityAnchor,'--',harnessPath).split(' ')[0],
   isolationAnchorAncestor:ancestor(stabilityAnchor,isolationAnchor),isolationAnchorBlob:blobAt(isolationAnchor,harnessPath),isolationAnchorMode:git('ls-tree',isolationAnchor,'--',harnessPath).split(' ')[0],
   webkit08AnchorAncestor:ancestor(webkit08Anchor,'HEAD'),webkit08AnchorBlob:blobAt(webkit08Anchor,harnessPath),webkit08AnchorMode:git('ls-tree',webkit08Anchor,'--',harnessPath).split(' ')[0],
+  webkit09AnchorAncestor:ancestor(webkit08Anchor,webkit09Anchor)&&ancestor(webkit09Anchor,'HEAD'),webkit09AnchorBlob:blobAt(webkit09Anchor,harnessPath),webkit09AnchorMode:git('ls-tree',webkit09Anchor,'--',harnessPath).split(' ')[0],
   harnessHeadBlob:blobAt('HEAD',harnessPath),harnessIndexBlob:git('rev-parse',':'+harnessPath),harnessWorktreeBlob:fileBlob(harnessPath),
   harnessModes:[...([squash,watchdogBase,'HEAD'].map(rev=>git('ls-tree',rev,'--',harnessPath).split(' ')[0])),git('ls-files','--stage','--',harnessPath).split(' ')[0]],
   protectedDelta:diffNames(squash,'HEAD',integratedProtected),
