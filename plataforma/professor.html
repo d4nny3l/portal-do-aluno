@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="icon" type="image/svg+xml" href="../favicon.svg?v=bbcfd862">
 <meta name="theme-color" content="#17324D">
 <title>Área do Professor — SALTA</title>
 <link rel="stylesheet" href="../salta-theme.css?v=20261110ux1">
@@ -79,7 +79,7 @@ h1{margin:0;color:#303451;font-size:25px;letter-spacing:-.8px;font-weight:800}.p
 <section class="login-screen" id="loginScreen">
   <header class="login-topbar">
     <a class="brand" href="./">
-      <span class="brand-mark" aria-hidden="true">S</span>
+      <span class="brand-mark" aria-hidden="true" style="background:none;box-shadow:none;border-color:transparent"><img src="./salta-visual/SALTA-logo-oficial.svg?v=bbcfd862" alt="" aria-hidden="true" style="display:block;width:100%;height:100%;object-fit:contain"></span>
       <span class="brand-copy"><span class="brand-name">SALTA</span><span class="brand-sub">PORTAL EDUCACIONAL</span></span>
     </a>
     <a class="platform-link" href="./" aria-label="Voltar à plataforma SALTA">
@@ -102,9 +102,9 @@ h1{margin:0;color:#303451;font-size:25px;letter-spacing:-.8px;font-weight:800}.p
 </section>
 
 <div class="app-shell" id="appShell" hidden>
-  <div data-salta-admin-shell></div><script type="module" src="./admin-shell.mjs?v=20261110ux1"></script>
+  <div data-salta-admin-shell></div><script type="module" src="./admin-shell.mjs?v=20261129brand-bbcfd862"></script>
   <script type="module">
-    import "./admin-shell.mjs?v=20261110ux1";
+    import "./admin-shell.mjs?v=20261129brand-bbcfd862";
     // AV-06-02: only this official professor page; shared shell stays unchanged.
     const brand = document.querySelector("body.salta6.salta6-professor .teacher-shell-brand");
     if (brand) {
