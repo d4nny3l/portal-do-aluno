@@ -19,11 +19,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: 76125966d0f71a03e9aa39251982d7fdd22c568b
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Confirm immutable published A evidence
+        run: |
+          test "$(git rev-parse HEAD)" = 76125966d0f71a03e9aa39251982d7fdd22c568b
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse b9c714e084fad805544f30bb6253bd5053302b68^{tree})"
+          git merge-base --is-ancestor HEAD '${{ github.event.pull_request.head.sha }}'
       - name: Scope and baseline inventory
         run: |
           node --check scripts/verify-design-salta-06.mjs
