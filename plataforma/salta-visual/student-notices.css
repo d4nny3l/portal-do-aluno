@@ -55,3 +55,10 @@ body.salta7-notices{--bg:#F5F8FB;--surface:#fff;--ink:#17324D;--muted:#516579;--
 @media(max-width:560px){.salta7-student .shell{width:calc(100% - 24px)}.salta7-student .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.salta7-student .welcome{grid-template-columns:1fr}.salta7-student .lookup-row{flex-direction:column}.salta7-student .student{gap:6px}.salta7-student .student-info{max-width:120px}.salta7-student .navlinks a{font-size:12px;padding:6px 8px}.s7-tools-grid{grid-template-columns:1fr}.salta7-notices .stats{grid-template-columns:1fr}.salta7-notices .announcements{grid-template-columns:1fr}}
 @media(max-width:360px){.salta7-student .metrics{grid-template-columns:1fr}.salta7-student .student-info{max-width:96px}.salta7-student .goal-nums{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.salta7-student *,.salta7-notices *{scroll-behavior:auto!important;transition:none!important}}
+
+/* B browser audit: explicit contrast on the real navigation surface and keyboard access. */
+.salta7-student .navlinks{background:#17324D;border-color:#17324D;box-shadow:none}
+.salta7-student .navlinks a:not(.active):not(:hover){background:#17324D;color:#fff}
+.salta7-student .navlinks a:is(.active,:hover){background:#E5EFF8;color:#17324D}
+.salta7-student .s7-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.salta7-student .table-wrap:focus-visible{outline:3px solid #166AA6;outline-offset:-3px}

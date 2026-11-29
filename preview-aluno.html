@@ -195,7 +195,7 @@ td:last-child,th:last-child{text-align:right}
  <nav class="navlinks" id="studentNav" aria-label="Navegação da Área do Aluno" hidden>
   <a href="#visao" class="active">Visão geral</a><a href="#notas">Notas e avaliações</a><a href="#resultado">Resultado final</a><a href="#avisos">Avisos</a>
  </nav>
- <div class="student"><button class="bell-button top-bell" id="noticeBellTop" type="button" aria-label="Ver avisos não lidos" hidden><span class="bell-icon" aria-hidden="true">🔔</span><span class="bell-count zero" id="noticeUnreadCountTop">0</span></button><div class="student-info" id="studentHeaderInfo" hidden><div class="student-name" id="headerStudentName"></div><div class="student-class" id="headerStudentClass"></div></div><div class="avatar" id="studentAvatar" aria-label="Inicial do aluno" hidden></div></div>
+ <div class="student"><button class="bell-button top-bell" id="noticeBellTop" type="button" hidden><span class="bell-icon" aria-hidden="true">🔔</span><span class="s7-sr-only">Avisos não lidos: </span><span class="bell-count zero" id="noticeUnreadCountTop">0</span></button><div class="student-info" id="studentHeaderInfo" hidden><div class="student-name" id="headerStudentName"></div><div class="student-class" id="headerStudentClass"></div></div><div class="avatar" id="studentAvatar" aria-label="Inicial do aluno" hidden></div></div>
 </div></header>
 
 <main class="shell" id="visao">
@@ -236,7 +236,7 @@ td:last-child,th:last-child{text-align:right}
   </section>
 
   <section class="student-comms" id="avisos">
-    <div class="comms-heading"><div><div class="eyebrow">Comunicação</div><h2>Avisos de Matemática</h2><p>Comunicados da disciplina, gerais ou direcionados a você. Canal informativo, sem respostas; não substitui comunicados oficiais da escola.</p></div><button class="bell-button" id="noticeBell" type="button" aria-label="Ir para os avisos"><span class="bell-icon" aria-hidden="true">🔔</span><span>Meus avisos</span><span class="bell-count zero" id="noticeUnreadCount">0</span></button></div>
+    <div class="comms-heading"><div><div class="eyebrow">Comunicação</div><h2>Avisos de Matemática</h2><p>Comunicados da disciplina, gerais ou direcionados a você. Canal informativo, sem respostas; não substitui comunicados oficiais da escola.</p></div><button class="bell-button" id="noticeBell" type="button" ><span class="bell-icon" aria-hidden="true">🔔</span><span>Meus avisos</span><span class="s7-sr-only">Não lidos: </span><span class="bell-count zero" id="noticeUnreadCount">0</span></button></div>
     <div class="comms-grid"><article class="panel comms-panel"><div class="panel-head"><div><h3>Seus comunicados</h3><p class="panel-sub" id="noticeSummary">Seus avisos de Matemática aparecerão aqui.</p></div><span class="comms-icon" aria-hidden="true">📣</span></div><div class="notice-stack" id="studentAnnouncements"><div class="comms-empty">Consulte seu código para ver seus avisos.</div></div><div id="noticeStatus" role="status" aria-live="polite" style="font-size:10px;line-height:1.5;margin-top:10px;color:var(--muted)"></div></article></div>
    </section>
 
@@ -258,7 +258,7 @@ td:last-child,th:last-child{text-align:right}
   <div class="bimestres" id="bimestreTabs" aria-label="Selecionar bimestre"></div>
   <section class="panel assess-panel" id="notas">
    <div class="assess-top"><div><h3 id="assess-title">Avaliações de Matemática</h3><p id="assess-sub">Notas e registros da disciplina de Matemática.</p></div><span class="status-tag small tag-neutral" id="assess-status">Aguardando consulta</span></div>
-   <div class="table-wrap"><table><thead><tr><th>Avaliação</th><th>Situação</th><th>Pontos</th></tr></thead><tbody id="assess-rows"><tr><td colspan="3" style="text-align:center;color:var(--muted)">Consulte seu código para ver as avaliações.</td></tr></tbody></table></div>
+   <div class="table-wrap" tabindex="0" role="region" aria-label="Tabela de avaliações"><table><thead><tr><th>Avaliação</th><th>Situação</th><th>Pontos</th></tr></thead><tbody id="assess-rows"><tr><td colspan="3" style="text-align:center;color:var(--muted)">Consulte seu código para ver as avaliações.</td></tr></tbody></table></div>
   </section>
 
    <aside class="tip"><div class="tip-icon">🌱</div><div><strong>Pequenos passos também são progresso.</strong><p>Confira suas notas de Matemática com frequência e converse com o Professor Dannyel quando tiver dúvidas.</p></div></aside>
