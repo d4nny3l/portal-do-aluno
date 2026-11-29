@@ -36,8 +36,11 @@ jobs:
           paths = subprocess.check_output(['git','diff','--name-only','b9c714e084fad805544f30bb6253bd5053302b68','HEAD'],text=True).splitlines()
           for p in paths:
               if p.endswith('.html'):
-                  for s in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',Path(p).read_text(),re.I):
-                      if s.strip(): subprocess.run(['node','--check','--input-type=module','-'],input=s,text=True,check=True)
+                  for attrs, s in re.findall(r'<script\b([^>]*)>([\s\S]*?)</script>',Path(p).read_text(),re.I):
+                      if s.strip():
+                          mode = 'module' if re.search(r'\btype\s*=\s*["\x27]module["\x27]',attrs,re.I) else 'commonjs'
+                          print(p, mode, flush=True)
+                          subprocess.run(['node','--check','--input-type='+mode,'-'],input=s,text=True,check=True)
           PY
       - name: Candidate regression suite
         run: node --test corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs
