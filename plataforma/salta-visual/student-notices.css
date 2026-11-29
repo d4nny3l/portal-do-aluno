@@ -1,0 +1,57 @@
+/* DESIGN-SALTA-07: local transfer of 15.15 B / 15.18 B. No shared theme changes. */
+@font-face{font-family:SaltaInter;src:url('./InterVariable.woff2') format('woff2');font-weight:100 900;font-display:swap}
+body.salta7-student{--page:#F5F8FB;--surface:#fff;--ink:#17324D;--muted:#516579;--line:#BBC7D2;--accent:#166AA6;--accent-soft:#E5EFF8;--good:#146B4C;--good-soft:#E5F8ED;--warn:#805512;--warn-soft:#FFF4D7;--radius:14px;--small-radius:11px;--shadow:0 8px 28px #17324d14;--hero-a:#E5EFF8;--hero-b:#F5F8FB;--chip:#E5EFF8;font:400 16px/1.5 SaltaInter,Arial,sans-serif;background:var(--page);color:var(--ink)}
+body.salta7-student::before{background-image:linear-gradient(#17324d0b 1px,transparent 1px),linear-gradient(90deg,#17324d0b 1px,transparent 1px)}
+.salta7-student .topbar{height:auto;min-height:68px;background:#17324D;color:#fff;backdrop-filter:none}
+.salta7-student .shell{width:min(1100px,calc(100% - 32px))}
+.salta7-student .top-inner{min-height:68px;flex-wrap:wrap;gap:10px;padding-block:10px}
+.salta7-student .brand{min-width:0}.salta7-student .logo{background:#166AA6;border:1px solid #ffffff80;box-shadow:none;border-radius:11px}
+.salta7-student .brand-sub,.salta7-student .student-class{color:#E5EFF8;font-size:12px}
+.salta7-student .navlinks{flex-wrap:wrap;gap:4px}.salta7-student .navlinks a{color:#fff;font-size:13px;min-height:44px;display:flex;align-items:center;padding:8px 10px}
+.salta7-student .navlinks a:hover,.salta7-student .navlinks a.active{color:#17324D;background:#E5EFF8}
+.salta7-student .student{min-width:0;flex-wrap:wrap}.salta7-student .student-name{overflow-wrap:anywhere}
+.salta7-student main{padding-block:clamp(24px,4vw,44px)}
+.salta7-student .page-heading h1{font-size:clamp(26px,4vw,38px);line-height:1.2;letter-spacing:-.035em;margin:6px 0 8px}
+.salta7-student .eyebrow{color:#166AA6;font-size:12px}.salta7-student .intro,.salta7-student .welcome p{font-size:15px}
+.salta7-student :is(.panel,.metric,.welcome,.tip){border-radius:14px;box-shadow:var(--shadow)}
+.salta7-student .lookup-panel{padding:clamp(16px,3vw,26px)}.salta7-student .lookup-head h2{font-size:19px}
+.salta7-student .lookup-head p,.salta7-student .lookup-status{font-size:14px}
+.salta7-student .lookup-icon svg,.s7-tools svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.salta7-student .lookup-row input{font-size:16px;border-color:#8195A8;background:#fff;min-height:48px}
+.salta7-student .lookup-row button{background:#166AA6;font-size:15px;min-height:48px;white-space:normal}
+.salta7-student .welcome{background:#E5EFF8;padding:clamp(16px,3vw,24px);gap:12px}
+.salta7-student .welcome h2{font-size:clamp(20px,3vw,25px)}.salta7-student .welcome-caption{font-size:12px}
+.salta7-student .metrics{gap:12px}.salta7-student .metric{padding:clamp(12px,2vw,20px)}
+.salta7-student .metric-label,.salta7-student .metric-sub,.salta7-student .status-tag{font-size:12px}
+.salta7-student .metric-value{font-size:clamp(22px,3vw,30px)}.salta7-student .status-metric .metric-value{font-size:18px}
+.salta7-student .panel{padding:clamp(14px,2.4vw,22px)}.salta7-student .panel h3,.salta7-student .assess-top h3{font-size:18px}
+.salta7-student :is(.panel-sub,.grade-label,.goal-labels,.goal-num span,.goal-message,.assess-top p,.comms-heading p,.notice-item p,.notice-author,.notice-state,.notice-date,.comms-empty,.tip p){font-size:13px}
+.salta7-student .grade-bar{background:#166AA6}.salta7-student .grade-col.current .grade-bar{background:#146B4C}
+.salta7-student .grade-chart{gap:8px}.salta7-student .chart-legend{flex-wrap:wrap}
+.salta7-student .goal-num{background:#F5F8FB}.salta7-student .goal-track span{background:#146B4C}
+.salta7-student .assess-panel{padding:0}.salta7-student .assess-top{flex-wrap:wrap}
+.salta7-student .table-wrap{overflow-x:auto;max-width:100%}.salta7-student .table-wrap td{overflow-wrap:anywhere}
+.salta7-student :is(.bim-btn,.notice-read,.bell-button,.clear-student,.approval-btn,.modal-card button){min-height:44px;font-size:14px}
+.salta7-student .notice-item h4{font-size:16px}.salta7-student .notice-kind{font-size:12px}.salta7-student .notice-meta{flex-wrap:wrap}
+.salta7-student .bell-button{max-width:100%}.salta7-student .top-bell{width:auto}
+.salta7-student .footer{font-size:12px}
+.s7-tools{margin-top:28px}.s7-tools h2{font-size:20px;margin:0 0 12px}.s7-tools-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.s7-tools-grid a{display:flex;align-items:center;gap:12px;min-height:76px;padding:16px;background:white;border:1px solid #BBC7D2;border-radius:14px;text-decoration:none;color:#17324D}
+.s7-tools-grid a>span:nth-child(2){flex:1;min-width:0}.s7-tools-grid small{display:block;color:#516579;font-size:13px;margin-top:3px}.s7-tools-grid svg{color:#166AA6}
+.salta7-student :is(a,button,input):focus-visible,.salta7-notices :is(a,button,input,textarea,select):focus-visible{outline:3px solid #166AA6;outline-offset:3px}
+.salta7-student .topbar :is(a,button):focus-visible{outline-color:#E7AA45}
+body.salta7-notices{--bg:#F5F8FB;--surface:#fff;--ink:#17324D;--muted:#516579;--line:#BBC7D2;--blue:#166AA6;--blue-soft:#E5EFF8;--green:#146B4C;--red:#9C3030;--radius:14px;--shadow:0 8px 28px #17324d14;font-family:SaltaInter,Arial,sans-serif}
+.salta7-notices main.wrap{max-width:1180px;min-width:0}.salta7-notices .page-head h1{font-size:clamp(26px,4vw,34px);line-height:1.2}
+.salta7-notices :is(.lead,.card-head p,.section-title p,.help,.status,.target-box,.locked){font-size:14px;line-height:1.55}
+.salta7-notices .stats{gap:12px}.salta7-notices .stat{border-radius:14px;padding:clamp(12px,2vw,20px)}.salta7-notices .stat label,.salta7-notices .stat small{font-size:13px}
+.salta7-notices .card-head h2,.salta7-notices .section-title h2{font-size:20px}.salta7-notices :is(.card-head,.card-body){padding:clamp(14px,2.5vw,24px)}
+.salta7-notices .field label{font-size:14px}.salta7-notices .field :is(input,select,textarea){font-size:16px;border-color:#8195A8;min-height:48px}
+.salta7-notices .primary{background:#166AA6;color:white}.salta7-notices :is(.primary,.secondary,.refresh,.delete-history,.announcement-toggle,.announcement-delete,.reader-toggle){min-height:44px;font-size:13px;white-space:normal}
+.salta7-notices .section-title{align-items:flex-start;flex-wrap:wrap}.salta7-notices .history-actions{max-width:100%}
+.salta7-notices .announcement{border-radius:14px;padding:16px}.salta7-notices .announcement h3{font-size:17px}.salta7-notices :is(.announcement p,.announcement-footer,.reader-summary,.reader-details,.date,.badge,.announcement-state){font-size:13px}
+.salta7-notices .announcement-top{flex-wrap:wrap}.salta7-notices .announcement-actions{align-items:flex-start}
+.salta7-notices footer{font-size:12px}
+@media(max-width:900px){.salta7-student .navlinks{display:flex;order:3;flex-basis:100%}}
+@media(max-width:560px){.salta7-student .shell{width:calc(100% - 24px)}.salta7-student .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.salta7-student .welcome{grid-template-columns:1fr}.salta7-student .lookup-row{flex-direction:column}.salta7-student .student{gap:6px}.salta7-student .student-info{max-width:120px}.salta7-student .navlinks a{font-size:12px;padding:6px 8px}.s7-tools-grid{grid-template-columns:1fr}.salta7-notices .stats{grid-template-columns:1fr}.salta7-notices .announcements{grid-template-columns:1fr}}
+@media(max-width:360px){.salta7-student .metrics{grid-template-columns:1fr}.salta7-student .student-info{max-width:96px}.salta7-student .goal-nums{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.salta7-student *,.salta7-notices *{scroll-behavior:auto!important;transition:none!important}}

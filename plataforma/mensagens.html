@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#f5f5f7">
+<meta name="theme-color" content="#17324D">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<title>Comunicação — SALTA</title>
+<title>Central de avisos — SALTA</title>
 <style>
 :root{--bg:#f5f5f7;--surface:rgba(255,255,255,.88);--ink:#202124;--muted:#747780;--line:#e4e5e8;--blue:#2871e8;--blue-soft:#edf4ff;--green:#16794e;--green-soft:#e9f8ef;--red:#b42335;--red-soft:#fff0f1;--radius:22px;--shadow:0 12px 34px rgba(27,35,60,.06)}
 *{box-sizing:border-box}
@@ -85,16 +85,18 @@ footer .wrap{display:flex;justify-content:space-between;gap:12px}
 </style>
 <link rel="stylesheet" href="../salta-theme.css?v=20261110ux1">
 <link rel="stylesheet" href="./professor-theme.css?v=20261110ux1">
+<link rel="stylesheet" href="./salta-visual/foundation.css?v=20261128">
+<link rel="stylesheet" href="./salta-visual/student-notices.css?v=20261128">
 </head>
-<body class="professor-layout">
-<div data-salta-admin-shell></div><script type="module" src="./admin-shell.mjs?v=20261110ux1"></script>
+<body class="professor-layout salta6 salta7-notices">
+<div data-salta-admin-shell></div><script type="module" src="./admin-shell.mjs?v=20261110ux1"></script><script type="module">import "./admin-shell.mjs?v=20261110ux1";const brand=document.querySelector("body.salta7-notices .teacher-shell-brand");if(brand){brand.removeAttribute("aria-label");brand.querySelector(".teacher-shell-brand-mark")?.setAttribute("aria-hidden","true");}</script>
 <main class="wrap">
  <section id="lockedPanel" class="locked" hidden>Esta central exige uma sessão válida de professor. <a href="./professor.html">Entre pela Área do Professor</a> e abra a central novamente.</section>
  <div id="app" hidden>
-  <div class="page-head"><div><div class="eyebrow">AMBIENTE DO PROFESSOR</div><h1>Central de avisos</h1><p class="lead">Publique comunicados para todas as turmas, para uma turma específica ou para alunos selecionados. O aviso aparece na Área do Aluno.</p></div><button class="refresh" id="logoutButton" type="button">Sair</button></div>
+  <div class="page-head"><div><div class="eyebrow">AMBIENTE DO PROFESSOR</div><h1>Central de avisos</h1><p class="lead">Publique e acompanhe comunicados na Área do Aluno.</p></div><button class="refresh" id="logoutButton" type="button">Sair</button></div>
    <div class="status" id="globalStatus" role="status" aria-live="polite"></div>
    <section class="stats"><article class="stat"><label>Avisos publicados</label><strong id="statAnnouncements">0</strong><small>Histórico recente</small></article><article class="stat"><label>Avisos globais</label><strong id="statGlobal">0</strong><small>Visíveis para todos</small></article><article class="stat"><label>Avisos direcionados</label><strong id="statIndividual">0</strong><small>Para alunos ou turmas</small></article></section>
-   <section class="grid"><article class="card"><div class="card-head"><h2>Publicar um aviso</h2><p>Escolha o público do comunicado. Avisos de turma aparecem somente aos alunos daquela turma.</p></div><div class="card-body"><form id="announcementForm">
+   <section class="grid"><article class="card"><div class="card-head"><h2>Publicar um aviso</h2><p>Defina os destinatários antes de publicar.</p></div><div class="card-body"><form id="announcementForm">
     <div class="field"><label for="scope">Público do aviso</label><select id="scope" required><option value="global">Todas as turmas — aviso global</option><option value="class">Uma turma específica</option><option value="individual">Um aluno específico</option></select></div>
     <div class="field" id="classTarget" hidden><label for="targetTurma">Turma destinatária</label><select id="targetTurma"><option value="">Carregando turmas...</option></select><div class="help">O aviso ficará visível somente aos alunos desta turma.</div></div><div class="field" id="individualTarget" hidden><label for="targetStudentTurma">Turma do aluno</label><select id="targetStudentTurma"><option value="">Selecione a turma</option></select><div class="field" style="margin-top:14px;margin-bottom:0"><label for="targetStudent">Aluno</label><select id="targetStudent" disabled><option value="">Selecione primeiro a turma</option></select><div class="help" id="studentSelectionHelp">Escolha a turma para carregar os alunos.</div></div></div>
     <div class="field" id="reportRecipientTarget" hidden><label for="reportRecipientSummary">Alunos selecionados no relatório</label><div class="recipient-list" id="reportRecipientSummary"></div><button class="secondary" id="clearReportRecipients" type="button">Alterar destinatários</button></div>

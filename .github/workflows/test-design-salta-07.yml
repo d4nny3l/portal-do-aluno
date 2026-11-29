@@ -1,0 +1,57 @@
+name: SALTA DESIGN-SALTA-07 — student and notices (no deploy)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'preview-aluno.html'
+      - 'plataforma/**'
+      - 'solucionador.html'
+      - 'scripts/verify-design-salta-07*.mjs'
+      - 'docs/DESIGN_SALTA_07.md'
+      - '.github/workflows/test-design-salta-07.yml'
+permissions:
+  contents: read
+jobs:
+  design07:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exact candidate, scope and syntax
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          node --check scripts/verify-design-salta-07.mjs
+          node --check scripts/verify-design-salta-07-browser.mjs
+          node scripts/verify-design-salta-07.mjs
+          python3 - <<'PY'
+          import re, subprocess
+          from pathlib import Path
+          paths = subprocess.check_output(['git','diff','--name-only','b9c714e084fad805544f30bb6253bd5053302b68','HEAD'],text=True).splitlines()
+          for p in paths:
+              if p.endswith('.html'):
+                  for s in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',Path(p).read_text(),re.I):
+                      if s.strip(): subprocess.run(['node','--check','--input-type=module','-'],input=s,text=True,check=True)
+          PY
+      - name: Candidate regression suite
+        run: node --test corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs
+      - name: Isolated browser dependencies
+        run: |
+          npm install --no-save --no-package-lock playwright@1.65.1 axe-core
+          npx playwright install --with-deps chromium webkit
+      - name: Browser before and after
+        run: |
+          mkdir -p "$RUNNER_TEMP/salta-before"
+          git archive b9c714e084fad805544f30bb6253bd5053302b68 | tar -x -C "$RUNNER_TEMP/salta-before"
+          SALTA_BASE_DIR="$RUNNER_TEMP/salta-before" node scripts/verify-design-salta-07-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: design-salta-07-evidence
+          path: design-salta-07-evidence/
