@@ -3,7 +3,7 @@ Base main b9c714e084fad805544f30bb6253bd5053302b68; referência A imutável 7612
 ## Rotas
 - plataforma/ → somente ../ (aluno) e ./professor.html. Marca retorna à plataforma.
 - index.html e preview-aluno.html → consulta por código, notas, avaliações, vistos, resultado, avisos, leitura, confete, limpeza da ficha; projetos públicos internos (Mostra Cultural e Solucionador) visíveis antes/depois da consulta, sem novo login. Mostra administrativa permanece no painel docente.
-- professor.html → mesma entrada restrita e painel, sem escolha de papel; mudança nominal. 
+- professor.html → mesma entrada restrita e painel, sem escolha de papel; mudança nominal.
 - mensagens.html → sessão existente, público global/turma/individual/seleção de relatório, histórico, leitura, backup, ocultação/restauração, exclusão com confirmação; sem botões fictícios.
 ## Acesso institucional futuro — não implementado
 Identidade por conta autenticada, escopo institucional e atribuições verificadas no servidor, negação por padrão e mínimo privilégio. Professor: turmas/componentes concedidos; Secretaria: registros institucionais conforme autorização; Coordenação: acompanhamento pedagógico autorizado; Administração SALTA: administração de plataforma com concessões explícitas, sem acesso acadêmico implícito. Definir matriz real de permissões, isolamento multi-institucional, sessão/revogação, logs/auditoria, testes negativos de acesso direto e backend, migração e recuperação sob autorização independente. Nenhum perfil novo, seletor, conta, regra de acesso ou mudança de autenticação nesta entrega.
