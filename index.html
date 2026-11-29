@@ -262,11 +262,12 @@ td:last-child,th:last-child{text-align:right}
   </section>
 
    <aside class="tip"><div class="tip-icon">🌱</div><div><strong>Pequenos passos também são progresso.</strong><p>Confira suas notas de Matemática com frequência e converse com o Professor Dannyel quando tiver dúvidas.</p></div></aside>
- </div>
  <section class="s7-tools" aria-labelledby="studentToolsTitle"><h2 id="studentToolsTitle">Projetos e ferramentas</h2><div class="s7-tools-grid">
   <a href="./mostra-cultural.html"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="./plataforma/salta-visual/icons.svg#v2-folder-open"></use></svg><span><strong>Mostra Cultural</strong><small>Consciência Negra · CEM 02 de Brazlândia</small></span><span aria-hidden="true">›</span></a>
   <a href="./solucionador.html"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="./plataforma/salta-visual/icons.svg#v2-calculator"></use></svg><span><strong>Solucionador de Equações</strong><small>Equações quadráticas, passo a passo</small></span><span aria-hidden="true">›</span></a>
  </div></section>
+ </div>
+
 </main>
 
 <div class="modal-aprovado" id="approvalModal" role="dialog" aria-modal="true" aria-labelledby="approvalModalTitle" hidden>
@@ -454,10 +455,14 @@ async function loadStudentCommunications(code){
   document.getElementById('noticeUnreadCountTop').textContent='—';document.getElementById('noticeUnreadCountTop').classList.add('zero');
  }
 }
+let studentLookupGeneration=0;
 async function lookupStudent(event){
  event.preventDefault();
  const input=document.getElementById('studentCode'),code=input.value.trim().toUpperCase(),status=document.getElementById('lookupStatus');
  const button=document.getElementById('lookupButton'),buttonText=document.getElementById('lookupButtonText'),spinner=document.getElementById('lookupSpinner');
+ if(button.disabled)return;
+ const generation=++studentLookupGeneration;
+ document.getElementById('studentDashboard').hidden=true;
  if(!code){status.textContent='Digite seu código individual para continuar.';status.className='lookup-status error';input.focus();return;}
  button.disabled=true;buttonText.textContent='Consultando...';spinner.hidden=false;
  status.textContent='Consultando a ficha escolar...';status.className='lookup-status loading';
@@ -482,14 +487,18 @@ async function lookupStudent(event){
    const ruleData=await ruleResponse.json().catch(()=>({}));
    if(ruleResponse.ok)gradeRule=ruleData;
   }catch(_){/* A consulta de notas continua disponível sem o critério calculado. */}
+  if(generation!==studentLookupGeneration)return;
   input.value=code;renderStudent(data,gradeRule);
   document.getElementById('studentDashboard').scrollIntoView({behavior:'smooth',block:'start'});
  }catch(error){
+  if(generation!==studentLookupGeneration)return;
+  document.getElementById('studentDashboard').hidden=true;
   status.textContent=error instanceof TypeError?'Não foi possível conectar ao serviço. Verifique sua conexão e tente novamente.':(error.message||'Não foi possível consultar essa ficha.');
   status.className='lookup-status error';
  }finally{if(window.turnstile&&studentTurnstileWidgetId!==null){window.turnstile.reset(studentTurnstileWidgetId);studentTurnstilePending=null;}button.disabled=false;buttonText.textContent='Consultar ficha';spinner.hidden=true;}
 }
 function clearStudent(){
+ studentLookupGeneration++;
  document.getElementById('studentDashboard').hidden=true;document.getElementById('studentNav').hidden=true;document.getElementById('noticeBellTop').hidden=true;
  document.getElementById('studentHeaderInfo').hidden=true;document.getElementById('studentAvatar').hidden=true;
  document.getElementById('studentCode').value='';
