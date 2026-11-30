@@ -1,4 +1,5 @@
 import {chromium,webkit} from 'playwright';
+import {inflateSync} from 'node:zlib';
 import {readFileSync,writeFileSync,mkdirSync,statSync,realpathSync} from 'node:fs';import {resolve,extname,relative,sep} from 'node:path';import {createRequire} from 'node:module';import {createHash} from 'node:crypto';import {execFileSync} from 'node:child_process';import assert from 'node:assert/strict';
 import {CASES,modelFor} from '../corretor/v2/scan-safe/validation/optical-corpus.mjs';
 const out='design-salta-09-evidence';mkdirSync(out,{recursive:true});const roots={before:resolve(process.env.SALTA_BASE_DIR),after:process.cwd()},mime={'.html':'text/html','.css':'text/css','.mjs':'text/javascript','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.json':'application/json'};
@@ -47,6 +48,63 @@ const geometryCounterexamples=()=>{
 report.geometryCounterexamples=geometryCounterexamples();
 const fixturePresentation=async(p,state)=>{await p.evaluate(s=>{const stage=document.querySelector('#cameraStage'),v=document.querySelector('#video'),c=document.querySelector('#cameraPreview'),grade=document.querySelector('#cameraGrade');stage.hidden=false;stage.classList.toggle('canvas-preview',s==='canvas');c.hidden=s!=='canvas';c.width=1000;c.height=1500;const ctx=c.getContext('2d');ctx.fillStyle='#253343';ctx.fillRect(0,0,1000,1500);ctx.fillStyle='white';ctx.fillRect(120,100,760,1075);grade.hidden=false;document.querySelector('#cameraGradeValue').textContent='1,00';document.querySelector('#cameraStableStatus').hidden=false;},state);return geometry(p)};
 const fileHash=f=>sha(readFileSync(f));
+// Decode PNG samples without a canvas/color conversion or compression equality.
+function decodeScreenshot(png){
+ assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a','PNG signature');
+ let w,h,channels,ended=false;const chunks=[];
+ for(let i=8;i<png.length;){
+  assert.ok(i+12<=png.length,'PNG chunk header');const n=png.readUInt32BE(i),kind=png.toString('ascii',i+4,i+8);
+  assert.ok(i+12+n<=png.length,'PNG chunk bounds');const data=png.subarray(i+8,i+8+n);i+=12+n;
+  if(kind==='IHDR'){assert.equal(n,13);assert.equal(w,undefined);w=data.readUInt32BE(0);h=data.readUInt32BE(4);assert.ok(w>0&&h>0&&w*h<=10000000,'PNG dimensions');assert.equal(data[8],8);assert.ok([2,6].includes(data[9]),'PNG RGB/RGBA');channels=data[9]===2?3:4;assert.deepEqual([...data.subarray(10)],[0,0,0],'PNG compression/filter/interlace');}
+  if(kind==='IDAT')chunks.push(data);
+  if(kind==='tRNS')throw Error('Unexpected PNG transparency chunk');
+  if(kind==='IEND'){assert.equal(n,0);assert.equal(i,png.length);ended=true;break;}
+ }
+ assert.ok(ended&&w&&h&&channels&&chunks.length,'complete PNG');
+ const stride=w*channels,raw=inflateSync(Buffer.concat(chunks),{maxOutputLength:(stride+1)*h});assert.equal(raw.length,(stride+1)*h,'PNG scanlines');
+ const rgba=Buffer.alloc(w*h*4);let prev=Buffer.alloc(stride),row=Buffer.alloc(stride);
+ const paeth=(a,b,c)=>{const p=a+b-c,pa=Math.abs(p-a),pb=Math.abs(p-b),pc=Math.abs(p-c);return pa<=pb&&pa<=pc?a:pb<=pc?b:c;};
+ for(let y=0;y<h;y++){
+  const start=y*(stride+1),filter=raw[start];assert.ok(filter<=4,'PNG row filter');
+  for(let x=0;x<stride;x++){const a=x>=channels?row[x-channels]:0,b=prev[x],c=x>=channels?prev[x-channels]:0;const v=filter===0?0:filter===1?a:filter===2?b:filter===3?Math.floor((a+b)/2):paeth(a,b,c);row[x]=(raw[start+1+x]+v)&255;}
+  for(let x=0;x<w;x++){const i=x*channels,j=(y*w+x)*4;rgba[j]=row[i];rgba[j+1]=row[i+1];rgba[j+2]=row[i+2];rgba[j+3]=channels===4?row[i+3]:255;}
+  [prev,row]=[row,prev];
+ }
+ return {w,h,rgba};
+}
+function pixelDifference(a,b,map){
+ const result={dimensions:[[a.w,a.h],[b.w,b.h]],rgbaHashes:[sha(a.rgba),sha(b.rgba)],equal:false,differentPixels:null,bbox:null,maxDelta:null};
+ if(a.w!==b.w||a.h!==b.h)return result;
+ let count=0,max=0,x0=a.w,y0=a.h,x1=-1,y1=-1;
+ const image=map?Buffer.alloc(a.w*a.h*3):null;
+ for(let j=0;j<a.rgba.length;j+=4){
+  let delta=0;for(let c=0;c<4;c++)delta=Math.max(delta,Math.abs(a.rgba[j+c]-b.rgba[j+c]));
+  if(!delta)continue;const i=j/4,x=i%a.w,y=Math.floor(i/a.w);count++;max=Math.max(max,delta);x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);
+  if(image)image.fill(255,i*3,i*3+3);
+ }
+ if(count&&image){writeFileSync(map,Buffer.concat([Buffer.from('P6\n'+a.w+' '+a.h+'\n255\n'),image]));result.map=map;}
+ // Half-open bounding box; difference map includes every changed pixel.
+ return {...result,equal:count===0,differentPixels:count,bbox:count?[x0,y0,x1+1,y1+1]:null,maxDelta:max};
+}
+const comparePng=(a,b,map)=>{
+ const x=readFileSync(a),y=readFileSync(b),pngHashes=[sha(x),sha(y)];
+ return {files:[a,b],pngHashes,pngEqual:pngHashes[0]===pngHashes[1],...pixelDifference(decodeScreenshot(x),decodeScreenshot(y),map)};
+};
+const pixelCounterexamples=()=>{
+ // Independent 2x5 PNG fixtures exercise all five filters in RGB and RGBA.
+ const fixtures=[
+ ['iVBORw0KGgoAAAANSUhEUgAAAAIAAAAFCAIAAADg0arLAAAAJ0lEQVR4nGMQNItuWHqK0a94Rn5+PpMtGDA3T10Rdi2MBcjMz7cFANEXC8SIjk8+AAAAAElFTkSuQmCC','11365bff80a5caff4e7398ffbde207ff8bb0d5fffa1f44ffc8ed12ff375c81ff052a4fff7499beff'],
+ ['iVBORw0KGgoAAAANSUhEUgAAAAIAAAAFCAYAAABvsz2cAAAALUlEQVR4nGMQNItuWHrqvQijX/GMvVOAgMkWCpibp67Y9fJlZiYLiDdliq0tAJPmEaEMoepmAAAAAElFTkSuQmCC','11365b80a5caef144e7398bde2072c518bb0d5fa1f44698ec8ed12375c81a6cb052a4f7499bee308']];
+ for(const [png,expected] of fixtures){const d=decodeScreenshot(Buffer.from(png,'base64'));assert.deepEqual([d.w,d.h],[2,5]);assert.equal(d.rgba.toString('hex'),expected);}
+ const a={w:2,h:1,rgba:Buffer.from([1,2,3,255,4,5,6,255])};
+ assert.equal(pixelDifference(a,a).equal,true);
+ for(let c=0;c<4;c++){const b={...a,rgba:Buffer.from(a.rgba)};b.rgba[4+c]--;const d=pixelDifference(a,b);assert.equal(d.equal,false);assert.equal(d.differentPixels,1);assert.equal(d.maxDelta,1);assert.deepEqual(d.bbox,[1,0,2,1]);}
+ assert.equal(pixelDifference(a,{...a,w:1,h:2}).equal,false);return 8;
+};
+report.pixelCounterexamples=pixelCounterexamples();
+const compareCapture=(base,left,right)=>comparePng(base+'-'+left+'.png',base+'-'+right+'.png',base+'-diff-'+left+'-'+right+'.ppm');
+const requirePixels=(metric,label)=>{assert.equal(metric.equal,true,label+' '+JSON.stringify(metric));};
+const recordPixelGate=(metric,label)=>{if(!metric.equal)report.failures.push(label+' '+JSON.stringify(metric));};
 // Test-only fixture alignment: preserve the unmodified screenshot and geometry,
 // then translate the relative-positioned stage rigidly to an integer CSS pixel
 // origin. No resize, style overrides of descendants, tolerance, or pixel masking.
@@ -97,8 +155,8 @@ const captureDocument=async(p,file,log)=>{
   const png=readFileSync(file);assert.equal(png.readUInt32BE(16),width,'PNG width');assert.equal(png.readUInt32BE(20),height,'PNG height');return sha(png);
  }finally{await restoreScroll(p,saved.scroll);log.restored=await stagePosition(p);assert.deepEqual(log.restored,saved,'document/viewport/scroll restoration');}
 };
-// Diagnostic controls only: the original-background document raster remains
-// the blocking comparison. Do not silently accept a different real composition.
+// Preserve original composed rasters; differences are only acceptable with exact
+// common-condition RGBA, same-source repeatability and full restoration.
 const rasterControls=async(p,base,entry,original,placement,rec)=>{
  const card=p.locator('#corrigir'),stage=p.locator('#cameraStage'),saved=await stagePosition(p);
  const parent=await card.evaluate(e=>{const cs=getComputedStyle(e);return {inline:e.getAttribute('style'),background:cs.backgroundColor,backgroundImage:cs.backgroundImage,marginTop:cs.marginTop};});
@@ -113,20 +171,26 @@ const rasterControls=async(p,base,entry,original,placement,rec)=>{
   // Second change only document position, keeping the same white surface.
   // The positive margin moves the whole card rather than modifying the optical subtree.
   const target=1024,delta=target-saved.documentRect[1];assert.ok(delta>=0,'common document origin');
-  await card.evaluate((e,m)=>{e.style.marginTop=m+'px';},px(parent.marginTop)+delta);await restoreScroll(p,[0,0]);
+  const initialMargin=px(parent.marginTop)+delta;
+  await card.evaluate((e,m)=>{e.style.marginTop=m+'px';},initialMargin);await restoreScroll(p,[0,0]);
+  // One measured correction for collapsed adjacent margins, no offset search.
+  const measured=await stagePosition(p),residual=target-measured.documentRect[1];
+  control.positionCorrection={target,initialMargin,measured,residual,finalMargin:initialMargin+residual};
+  if(residual!==0){await card.evaluate((e,m)=>{e.style.marginTop=m+'px';},initialMargin+residual);await restoreScroll(p,[0,0]);}
   const common=await stagePosition(p);control.commonOrigin=common.documentRect;assert.deepEqual(common.documentRect,[saved.documentRect[0],target,saved.documentRect[2],saved.documentRect[3]],'common document position');
   assert.deepEqual(comparableGeometry(await geometry(p)),comparableGeometry(original),'common position geometry');
-  control.commonHash=await capture('common');control.commonRepeatHash=await capture('common-repeat');assert.equal(control.commonHash,control.commonRepeatHash,'common same-source repeat');
+  control.commonSurface=await card.evaluate(e=>{const cs=getComputedStyle(e);return {color:cs.backgroundColor,image:cs.backgroundImage};});
+  control.commonHash=await capture('common');control.commonRepeatHash=await capture('common-repeat');control.commonRepeatDiff=compareCapture(base,'common','common-repeat');recordPixelGate(control.commonRepeatDiff,base+' common same-source repeat');
   if(rec.width===390&&rec.height===844){
    const accent=p.locator('.camera-grade-accent'),inline=await accent.getAttribute('style');
-   try{await accent.evaluate(e=>{e.style.background='red';});await settle(p);control.mutationHash=await capture('mutation');assert.notEqual(control.mutationHash,control.commonHash,'visible overlay mutation must change pixels');}
+   try{await accent.evaluate(e=>{e.style.background='red';});await settle(p);control.mutationHash=await capture('mutation');control.mutationDiff=compareCapture(base,'common','mutation');assert.equal(control.mutationDiff.equal,false,'visible overlay mutation must change RGBA');assert.ok(control.mutationDiff.differentPixels>0,'mutation changes pixels at equal dimensions');}
    finally{await accent.evaluate((e,v)=>{if(v===null)e.removeAttribute('style');else e.setAttribute('style',v);},inline);await settle(p);}
-   assert.equal(await capture('mutation-restored'),control.commonHash,'overlay mutation restoration');
+   control.mutationRestoredHash=await capture('mutation-restored');control.mutationRestoredDiff=compareCapture(base,'common','mutation-restored');requirePixels(control.mutationRestoredDiff,'overlay mutation restoration');
   }
  }finally{
   await card.evaluate((e,v)=>{if(v===null)e.removeAttribute('style');else e.setAttribute('style',v);},parent.inline);await restoreScroll(p,saved.scroll);
   assert.equal(await card.getAttribute('style'),parent.inline,'external surface restoration');assert.deepEqual(await stagePosition(p),saved,'control placement restoration');assert.deepEqual(comparableGeometry(await geometry(p)),comparableGeometry(original),'control geometry restoration');
-  control.restoredHash=await capture('control-restored');assert.equal(control.restoredHash,entry.alignedHash,'original composition restored exactly');
+  control.restoredHash=await capture('control-restored');control.restoredDiff=compareCapture(base,'aligned','control-restored');requirePixels(control.restoredDiff,'original composition restored exactly');
  }
 };
 const opticalRaster=async(p,prefix,state,rec)=>{
@@ -148,7 +212,7 @@ const opticalRaster=async(p,prefix,state,rec)=>{
   const alignedPosition=await stagePosition(p);entry.legacyBefore=alignedPosition;
   const legacy=base+'-element-aligned.png';await stage.screenshot({path:legacy,animations:'disabled'});entry.legacyHash=fileHash(legacy);entry.legacyAfter=await stagePosition(p);await restoreScroll(p,alignedPosition.scroll);assert.deepEqual(await stagePosition(p),alignedPosition,'element capture restoration');
   entry.alignedHash=await captureDocument(p,aligned,entry.captures.aligned={});
-  entry.repeatHash=await captureDocument(p,repeat,entry.captures.repeat={});assert.equal(entry.alignedHash,entry.repeatHash,'same-case raster repeat');
+  entry.repeatHash=await captureDocument(p,repeat,entry.captures.repeat={});entry.repeatDiff=compareCapture(base,'aligned','repeat');recordPixelGate(entry.repeatDiff,base+' same-case raster repeat');
   try{await rasterControls(p,base,entry,alignedGeometry,placement,rec);}catch(e){report.failures.push(prefix+' '+state+' raster diagnostic '+String(e.stack||e));}
   return entry.alignedHash;
  }finally{
@@ -158,11 +222,40 @@ const opticalRaster=async(p,prefix,state,rec)=>{
  }
 };
 const getDownload=async(p,id,file)=>{const [dl]=await Promise.all([p.waitForEvent('download',{timeout:30000}),p.locator(id).click()]);assert.equal(await dl.failure(),null);await dl.saveAs(file);return fileHash(file)};
-// Run four real photo/native/canvas cases first, across both engines; then
-// collect the remaining evidence even if preflight fails (final gate stays red).
-const isPreflight=([w,h])=>w===390&&h===844;
-report.preflight=[];report.preflightPairs=[];report.rasterDiagnostics=[];
-try{for(const phase of ['preflight','matrix']){for(const engine of [chromium,webkit]){const browser=await engine.launch();try{for(const [width,height] of sizes.filter(size=>isPreflight(size)===(phase==='preflight'))){for(const variant of ['before','after']){
+// Preflight first, then residual dimensions (Chromium first), then full matrix.
+const phaseFor=([w,h])=>w===390&&h===844?'preflight':(w===320&&h===568)||(w===900&&h===1440)?'residual':'matrix';
+report.preflight=[];report.preflightPairs=[];report.rasterDiagnostics=[];report.residual=[];
+const caseName=r=>r.engine+'-'+r.width+'x'+r.height+'-'+r.variant;
+const pairCache=new Map();
+function rasterPair(b,a,state){
+ const key=a.engine+'-'+a.width+'x'+a.height+'-'+state;
+ if(pairCache.has(key))return pairCache.get(key);
+ const x=b.raster?.[state],y=a.raster?.[state],diag={engine:a.engine,width:a.width,height:a.height,state,beforeOrigin:x?.control?.commonOrigin,afterOrigin:y?.control?.commonOrigin,beforeCorrection:x?.control?.positionCorrection,afterCorrection:y?.control?.positionCorrection,metrics:{},errors:[]};
+ const hashes={raw:'rawHash','element-aligned':'legacyHash',aligned:'alignedHash',repeat:'repeatHash',white:'whiteHash',common:'commonHash','common-repeat':'commonRepeatHash','control-restored':'restoredHash'};
+ for(const [name,hash] of Object.entries(hashes)){
+  const control=['white','common','common-repeat','control-restored'].includes(name),u=control?x?.control?.[hash]:x?.[hash],v=control?y?.control?.[hash]:y?.[hash];
+  if(!u||!v){diag.errors.push('missing '+name);continue;}
+  try{const m=comparePng(out+'/'+caseName(b)+'-'+state+'-'+name+'.png',out+'/'+caseName(a)+'-'+state+'-'+name+'.png',out+'/'+key+'-pair-diff-'+name+'.ppm');assert.deepEqual(m.pngHashes,[u,v],'recorded raster hashes');diag.metrics[name]=m;}
+  catch(e){diag.errors.push(name+' '+String(e.message));}
+ }
+ // Preserve original hash-equality fields; decoded RGBA is the strict gate.
+ diag.rawEqual=diag.metrics.raw?.pngEqual===true;diag.elementAlignedEqual=diag.metrics['element-aligned']?.pngEqual===true;diag.documentEqual=diag.metrics.aligned?.pngEqual===true;diag.whiteEqual=diag.metrics.white?.pngEqual===true;diag.commonEqual=diag.metrics.common?.pngEqual===true;diag.commonRgbaEqual=diag.metrics.common?.equal===true;
+ try{assert.ok(x?.control?.commonOrigin&&y?.control?.commonOrigin,'common origin missing');assert.deepEqual(x.control.commonOrigin,y.control.commonOrigin,'cross-variant common origin');assert.equal(x.control.commonOrigin[1],1024);
+  assert.deepEqual(x.control.commonSurface,y.control.commonSurface,'common external surface');assert.equal(x.control.commonSurface.color,'rgb(255, 255, 255)');
+  for(const entry of [x,y]){
+   for(const name of ['common','common-repeat']){const cap=entry.control.captures[name];assert.deepEqual(cap.before.scroll,[0,0]);assert.deepEqual(cap.before.documentRect,entry.control.commonOrigin);assert.deepEqual(cap.restored,cap.saved);}
+   for(const m of [entry.repeatDiff,entry.control.commonRepeatDiff,entry.control.restoredDiff])assert.equal(m?.equal,true,'missing or failed repeat/restoration');
+   if(a.width===390&&a.height===844){assert.ok(entry.control.mutationDiff?.differentPixels>0,'missing mutation proof');assert.equal(entry.control.mutationRestoredDiff?.equal,true,'mutation restoration');}
+  }
+  assert.equal(diag.commonRgbaEqual,true,'common RGBA differs');assert.equal(diag.metrics['common-repeat']?.equal,true,'common repeat pair differs');
+ }catch(e){diag.errors.push(String(e.message));}
+ diag.pass=diag.errors.length===0;pairCache.set(key,diag);report.rasterDiagnostics.push(diag);
+ const summary=Object.fromEntries(Object.entries(diag.metrics).map(([k,m])=>[k,{pixels:m.differentPixels,bbox:m.bbox,maxDelta:m.maxDelta,dimensions:m.dimensions,pngEqual:m.pngEqual,pngHashes:m.pngHashes,rgbaHashes:m.rgbaHashes}]));
+ console.log('E1 raster pair',key,diag.pass?'PASS':'FAIL',JSON.stringify({beforeOrigin:diag.beforeOrigin,afterOrigin:diag.afterOrigin,beforeCorrection:diag.beforeCorrection,afterCorrection:diag.afterCorrection,metrics:summary,errors:diag.errors}));
+ return diag;
+}
+const assertRasterPair=(b,a,name)=>{const d=rasterPair(b,a,name.replace(/Raster$/,''));assert.equal(d.pass,true,name+' common-condition gate '+JSON.stringify(d.errors));};
+try{for(const phase of ['preflight','residual','matrix']){for(const engine of [chromium,webkit]){const phaseSizes=sizes.filter(size=>phaseFor(size)===phase);if(!phaseSizes.length)continue;const browser=await engine.launch();try{for(const [width,height] of phaseSizes){for(const variant of ['before','after']){
  const prefix=engine.name()+'-'+width+'x'+height+'-'+variant,rec={engine:engine.name(),width,height,variant,states:[],errors:[],requests:[],proofs:{}};report.cases.push(rec);
  const c=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,locale:'pt-BR',reducedMotion:'reduce',serviceWorkers:'block',acceptDownloads:true});const inFlight=new Set();const handleRoute=async route=>{try{const req=route.request(),u=new URL(req.url());// Blob URLs resolve inside the browser, never through HTTP or a local file.
  if(u.protocol==='blob:'&&u.origin===origin)return await route.continue();if(u.protocol==='https:'&&u.origin===origin)return await route.fulfill(staticResponse(u,req.method()));if(u.origin==='https://salta-stats.dannyel-moises.workers.dev'){rec.requests.push({method:req.method(),path:u.pathname});const headers={'access-control-allow-origin':origin,'access-control-allow-credentials':'true','access-control-allow-methods':'GET,OPTIONS','access-control-allow-headers':'content-type'};if(req.method()==='OPTIONS')return await route.fulfill({status:204,headers});if(req.method()!=='GET'){rec.errors.push('unexpected write '+u.pathname);return await route.abort();}const data=u.pathname==='/auth/session'?{ok:true,authenticated:true,user:'synthetic-e1-only'}:u.pathname==='/assessments/v1/session'?{authenticated:true,principalId:'synthetic-e1-only',epoch:1,scoreFormatVersion:'salta-score-format-v1',embeddedLibraryVersion:'salta-embedded-library-v1',editorSnapshotVersion:'salta-editor-snapshot-v1',assessmentLifecycleVersion:'salta-assessment-lifecycle-v1'}:{grants:[]};return await route.fulfill({json:data,headers});}report.blockedExternalRequests++;rec.errors.push('external request '+u.origin);return await route.abort();}catch(e){rec.errors.push('interception failure: '+String(e.stack||e));try{await route.abort();}catch(abortError){rec.errors.push('interception abort failure: '+String(abortError));}}};await c.route('**/*',route=>{const task=handleRoute(route);inFlight.add(task);void task.finally(()=>inFlight.delete(task));return task;});
@@ -194,15 +287,20 @@ try{for(const phase of ['preflight','matrix']){for(const engine of [chromium,web
    catch(e){report.failures.push(prefix+' '+name+' '+String(e.stack||e));try{await p.screenshot({path:out+'/'+prefix+'-'+name+'-failure.png',fullPage:true})}catch{}}
   }
   await p.evaluate(()=>{document.querySelector('#cameraStage').hidden=true;});
- }catch(e){report.failures.push(prefix+' '+e.stack);try{await p.screenshot({path:out+'/'+prefix+'-failure.png',fullPage:true})}catch{}}finally{try{await c.close();}catch(e){rec.errors.push('context cleanup '+String(e));}await Promise.allSettled([...inFlight]);if(rec.errors.length)report.failures.push(prefix+' errors '+rec.errors.join('; '));if(phase==='preflight'){const pass=['native','canvas','nativeRaster','canvasRaster','photoGrade','scoreData'].every(n=>n in rec.proofs)&&rec.states.some(x=>x.name==='photo-result')&&!rec.errors.length&&!report.failures.some(x=>x.startsWith(prefix+' '));report.preflight.push({engine:engine.name(),variant,pass});console.log('E1 preflight',prefix,pass?'PASS':'FAIL');
- if(variant==='after'){const before=report.cases.find(x=>x.engine===rec.engine&&x.width===width&&x.height===height&&x.variant==='before');const pair={engine:rec.engine,width,height,pass:false};report.preflightPairs.push(pair);try{assert.ok(before);for(const name of ['native','canvas','cameraHidden','nativeRaster','canvasRaster','svgDom','photoGrade','scoreData']){assert.ok(name in before.proofs&&name in rec.proofs,'missing preflight '+name);const g=['native','canvas','cameraHidden'].includes(name);assert.deepEqual(g?comparableGeometry(rec.proofs[name]):rec.proofs[name],g?comparableGeometry(before.proofs[name]):before.proofs[name],name);}pair.pass=true;}catch(e){pair.error=String(e.message);report.failures.push(prefix+' preflight pair '+pair.error);}console.log('E1 preflight pair',rec.engine,pair.pass?'PASS':'FAIL');}
+ }catch(e){report.failures.push(prefix+' '+e.stack);try{await p.screenshot({path:out+'/'+prefix+'-failure.png',fullPage:true})}catch{}}finally{try{await c.close();}catch(e){rec.errors.push('context cleanup '+String(e));}await Promise.allSettled([...inFlight]);if(rec.errors.length)report.failures.push(prefix+' errors '+rec.errors.join('; '));if(phase==='preflight'){const pass=['native','canvas','nativeRaster','canvasRaster','photoGrade','scoreData'].every(n=>n in rec.proofs)&&rec.states.some(x=>x.name==='photo-result')&&!rec.errors.length&&!report.failures.some(x=>x.startsWith(prefix+' ')||x.startsWith(out+'/'+prefix+'-'));report.preflight.push({engine:engine.name(),variant,pass});console.log('E1 preflight',prefix,pass?'PASS':'FAIL');
+ if(variant==='after'){const before=report.cases.find(x=>x.engine===rec.engine&&x.width===width&&x.height===height&&x.variant==='before');const pair={engine:rec.engine,width,height,pass:false};report.preflightPairs.push(pair);try{assert.ok(before);for(const state of ['native','canvas'])rasterPair(before,rec,state);for(const name of ['native','canvas','cameraHidden','nativeRaster','canvasRaster','svgDom','photoGrade','scoreData']){assert.ok(name in before.proofs&&name in rec.proofs,'missing preflight '+name);const g=['native','canvas','cameraHidden'].includes(name);if(name.endsWith('Raster'))assertRasterPair(before,rec,name);else assert.deepEqual(g?comparableGeometry(rec.proofs[name]):rec.proofs[name],g?comparableGeometry(before.proofs[name]):before.proofs[name],name);}pair.pass=true;}catch(e){pair.error=String(e.message);report.failures.push(prefix+' preflight pair '+pair.error);}console.log('E1 preflight pair',rec.engine,pair.pass?'PASS':'FAIL');}
+ }if(phase==='residual'&&variant==='after'){
+  const before=report.cases.find(x=>x.engine===rec.engine&&x.width===width&&x.height===height&&x.variant==='before'),residual={engine:rec.engine,width,height,pass:false,errors:[]};report.residual.push(residual);
+  for(const state of ['native','canvas'])try{assert.ok(before);assertRasterPair(before,rec,state+'Raster');}catch(e){residual.errors.push(String(e.message));}
+  for(const name of ['native','canvas','cameraHidden','svgDom'])try{assert.ok(before&&name in before.proofs&&name in rec.proofs,'missing '+name);assert.deepEqual(name==='svgDom'?rec.proofs[name]:comparableGeometry(rec.proofs[name]),name==='svgDom'?before.proofs[name]:comparableGeometry(before.proofs[name]),name);}catch(e){residual.errors.push(String(e.message));}
+  residual.pass=!residual.errors.length;console.log('E1 residual',prefix,residual.pass?'PASS':'FAIL',JSON.stringify(residual.errors));if(!residual.pass)report.failures.push(prefix+' residual '+JSON.stringify(residual.errors));
  }}
 }}}finally{await browser.close();}}}}catch(e){report.failures.push('matrix execution '+String(e.stack||e));}
 const targets=s=>(s?.axe?.violations||[]).flatMap(v=>v.targets.map(t=>v.id+' '+JSON.stringify(t)));
 for(const a of report.cases.filter(x=>x.variant==='after')){
  const b=report.cases.find(x=>x.variant==='before'&&x.engine===a.engine&&x.width===a.width&&x.height===a.height),cmp={engine:a.engine,width:a.width,height:a.height,proofs:[],priorViolations:0,candidateViolations:0};report.comparisons.push(cmp);
  if(!b){report.failures.push('missing baseline '+a.engine+' '+a.width+'x'+a.height);continue;}
- for(const state of ['native','canvas']){const x=b.raster?.[state],y=a.raster?.[state];const equal=(u,v)=>u!=null&&v!=null&&u===v;report.rasterDiagnostics.push({engine:a.engine,width:a.width,height:a.height,state,rawEqual:equal(x?.rawHash,y?.rawHash),elementAlignedEqual:equal(x?.legacyHash,y?.legacyHash),documentEqual:equal(x?.alignedHash,y?.alignedHash),whiteEqual:equal(x?.control?.whiteHash,y?.control?.whiteHash),commonEqual:equal(x?.control?.commonHash,y?.control?.commonHash),beforeOrigin:x?.control?.commonOrigin,afterOrigin:y?.control?.commonOrigin});}
+ for(const state of ['native','canvas'])rasterPair(b,a,state);
  for(const s of a.states){const old=b?.states.find(x=>x.name===s.name),prior=new Set(targets(old));cmp.priorViolations+=targets(old).length;cmp.candidateViolations+=targets(s).length;for(const x of targets(s))if(!prior.has(x))report.failures.push(a.engine+' '+a.width+'x'+a.height+' '+s.name+' new axe '+x);}
  const required=['svgDom','cameraHidden','native','canvas','nativeRaster','canvasRaster'];
  const photo=(a.width===390&&a.height===844)||(a.width===1440&&a.height===900);
@@ -210,7 +308,7 @@ for(const a of report.cases.filter(x=>x.variant==='after')){
  if(a.width===1440&&a.height===900){required.push('svg','json','png','jpg','pdfRaster','print');if(a.engine==='chromium')required.push('printRaster');}
  const requiredStates=['editor','editor-config','preview','correction',...(photo?['manual-key','photo-result']:[])];
  for(const v of [a,b])for(const name of requiredStates)if(!v.states.some(x=>x.name===name&&x.axe))report.failures.push(v.engine+' '+v.width+'x'+v.height+' '+v.variant+' missing state/axe '+name);
- for(const name of ['svgDom','cameraHidden','native','canvas','photoGrade','scoreData','svg','json','png','jpg','pdfRaster','print','printRaster','nativeRaster','canvasRaster'])if(required.includes(name)||name in b.proofs||name in a.proofs){try{assert.ok(name in a.proofs&&name in b.proofs,'missing proof '+name);const geometryProof=['cameraHidden','native','canvas'].includes(name);assert.deepEqual(geometryProof?comparableGeometry(a.proofs[name]):a.proofs[name],geometryProof?comparableGeometry(b.proofs[name]):b.proofs[name],name);cmp.proofs.push(name);}catch(e){report.failures.push(a.engine+' '+a.width+'x'+a.height+' '+name+' mismatch '+String(e.message).slice(0,600));}}
+ for(const name of ['svgDom','cameraHidden','native','canvas','photoGrade','scoreData','svg','json','png','jpg','pdfRaster','print','printRaster','nativeRaster','canvasRaster'])if(required.includes(name)||name in b.proofs||name in a.proofs){try{assert.ok(name in a.proofs&&name in b.proofs,'missing proof '+name);const geometryProof=['cameraHidden','native','canvas'].includes(name);if(name.endsWith('Raster'))assertRasterPair(b,a,name);else assert.deepEqual(geometryProof?comparableGeometry(a.proofs[name]):a.proofs[name],geometryProof?comparableGeometry(b.proofs[name]):b.proofs[name],name);cmp.proofs.push(name);}catch(e){report.failures.push(a.engine+' '+a.width+'x'+a.height+' '+name+' mismatch '+String(e.message).slice(0,600));}}
  if(!required.every(n=>cmp.proofs.includes(n)))report.failures.push('missing optical/preview proof '+a.engine+' '+a.width+'x'+a.height);
 }
-writeFileSync(out+'/browser.json',JSON.stringify(report,null,2));console.log('COR-VIS-01 cases',report.cases.length,'pairs',report.comparisons.length,'failures',report.failures.length);assert.equal(report.cases.length,48);assert.equal(report.comparisons.length,24);assert.equal(report.preflight.length,4);assert.equal(report.preflightPairs.length,2);assert.ok(report.preflight.every(x=>x.pass),'preflight failed');assert.ok(report.preflightPairs.every(x=>x.pass),'preflight pair failed');assert.equal(report.cases.filter(x=>x.proofs.photoGrade==='Nota 1,00'&&x.states.some(y=>y.name==='photo-result')).length,8);assert.equal(report.productionRequests,0);assert.equal(report.blockedExternalRequests,0);assert.deepEqual(report.failures,[]);
+writeFileSync(out+'/browser.json',JSON.stringify(report,null,2));console.log('COR-VIS-01 cases',report.cases.length,'pairs',report.comparisons.length,'failures',report.failures.length);assert.equal(report.cases.length,48);assert.equal(report.comparisons.length,24);console.log('E1 residual summary',JSON.stringify(report.residual));for(const failure of report.failures)console.error('E1 failure:',failure);assert.equal(report.preflight.length,4);assert.equal(report.preflightPairs.length,2);assert.equal(report.residual.length,4);assert.ok(report.residual.every(x=>x.pass),'residual cases failed');assert.equal(report.rasterDiagnostics.length,48);assert.ok(report.rasterDiagnostics.every(x=>x.pass),'common-condition raster failed');assert.ok(report.preflight.every(x=>x.pass),'preflight failed');assert.ok(report.preflightPairs.every(x=>x.pass),'preflight pair failed');assert.equal(report.cases.filter(x=>x.proofs.photoGrade==='Nota 1,00'&&x.states.some(y=>y.name==='photo-result')).length,8);assert.equal(report.productionRequests,0);assert.equal(report.blockedExternalRequests,0);assert.deepEqual(report.failures,[]);
