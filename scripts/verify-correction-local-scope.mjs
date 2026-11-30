@@ -173,4 +173,3 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){try{
  const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
  if(event?.pull_request?.head?.ref==='feat/cor-vis-01-official-corretor')verifyCorVis01Scope(event);else verifyCorrectionLocalScope();
 }catch(e){console.error('Not correction-local scope:',e.message);process.exitCode=1}}
-
