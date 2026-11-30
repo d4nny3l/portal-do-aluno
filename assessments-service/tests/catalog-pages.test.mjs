@@ -27,6 +27,7 @@ async function measuredRequest(h,path){
 }
 test('catalog 0/1/10/11/20/31: exact scoped ten/page, stable cursors, owner isolation and measured D1 work',async t=>{
  const h=await harness();t.after(h.close);
+ assert.equal((await (await h.request('/session')).json()).catalogProjectionVersion,'salta-catalog-projection-v1');
  const ids=[],results=[];
  for(const size of [0,1,10,11,20,31]){
   while(ids.length<size){const id=crypto.randomUUID();await save(h,id);ids.push(id)}
@@ -38,7 +39,9 @@ test('catalog 0/1/10/11/20/31: exact scoped ten/page, stable cursors, owner isol
    const {assessments,nextCursor}=m.response;
    assert.ok(assessments.length<=10,'no page exceeds ten');
    assert.ok(assessments.every(x=>Object.keys(scope).every(k=>x[k]===scope[k])));
-   assert.ok(assessments.every(x=>!('definition' in x)&&!('answers' in x)&&!('encrypted_json' in x)));
+   assert.ok(assessments.every(x=>!('definition' in x)&&!('answers' in x)&&!('encrypted_json' in x)&&!('manifest' in x)));
+   assert.ok(assessments.every(x=>x.subject==='Matemática'&&typeof x.className==='string'));
+   assert.ok(assessments.every(x=>Object.keys(x).every(k=>['id','institutionId','classId','periodId','revision','state','title','subject','className','totalUnits','scoreScale'].includes(k))));
    assert.ok(!JSON.stringify(m.response).includes('"correct"'),'no correct answers in catalog');
    for(const row of assessments){assert.ok(!seen.has(row.id));seen.add(row.id)}
    // One constant metadata read additionally prevents lifecycle downgrade after 0002.
@@ -100,7 +103,7 @@ test('client/controller manually recovers from 429, network and expired 401 with
   if(path.endsWith('/session')){connections++;return Response.json({authenticated:true,principalId:'teacher',epoch:1})}
   if(path.endsWith('/grants'))return Response.json({grants:[sc]});
   if(offline){offline=false;throw Error('simulated disconnect')}
-  if(failCode){const status=failCode;failCode=0;return Response.json({code:'synthetic'}, {status})}
+  if(failCode){const status=failCode;failCode=0;return Response.json({code:'synthetic'}, {status,headers:{'Retry-After':'0'}})}
   if(path.endsWith('/assessments')){
    const after=new URL(url).searchParams.get('after');
    if(!after)return Response.json({assessments:Array.from({length:10},(_,i)=>({
@@ -110,7 +113,7 @@ test('client/controller manually recovers from 429, network and expired 401 with
   }
   throw Error('Unexpected path '+path);
  };
- const client=createPrivateAssessmentClient({enabled:true,baseUrl:'https://synthetic.invalid/assessments/v1',fetchFn});
+ const client=createPrivateAssessmentClient({enabled:true,baseUrl:'https://synthetic.invalid/assessments/v1',fetchFn,maxRetryWaitMs:0});
  const ctl=createPrivateLibraryController({client,getDraft:()=>({})});
  await ctl.initialize();ctl.useScope(sc);await ctl.list();
  assert.equal(ctl.view().pageIndex,0);assert.equal(ctl.view().nextCursor,uid(10));
@@ -129,4 +132,14 @@ test('client/controller manually recovers from 429, network and expired 401 with
  assert.ok(connections>=2);
  assert.ok(urls.every(x=>x.credentials==='include'&&x.cache==='no-store'));
  assert.equal(ctl.view().rows.length,10);
+});
+
+test('BIB-172 authenticated projection preserves v2 and explicit empty metadata without touching stored definition',async t=>{
+ const h=await harness();t.after(h.close);const id=crypto.randomUUID();const p=packet(0);assert.equal(p.definition.manifest.header?.className??'','');
+ const reply=await h.request('/assessments/'+id,{method:'PUT',data:p});assert.equal(reply.status,201,await reply.clone().text());
+ const before=h.db.sqlite.prepare('SELECT encrypted_json FROM av_revisions WHERE assessment_id=?').get(id).encrypted_json;
+ const listing=await (await h.request('/assessments?'+query(scope))).json();
+ assert.equal(listing.assessments[0].subject,p.definition.subject);assert.equal(listing.assessments[0].className,p.definition.manifest.header?.className??'');
+ const opened=await (await h.request('/assessments/'+id)).json();assert.deepEqual(opened.record.definition,p.definition);
+ assert.equal(h.db.sqlite.prepare('SELECT encrypted_json FROM av_revisions WHERE assessment_id=?').get(id).encrypted_json,before);
 });

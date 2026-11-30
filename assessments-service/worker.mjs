@@ -226,7 +226,7 @@ async function route(request,env) {
   if(request.headers.get(LIFECYCLE_HEADER)!==ASSESSMENT_LIFECYCLE_VERSION)deny(503,'lifecycle_gateway_required','Gateway compatível ainda indisponível.');
  }
  if(ring.lifecycle&&(request.method==='GET'||path==='/assessments/v1/selections'))await custodyCall(ring,{action:'guard'});
- if (path==='/assessments/v1/session'&&request.method==='GET') return json({authenticated:true,principalId:actor.id,epoch:actor.epoch,cryptoModel:'server-managed',scoreFormatVersion:SCORE_FORMAT_VERSION,embeddedLibraryVersion:'salta-embedded-library-v1',editorSnapshotVersion:EDITOR_SNAPSHOT_CAPABILITY,...(ring.lifecycle?{assessmentLifecycleVersion:ASSESSMENT_LIFECYCLE_VERSION}:{})});
+ if (path==='/assessments/v1/session'&&request.method==='GET') return json({authenticated:true,principalId:actor.id,epoch:actor.epoch,cryptoModel:'server-managed',scoreFormatVersion:SCORE_FORMAT_VERSION,embeddedLibraryVersion:'salta-embedded-library-v1',editorSnapshotVersion:EDITOR_SNAPSHOT_CAPABILITY,catalogProjectionVersion:'salta-catalog-projection-v1',...(ring.lifecycle?{assessmentLifecycleVersion:ASSESSMENT_LIFECYCLE_VERSION}:{})});
  if (path==='/assessments/v1/grants'&&request.method==='GET') return json({grants:(await db.prepare('SELECT institution_id AS institutionId,class_id AS classId,period_id AS periodId FROM av_grants WHERE principal_id=? AND enabled=1 AND expires_at>? ORDER BY institution_id,class_id,period_id').bind(actor.id,Date.now()).all()).results});
  if (path==='/assessments/v1/assessments'&&request.method==='GET') {
   const allowed=['after','institutionId','classId','periodId'];
@@ -264,7 +264,7 @@ async function route(request,env) {
     if (checked.definition.manifest.contentHash!==record.manifestHash) throw Error('Manifest binding mismatch');
    } catch { deny(503,'record_unavailable','Não foi possível autenticar ou recuperar esta revisão.'); }
    assessments.push({id:a.id,...rowScope(a),revision:a.current_revision,state:a.state,
-    title:checked.definition.title,totalUnits:checked.totalUnits,scoreScale:checked.scoreScale});
+    title:checked.definition.title,subject:checked.definition.subject,className:checked.definition.manifest.header?.className??'',totalUnits:checked.totalUnits,scoreScale:checked.scoreScale});
   }
   return json({assessments,nextCursor:rows.length>10?rows[9].id:null});
  }
