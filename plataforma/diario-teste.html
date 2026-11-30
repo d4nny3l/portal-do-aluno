@@ -228,7 +228,30 @@ function parseImportScore(value){const raw=String(value??'').trim();if(!raw)retu
 async function previewGradeImport(){clearImportPreview();const classChoice=$('importClass').value,period=Number($('importPeriod').value),title=$('importTitle').value.trim(),maxScore=Number($('importMax').value),kind=$('importKind').value,headerIndex=Math.max(1,Number($('importHeaderRow').value)||1)-1,nameIndex=Number($('importNameColumn').value),scoreIndex=Number($('importScoreColumn').value),classIndex=$('importClassColumn').value===''?null:Number($('importClassColumn').value);if(!state.importWorkbook||!state.importMatrix.length)throw new Error('Escolha uma planilha.');if(!title||title.length>120||!Number.isFinite(maxScore)||maxScore<=0||maxScore>100)throw new Error('Informe o nome da avaliação e um valor máximo válido.');if(nameIndex===scoreIndex)throw new Error('Escolha colunas diferentes para o aluno e a nota.');const selectedClasses=classChoice==='todas'?state.classes:state.classes.filter(cls=>cls.id===Number(classChoice));if(!selectedClasses.length)throw new Error('Cadastre ou selecione uma turma.');if(classChoice!=='todas'&&selectedClasses.some(cls=>period>Number(cls.period_count)))throw new Error('Esse bimestre não existe nesta turma.');const classes=selectedClasses.filter(cls=>period<=Number(cls.period_count));$('gradeImportPreview').hidden=false;$('gradeImportPreview').innerHTML='<span class="inline-note">Conferindo correspondências…</span>';const gradebooks=await Promise.all(classes.map(async cls=>({cls,data:await api('/notas?turma='+cls.id+'&bimestre='+period)})));const classNameMap=new Map(state.classes.map(cls=>[normalizeImportText(cls.name),cls]));const candidateRows=(state.importMatrix||[]).slice(headerIndex+1);const plans=new Map(gradebooks.map(({cls,data})=>[cls.id,{cls,data,rows:[],seen:new Set(),item:null,overwrites:0}]));const counts={matched:0,unmatched:0,ambiguous:0,invalid:0,duplicates:0,blank:0};for(const row of candidateRows){const name=String(row[nameIndex]??'').trim(),rawScore=row[scoreIndex];if(!name&&!String(rawScore??'').trim()){counts.blank++;continue;}if(!name){counts.invalid++;continue;}const score=parseImportScore(rawScore);if(score===null){counts.blank++;continue;}if(Number.isNaN(score)||score<0||score>maxScore){counts.invalid++;continue;}let possible=classes;if(classIndex!==null&&String(row[classIndex]??'').trim()){const selectedClass=classNameMap.get(normalizeImportText(row[classIndex]));if(!selectedClass||!plans.has(selectedClass.id)){counts.unmatched++;continue;}if(classChoice!=='todas'&&selectedClass.id!==classes[0].id){counts.unmatched++;continue;}possible=[selectedClass];}const matches=[];for(const cls of possible){const book=plans.get(cls.id);const key=normalizeImportText(cleanStudentName(name));for(const student of book.data.alunos)if(normalizeImportText(student.name)===key)matches.push({cls,student,book});}if(!matches.length){counts.unmatched++;continue;}if(matches.length>1){counts.ambiguous++;continue;}const {cls,student,book}=matches[0],key=String(student.id);if(book.seen.has(key)){counts.duplicates++;continue;}book.seen.add(key);const component=importComponentFor(cls.evaluation_system||'df');if(!component){counts.invalid++;continue;}book.rows.push({student_id:Number(student.id),score,name:student.name});counts.matched++;}const activePlans=[...plans.values()].filter(plan=>plan.rows.length);for(const plan of activePlans){const component=importComponentFor(plan.cls.evaluation_system||'df');plan.component=component;if(!component){plan.error='Componente não disponível no modelo '+(plan.cls.evaluation_system==='goias'?'Goiás':'DF')+'.';continue;}const sameTitle=plan.data.itens.find(item=>normalizeImportText(item.title)===normalizeImportText(title));if(sameTitle){if(sameTitle.kind!==kind||sameTitle.component!==component||Math.abs(Number(sameTitle.max_score)-maxScore)>0.001){plan.error='Já existe um registro com este nome e configuração diferente.';continue;}plan.item=sameTitle;const recorded=new Set(plan.data.registros.filter(record=>record.item_id===sameTitle.id).map(record=>record.student_id));plan.overwrites=plan.rows.filter(row=>recorded.has(row.student_id)).length;} }state.importPlans=activePlans;const totalRows=activePlans.reduce((sum,plan)=>sum+plan.rows.length,0),errors=activePlans.filter(plan=>plan.error);$('gradeImportPreview').innerHTML='<strong>Prévia</strong><ul><li>'+counts.matched+' notas reconhecidas</li><li>'+counts.unmatched+' alunos não encontrados na turma escolhida</li><li>'+counts.ambiguous+' nomes em mais de uma turma</li><li>'+counts.duplicates+' linhas repetidas</li><li>'+counts.invalid+' notas inválidas ou incompatíveis</li><li>'+activePlans.reduce((sum,plan)=>sum+plan.overwrites,0)+' notas existentes serão atualizadas</li></ul>'+activePlans.map(plan=>'<p>'+esc(plan.cls.name)+': '+plan.rows.length+' aluno(s) · '+(plan.item?'registro existente':'novo registro')+(plan.error?' · '+esc(plan.error):'')+'</p>').join('')+'<button class="button" type="button" id="applyGradeImport" '+(!totalRows||errors.length?'disabled':'')+'>Importar '+totalRows+' nota(s)</button>';if(!totalRows)throw new Error('Nenhuma nota válida foi associada a alunos cadastrados.');}
 async function applyGradeImport(){const plans=state.importPlans;if(!plans.length)return;const count=plans.reduce((sum,plan)=>sum+plan.rows.length,0),overwrites=plans.reduce((sum,plan)=>sum+plan.overwrites,0);if(!confirm('Importar '+count+' notas em '+plans.length+' turma(s)?'+(overwrites?' '+overwrites+' nota(s) existente(s) serão substituídas.':'')))return;const button=$('applyGradeImport');if(button)button.disabled=true;let saved=0;try{for(const plan of plans){let item=plan.item;if(!item){const result=await api('/itens',{method:'POST',body:{class_id:plan.cls.id,period:Number($('importPeriod').value),kind:$('importKind').value,title:$('importTitle').value.trim(),component:plan.component,max_score:Number($('importMax').value)}});item={id:result.id};}for(let offset=0;offset<plan.rows.length;offset+=1000){const batch=plan.rows.slice(offset,offset+1000).map(({student_id,score})=>({student_id,score}));const result=await api('/notas',{method:'PUT',body:{item_id:item.id,registros:batch}});saved+=Number(result.saved||batch.length);}}clearImportPreview();await refresh();if($('section-lancamentos').classList.contains('active'))await loadGradebook();status(saved+' nota(s) importada(s).');}catch(error){status('A importação foi interrompida após '+saved+' nota(s): '+error.message,true);}}
 function fillEditComponentOptions(classId,item){const select=$('editItemComponent'),system=state.classes.find(c=>c.id===Number(classId))?.evaluation_system||'df',options=system==='goias'?[['estudo_dirigido','Estudo dirigido'],['prova_bloco','Prova de bloco'],['recuperacao_final','Recuperação final'],['outro','Outra atividade']]:[['estudo_dirigido','Estudo dirigido'],['prova','Prova'],['redacao','Redação'],['recuperacao_estudo','Recuperação do estudo dirigido'],['outro','Outra nota']];select.innerHTML=options.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('');select.value=item.component;}
-async function loadGradebook(){const generation=++gradeGeneration,mode=state.entryMode;const classId=Number($('entryClass').value);state.gradeData=null;gradeContext=null;state.selectedItemId=null;$('frequencyPanel').hidden=true;if(!classId){$('entryList').hidden=false;$('entryDetail').hidden=true;$('entryList').innerHTML='<div class="panel empty">Cadastre e selecione uma turma.</div>';return;}fillPeriodSelect('entryPeriod',classId);const period=Number($('entryPeriod').value);const data=await api('/notas?turma='+classId+'&bimestre='+period);if(mode==='notas')gradeMath=await gradeInputReady;if(generation!==gradeGeneration||mode!==state.entryMode||classId!==Number($('entryClass').value)||period!==Number($('entryPeriod').value))return;gradeContext={classId,period,data,generation};state.gradeData=data;state.entryItems=data.itens||[];renderGradebook();}
+async function loadGradebook(){
+ const generation=++gradeGeneration,mode=state.entryMode,classId=Number($('entryClass').value);
+ state.selectedItemId=null;$('frequencyPanel').hidden=true;
+ if(!classId){state.gradeData=null;gradeContext=null;$('entryList').hidden=false;$('entryDetail').hidden=true;$('entryList').innerHTML='<div class="panel empty">Cadastre e selecione uma turma.</div>';return;}
+ fillPeriodSelect('entryPeriod',classId);const period=Number($('entryPeriod').value);
+ // Keep the same live note context during refresh; failed reads must not strand cells.
+ const previous=mode==='notas'&&gradeContextCurrent(gradeContext)?gradeContext:null;
+ if(!previous){state.gradeData=null;gradeContext=null;}
+ const read={classId,period,confirmed:new Map()};
+ if(mode==='notas')gradeReads.add(read);
+ try{
+  const data=await api('/notas?turma='+classId+'&bimestre='+period);
+  if(mode==='notas')gradeMath=await gradeInputReady;
+  if(generation!==gradeGeneration||mode!==state.entryMode||classId!==Number($('entryClass').value)||period!==Number($('entryPeriod').value))return;
+  for(const update of read.confirmed.values())gradeApplyRecord(data,update);
+  const sameRows=previous&&gradeContextCurrent(previous)&&!$('entryDetail').hidden&&JSON.stringify(previous.data.itens)===JSON.stringify(data.itens)&&JSON.stringify(previous.data.alunos)===JSON.stringify(data.alunos);
+  if(sameRows){
+   previous.data=data;previous.generation=generation;state.gradeData=data;state.entryItems=data.itens||[];
+   for(const item of data.itens||[])refreshGradeColumn(Number(item.id));
+  }else{
+   gradeContext={classId,period,data,generation,mode};state.gradeData=data;state.entryItems=data.itens||[];renderGradebook();
+  }
+ }finally{gradeReads.delete(read);}
+}
 function formatActivityDate(value){if(!value)return 'Data não informada';const parts=String(value).split('-');return parts.length===3?parts.reverse().join('/'):value;}
 function renderGradebook(){const data=state.gradeData;if(!data)return;const items=(data.itens||[]).filter(item=>state.entryMode==='vistos'?item.kind==='visto':item.kind!=='visto');$('entryList').hidden=true;$('entryDetail').hidden=false;$('frequencyPanel').hidden=true;$('addEntryButton').hidden=false;$('entryHeading').textContent=state.entryMode==='vistos'?'Vistos da turma':'Notas da turma';$('entrySubheading').textContent=(state.classes.find(cls=>Number(cls.id)===Number($('entryClass').value))?.name||'Turma')+' · '+$('entryPeriod').selectedOptions[0]?.textContent;const header='<thead><tr><th>Aluno</th>'+items.map(item=>'<th><div class="gradebook-item"><strong>'+esc(item.title)+'</strong><small>'+(item.kind==='visto'?'Visto · '+formatActivityDate(item.activity_date):(COMPONENT_LABELS[item.component]||'Avaliação')+' · máximo '+fmt(item.max_score))+'</small><button class="button secondary" type="button" data-edit-item="'+Number(item.id)+'">Editar</button>'+gradePrecisionControl(item,data)+'</div></th>').join('')+'</tr></thead>';const records=new Map((data.registros||[]).map(record=>[Number(record.student_id)+':'+Number(record.item_id),record]));const body=(data.alunos||[]).map(student=>'<tr><th scope="row">'+esc(student.name)+'</th>'+items.map(item=>{const record=records.get(Number(student.id)+':'+Number(item.id));const input=item.kind==='visto'?'<input type="checkbox" data-student="'+Number(student.id)+'" data-item="'+Number(item.id)+'" '+(record?.completed?'checked':'')+' aria-label="Visto '+esc(item.title)+' de '+esc(student.name)+'">':gradeNoteInput(item,student,record);return '<td>'+input+'<span class="cell-state" aria-live="polite"></span></td>';}).join('')+'</tr>').join('');const emptyRow='<tr><td colspan="'+(items.length+1)+'" class="empty">'+((data.alunos||[]).length?'Nenhum lançamento para este bimestre.':'Cadastre alunos nesta turma.')+'</td></tr>';const note=items.length?'':'<p class="empty">Nenhum lançamento nesta etapa. Use o botão + para adicionar.</p>';$('gradeEditor').innerHTML=note+'<div class="table-wrap gradebook-wrap" tabindex="0" role="region" aria-label="Planilha de notas e vistos"><table class="gradebook">'+header+'<tbody>'+(body||emptyRow)+'</tbody></table></div><div class="grade-footer"><span class="inline-note">'+(data.alunos||[]).length+' alunos · '+items.length+' lançamentos · salvamento automático</span><span class="inline-note">Salvamento automático ativo</span></div>';}
 function dateString(date){return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');}
@@ -287,9 +310,18 @@ async function applyAssessmentDefaults(){const result=await api('/configuracoes/
 const gradeInputReady=import('./diario-grade-input.mjs?v=20261130d03');
 let gradeMath,gradeGeneration=0,gradeContext=null;
 const gradePrecisions=new Map(),gradeEdits=new WeakMap(),gradePending=new Map();
+// Only in-flight reads retain confirmed overlays. A genuinely later GET is authoritative.
+const gradeReads=new Set(),gradeReconciles=new Map();
+const gradeSameContext=(a,b)=>!!a&&!!b&&a.classId===b.classId&&a.period===b.period;
+function gradeApplyRecord(data,{itemId,studentId,score}){
+ if(!data.itens.some(i=>Number(i.id)===itemId&&i.kind!=='visto')||!data.alunos.some(a=>Number(a.id)===studentId))return;
+ const rows=data.registros,index=rows.findIndex(r=>Number(r.item_id)===itemId&&Number(r.student_id)===studentId);
+ if(index>=0)rows.splice(index,1);
+ if(score!==null)rows.push({student_id:studentId,item_id:itemId,score,completed:null});
+}
 const gradeKey=itemId=>gradeMath.contextKey(gradeContext.classId,gradeContext.period,itemId);
 const gradeP=itemId=>gradePrecisions.get(gradeKey(itemId));
-const gradeContextCurrent=c=>!!c&&gradeContext===c&&state.gradeData===c.data&&state.entryMode==='notas'&&Number($('entryClass').value)===c.classId&&Number($('entryPeriod').value)===c.period&&$('section-lancamentos').classList.contains('active');
+const gradeContextCurrent=c=>!!c&&c.mode==='notas'&&gradeContext===c&&state.gradeData===c.data&&state.entryMode==='notas'&&Number($('entryClass').value)===c.classId&&Number($('entryPeriod').value)===c.period&&$('section-lancamentos').classList.contains('active');
 const gradeRecord=(c,itemId,studentId)=>c.data.registros.find(r=>Number(r.item_id)===itemId&&Number(r.student_id)===studentId)?.score??null;
 function gradePrecisionControl(item,data){
  if(item.kind==='visto')return '';
@@ -333,45 +365,67 @@ function refreshGradeColumn(itemId){
 async function finishGradeEdit(input,cancel=false){
  const e=gradeEdits.get(input);if(!e)return;
  gradeEdits.delete(input);
- if(cancel||e.composing||!gradeContextCurrent(e.c)||e.p!==gradeP(e.itemId)||!e.dirty){input.value=e.prior;return;}
+ const restoreConfirmed=()=>{input.value=gradeContextCurrent(e.c)?gradeMath.legacy(gradeRecord(e.c,e.itemId,e.studentId),gradeP(e.itemId),e.max).text:e.prior;};
+ if(cancel||e.composing||!gradeContextCurrent(e.c)||e.p!==gradeP(e.itemId)||!e.dirty){restoreConfirmed();return;}
  // Independent conventional decimal validation; no reapplication of digit mask.
  const next=gradeMath.commit(input.value,e.original,e.p,e.max);
- if(!next.ok||input.value!==e.text||!next.changed||gradePending.has(e.key)){input.value=e.prior;return;}
- const label=input.parentElement.querySelector('.cell-state'),c=e.c;
+ if(!next.ok||input.value!==e.text||!next.changed||gradePending.has(e.key)){restoreConfirmed();return;}
+ const label=input.parentElement.querySelector('.cell-state'),c=e.c,saveGeneration=gradeGeneration;
+ gradeReconciles.delete(e.key);
  gradePending.set(e.key,e);input.disabled=true;label.textContent='Salvando…';label.classList.remove('saved');$('gradeSaveState').textContent='Salvando alteração…';
+ let confirmed=false,failure=null;
  try{
   const receipt=await api('/notas',{method:'PUT',body:{item_id:e.itemId,registros:[{student_id:e.studentId,score:next.score}]}});
   if(!gradeMath.receiptOk(receipt))throw Error('O servidor não confirmou a gravação da nota.');
-  // Update the captured snapshot only, never the currently selected foreign turma.
-  const records=c.data.registros,index=records.findIndex(r=>Number(r.student_id)===e.studentId&&Number(r.item_id)===e.itemId);
-  if(index>=0)records.splice(index,1);
-  if(next.score!==null)records.push({student_id:e.studentId,item_id:e.itemId,score:next.score,completed:null});
-  if(gradeContextCurrent(c)&&input.isConnected){label.textContent='Salvo';label.classList.add('saved');$('gradeSaveState').textContent='Alterações salvas automaticamente';}
- }catch(error){
-  if(gradeContextCurrent(c)&&input.isConnected){input.value=e.prior;label.textContent='Falha ao salvar';label.classList.remove('saved');$('gradeSaveState').textContent=error.message;}
-  else status('Falha ao salvar nota da turma '+c.classId+', bimestre '+c.period+': '+error.message,true);
- }finally{
+  confirmed=true;
+  const update={itemId:e.itemId,studentId:e.studentId,score:next.score};
+  gradeApplyRecord(c.data,update);
+  // Every overlapping read of this context must incorporate this receipt, including A→B→A.
+  for(const read of gradeReads)if(gradeSameContext(read,c))read.confirmed.set(e.key,update);
+  if(gradeContextCurrent(gradeContext)&&gradeSameContext(gradeContext,c)&&gradeContext!==c)gradeApplyRecord(gradeContext.data,update);
+ }catch(error){failure=error;}
+ finally{
   gradePending.delete(e.key);
-  if(gradeContextCurrent(c)&&input.isConnected){input.disabled=false;refreshGradeColumn(e.itemId);}
-  else if(gradeContextCurrent(gradeContext)&&gradeContext.classId===c.classId&&gradeContext.period===c.period){
-   const current=gradeContext,cell=$('gradeEditor').querySelector('input[type=text][data-item="'+e.itemId+'"][data-student="'+e.studentId+'"]');
-   if(cell){
-    // A reload during the PUT may contain an earlier snapshot. Fetch only the
-    // affected record; do not rerender or overwrite drafts in other cells.
-    try{
-     const fresh=await api('/notas?turma='+c.classId+'&bimestre='+c.period);
-     if(gradeContextCurrent(current)&&cell.isConnected&&!gradeEdits.has(cell)&&!gradePending.has(e.key)){
-      const rows=current.data.registros,index=rows.findIndex(r=>Number(r.item_id)===e.itemId&&Number(r.student_id)===e.studentId),record=fresh.registros.find(r=>Number(r.item_id)===e.itemId&&Number(r.student_id)===e.studentId);
-      if(index>=0)rows.splice(index,1);if(record)rows.push(record);
-      refreshGradeColumn(e.itemId);
-     }
-    }catch(error){status('Não foi possível atualizar a nota confirmada. Atualize a planilha: '+error.message,true);}
-   }
+  const current=gradeContextCurrent(gradeContext)&&gradeSameContext(gradeContext,c)?gradeContext:null;
+  const cell=current&&$('gradeEditor').querySelector('input[type=text][data-item="'+e.itemId+'"][data-student="'+e.studentId+'"]');
+  if(cell){
+   // Unlock and display the confirmed receipt before attempting any reconciliation.
+   refreshGradeColumn(e.itemId);
+   const cellLabel=cell.parentElement.querySelector('.cell-state');
+   cellLabel.textContent=confirmed?'Salvo':'Falha ao salvar';cellLabel.classList.toggle('saved',confirmed);
+   $('gradeSaveState').textContent=confirmed?'Alterações salvas automaticamente':failure.message;
+  }else if(failure){status('Falha ao salvar nota da turma '+c.classId+', bimestre '+c.period+': '+failure.message,true);}
+  // Reconcile only a completed reload that overlapped this save. An outstanding full
+  // read already has the receipt overlay. A newer edit/PUT or load invalidates this read.
+  if(confirmed&&cell&&saveGeneration!==gradeGeneration&&![...gradeReads].some(read=>gradeSameContext(read,c))){
+   const token={generation:gradeGeneration};gradeReconciles.set(e.key,token);
+   const relevant=()=>gradeReconciles.get(e.key)===token&&gradeGeneration===token.generation&&gradeContextCurrent(current)&&cell.isConnected&&!gradeEdits.has(cell)&&!gradePending.has(e.key);
+   try{
+    const fresh=await api('/notas?turma='+c.classId+'&bimestre='+c.period);
+    if(relevant()){
+     const record=fresh.registros.find(r=>Number(r.item_id)===e.itemId&&Number(r.student_id)===e.studentId);
+     gradeApplyRecord(current.data,{itemId:e.itemId,studentId:e.studentId,score:record?.score??null});
+     refreshGradeColumn(e.itemId);
+    }
+   }catch(error){
+    if(relevant()){$('gradeSaveState').textContent='Nota salva; falha ao atualizar a planilha: '+error.message;status('Não foi possível atualizar a nota confirmada: '+error.message,true);}
+   }finally{if(gradeReconciles.get(e.key)===token)gradeReconciles.delete(e.key);}
   }
  }
 }
 function bindGradeInputs(){
  const host=$('gradeEditor');
+ // Native select activation can blur a text field with a null relatedTarget.
+ // Cancel the same column at the initiating pointer/touch event, before blur.
+ const precisionTarget=event=>event.target.closest?.('[data-grade-precision]');
+ const cancelForPrecision=event=>{
+  const selector=precisionTarget(event),active=document.activeElement;
+  if(!selector||!active?.matches('input[type=text][data-student][data-item]')||Number(active.dataset.item)!==Number(selector.dataset.gradePrecision)||!gradeEdits.has(active))return;
+  void finishGradeEdit(active,true);
+  // Some browsers keep the input focused when a native selector is dismissed.
+  if(document.activeElement===active)openGradeEdit(active);
+ };
+ for(const type of ['pointerdown','mousedown','touchstart'])host.addEventListener(type,cancelForPrecision,true);
  host.addEventListener('change',event=>{
   const selector=event.target.closest('[data-grade-precision]');if(!selector||!gradeContextCurrent(gradeContext))return;
   const itemId=Number(selector.dataset.gradePrecision),p=Number(selector.value);
@@ -404,7 +458,11 @@ function bindGradeInputs(){
  });
  host.addEventListener('compositionstart',event=>{const input=gradeInput(event),e=input&&gradeEdits.get(input);if(e){e.start=input.selectionStart;e.end=input.selectionEnd;e.composing=true;}});
  host.addEventListener('compositionend',event=>{const input=gradeInput(event),e=input&&gradeEdits.get(input);if(e){const candidate=input.value;e.composing=false;gradeOperation(input,e,'external',candidate,[e.start,e.end]);}});
- host.addEventListener('focusout',event=>{const input=gradeInput(event);if(input)void finishGradeEdit(input);});
+ host.addEventListener('focusout',event=>{
+  const input=gradeInput(event);if(!input)return;
+  const selector=event.relatedTarget?.closest?.('[data-grade-precision]');
+  void finishGradeEdit(input,!!selector&&Number(selector.dataset.gradePrecision)===Number(input.dataset.item));
+ });
  host.addEventListener('keydown',event=>{
   const input=gradeInput(event);if(!input||event.isComposing)return;
   if(event.key==='Escape'){event.preventDefault();void finishGradeEdit(input,true);input.blur();return;}
