@@ -1280,11 +1280,30 @@ const rasterControls=async(p,base,entry,original,placement,rec)=>{
   }
  }finally{
   await card.evaluate((e,v)=>{if(v===null)e.removeAttribute('style');else e.setAttribute('style',v);},parent.inline);await restoreScroll(p,saved.scroll);
-  assert.equal(await card.getAttribute('style'),parent.inline,'external surface restoration');assert.deepEqual(await stagePosition(p),saved,'control placement restoration');assert.deepEqual(comparableGeometry(await geometry(p)),comparableGeometry(original),'control geometry restoration');
+  assert.equal(await card.getAttribute('style'),parent.inline,'external surface restoration');
+  control.restored=await stagePosition(p);
+  assert.deepEqual(control.restored,saved,'control placement restoration');assert.deepEqual(comparableGeometry(await geometry(p)),comparableGeometry(original),'control geometry restoration');
   control.restoredHash=await capture('control-restored');control.restoredDiff=compareCapture(base,'aligned','control-restored');
   control.restoredPresentation=await opticalPresentation(p);assertPresentation(entry.auditBefore.presentation,control.restoredPresentation);
  }
 };
+// Use the same strict gate for the pair and its focused counterexamples.
+const assertRestorationProof=entry=>{
+ assert.ok(entry.control.restored&&entry.restoredPosition,'missing restoration proof');
+ assert.deepEqual(entry.control.restored,entry.control.saved,'control restoration');assert.deepEqual(entry.restoredPosition,entry.initial,'stage restoration');
+};
+const restorationCounterexamples=()=>{
+ const position=()=>({scroll:[0,17],viewport:[390,844],rect:[33,400,324,150],documentRect:[33,417,324,150]});
+ const valid={control:{saved:position(),restored:position()},initial:position(),restoredPosition:position()};
+ assertRestorationProof(valid);
+ assert.throws(()=>assertRestorationProof({...valid,control:{saved:position()}}),/missing restoration proof/);
+ assert.throws(()=>assertRestorationProof({...valid,restoredPosition:undefined}),/missing restoration proof/);
+ assert.throws(()=>assertRestorationProof({...valid,control:{saved:position(),restored:{...position(),documentRect:[33,418,324,150]}}}),/control restoration/);
+ assert.throws(()=>assertRestorationProof({...valid,control:{saved:position(),restored:{...position(),scroll:[0,18]}}}),/control restoration/);
+ assert.throws(()=>assertRestorationProof({...valid,restoredPosition:{...position(),scroll:[0,18]}}),/stage restoration/);
+ return 6;
+};
+report.restorationCounterexamples=restorationCounterexamples();
 const opticalRaster=async(p,prefix,state,rec)=>{
  const stage=p.locator('#cameraStage');await stage.scrollIntoViewIfNeeded();await settle(p);
  const base=out+'/'+prefix+'-'+state,raw=base+'-raw.png',aligned=base+'-aligned.png',repeat=base+'-repeat.png';
@@ -1350,8 +1369,7 @@ function rasterPair(b,a,state){
   for(const [rec,entry] of [[b,x],[a,y]]){
    assertFixtureAudit(rec.proofs[state+'Audit'],entry.auditBefore);assertFixtureAudit(entry.auditBefore,entry.auditRestored);
    assertPresentation(entry.auditBefore.presentation,entry.control.commonPresentation);assertPresentation(entry.auditBefore.presentation,entry.control.restoredPresentation);
-   assert.ok(entry.control.restored&&entry.restoredPosition,'missing restoration proof');
-   assert.deepEqual(entry.control.restored,entry.control.saved,'control restoration');assert.deepEqual(entry.restoredPosition,entry.initial,'stage restoration');
+   assertRestorationProof(entry);
    for(const name of ['common','common-repeat']){const cap=entry.control.captures[name];assert.deepEqual(cap.before.scroll,[0,0]);assert.deepEqual(cap.before.documentRect,entry.control.commonOrigin);assert.deepEqual(cap.restored,cap.saved);assert.ok(cap.externalOcclusion&&Array.isArray(cap.externalOcclusion.layers),'missing external occlusion evidence');}
    assert.equal(entry.control.commonRepeatDiff?.equal,true,'common same-source repeat must remain exact');
    assert.ok(entry.repeatDiff&&entry.control.restoredDiff,'missing original repeat/restoration raster');
