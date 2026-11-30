@@ -2,7 +2,7 @@
 // No event/environment rewrite, no worktree mutation and no fake passing CI.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated} from '../../../../scripts/verify-correction-local-scope.mjs';
+import {assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated,assertBibAccessEvidence,isBibAccessSuccessor} from '../../../../scripts/verify-correction-local-scope.mjs';
 const baseline=collectCorrectionLocalIntegratedEvidence();
 const validContext={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:142,head:{ref:'feat/correction-local-01'},base:{ref:'main',sha:'d5eac2f4d6c0389058ba5061bf2851ec5680f55c'}}};
 function rejects(change,pattern){const e=structuredClone(baseline);change(e);assert.throws(()=>assertCorrectionLocalIntegratedEvidence(e),pattern);}
@@ -152,3 +152,16 @@ test('COR-VIS-01 exact baseline, HTML/CSS pins, index and modes; no arbitrary vi
 });
 
 test('COR-VIS-01 classifier is separate and exact; historical #142 still rejects E1',()=>{const event={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{head:{ref:'feat/cor-vis-01-official-corretor'},base:{ref:'main',sha:'92c812cf0ee5b1836674da80e12e05ab1253c818'}}};assert.doesNotThrow(()=>assertCorVis01Context(event));assert.throws(()=>assertHistoricalCorrectionContext(event),/Unauthorized #141 context/);for(const mutate of [x=>x.repository.full_name='other/repo',x=>x.pull_request.head.ref='other',x=>x.pull_request.base.sha='0'.repeat(40)]){const e=structuredClone(event);mutate(e);assert.throws(()=>assertCorVis01Context(e),/Unauthorized COR-VIS-01 context/);}});
+
+test('BIB-172 nominal successor: exact ancestry, deltas, blobs/modes and dirty checkout fail closed',()=>{
+ assert.ok(isBibAccessSuccessor());assert.equal(assertBibAccessEvidence(baseline.bib),true);
+ for(const mutate of [
+  e=>e.baseAncestor=false,e=>e.e1TreeEquivalent=false,e=>e.e1Ancestor=false,
+  e=>e.delta.pop(),e=>e.delta.push('corretor/v2/omr/reader.mjs'),
+  e=>e.head['assessments-service/worker.mjs']='100644 blob '+ '0'.repeat(40),
+  e=>e.head['plataforma/avaliacoes-biblioteca.mjs']='100755 blob '+ '0'.repeat(40),
+  e=>e.indexDelta.push('assessments-service/worker.mjs'),
+  e=>e.worktreeDelta.push('corretor/v2/omr/reader.mjs'),
+  e=>e.untracked.push('unapproved.mjs')
+ ]){const e=structuredClone(baseline.bib);mutate(e);assert.throws(()=>assertBibAccessEvidence(e),/BIB-172/);}
+});

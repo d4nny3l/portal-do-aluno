@@ -2,8 +2,8 @@ import {ASSESSMENT_LIFECYCLE_VERSION} from '../corretor/v2/assessments/lifecycle
 import {confirmAssessmentDeletion} from './avaliacao-excluir-dialog.mjs';
 // SALTA: one library inside "Criar avaliação". Uses the original audited private
 // client/controller. No second login, endpoint, storage or optical renderer.
-import {createPrivateAssessmentClient} from '../corretor/v2/assessments/private-client.mjs';
-import {createPrivateLibraryController} from '../corretor/v2/assessments/private-library.mjs?v=20261126local01';
+import {createPrivateAssessmentClient,transientLibraryRead} from '../corretor/v2/assessments/private-client.mjs?v=20261130bib01';
+import {createPrivateLibraryController} from '../corretor/v2/assessments/private-library.mjs?v=20261130bib01';
 import {createCorrectionContext} from '../corretor/v2/assessments/correction-context.mjs';
 import {createIntegratedPlan,applyKeyPaste,draftSummary,formatExact,scoreInputUnits,units,POINT_SCALE,keyTextForPlan} from '../corretor/v2/assessments/block-scoring.mjs';
 import {definitionFromLocalPlan,planFromPrivateRecord} from '../corretor/v2/assessments/private-contract-adapter.mjs';
@@ -11,8 +11,8 @@ import {importCardManifest} from '../corretor/v2/omr/manifest.mjs';
 import {DEFAULT_CARD_HEADER} from '../corretor/v2/omr/render.mjs';
 import {EDITOR_SNAPSHOT_CAPABILITY,HEADER_VISIBILITY_KEYS,createEditorSnapshot,editorFromSnapshot} from '../corretor/v2/assessments/editor-snapshot.mjs';
 import {QUESTION_TYPES} from '../corretor/v2/omr/assessment.mjs';
-import {assessmentLabel,enrichCatalogRows} from './catalogo-avaliacoes.mjs';
-export {assessmentLabel} from './catalogo-avaliacoes.mjs';
+import {assessmentLabel,projectCatalogRows,mergeCatalogRows,CATALOG_PROJECTION_VERSION} from './catalogo-avaliacoes.mjs?v=20261130bib01';
+export {assessmentLabel} from './catalogo-avaliacoes.mjs?v=20261130bib01';
 import {SCORE_FORMAT_VERSION,DEFAULT_SCORE_DECIMALS,scoreDecimals as assertScoreDecimals,formatScore} from '../corretor/v2/assessments/score-format.mjs';
 
 // Same authorized namespace as the original private client; server Auth and grants
@@ -148,8 +148,7 @@ export function mountAssessmentLibrary({
   selectedScoreDecimals=DEFAULT_SCORE_DECIMALS;scoreFormatExplicit=false;
   restoredUnits.clear();editedAmountIds.clear();syncScoreFormatUi();
  }
- let allRows=[],selectedCatalogId='',metadataById=new Map();
- const catalogCache=new Map();
+ let allRows=[],selectedCatalogId='',catalogFilter='',catalogFailedMore=false;
  let catalogGeneration=0,catalogBusy=false,catalogReady=false,catalogLoadError=false;
  let catalogErrorContext='',catalogErrorGeneration=-1;
  let authorizedContext='',manualRetryNeeded=false,privateEditorLoaded=false,legacyEditorActive=false;
@@ -176,6 +175,8 @@ export function mountAssessmentLibrary({
  const scope=el(document,'select','',{'aria-label':'Turma autorizada'});
  const catalog=el(document,'select','',{'aria-label':'Minhas avaliações'});
  const revisions=el(document,'select','',{'aria-label':'Versão da avaliação'});
+ const filter=el(document,'input','',{type:'text',placeholder:'Filtrar avaliações carregadas','aria-label':'Filtrar avaliações carregadas'});
+ const pageStatus=el(document,'p','',{'aria-live':'polite'});
  const summary=el(document,'p','',{'aria-live':'polite'});
  const scoreBox=el(document,'div','',{class:'library-scoring'});
  const choicesBox=el(document,'div','',{class:'library-choices'});
@@ -213,7 +214,7 @@ export function mountAssessmentLibrary({
   // No catalog/metadata/answer key may survive revocation or a new principal.
   catalogGeneration++;catalogBusy=false;catalogReady=false;catalogLoadError=false;
   catalogErrorContext='';catalogErrorGeneration=-1;
-  catalogCache.clear();allRows=[];metadataById.clear();selectedCatalogId='';
+  allRows=[];selectedCatalogId='';catalogFilter='';filter.value='';catalogFailedMore=false;
   const hadPrivateEditor=privateEditorLoaded;privateEditorLoaded=false;legacyEditorActive=false;
   resetScores();pendingSave=null;selectionAttempt=null;openAttempt=null;
   unsaved=false;confirmedEarlierSave=false;
@@ -260,10 +261,8 @@ export function mountAssessmentLibrary({
   return {plan:payload.plan,manifest:payload.manifest,editorSnapshot:payload.editorSnapshot};
  };
  function rememberRecordMetadata(record){
-  const meta={title:record.definition.title,subject:record.definition.subject||'',
-   className:String(record.definition.manifest?.header?.className||'')};
-  metadataById.set(record.id,{subject:meta.subject,className:meta.className});
-  catalogCache.set(record.id+'@'+record.revision,meta);
+  const meta={id:record.id,revision:record.revision,institutionId:record.institutionId,classId:record.classId,periodId:record.periodId,state:record.archived?'archived':'active',title:record.definition.title,subject:record.definition.subject||'',className:String(record.definition.manifest?.header?.className||''),totalUnits:record.totalUnits,scoreScale:record.scoreScale};
+  allRows=mergeCatalogRows(allRows,[meta]);
  }
  function applyRecord(record){
   if(openAttempt&&!sameEdit(openAttempt)){
@@ -344,16 +343,11 @@ export function mountAssessmentLibrary({
    }
   };
   sync();
-  try{
-   selectedCatalogId=result.record.id;
-   rememberRecordMetadata(result.record);
-   if(hasLifecycle())broadcastChange(result.record.id);
-   catalogCache.clear();
-   await loadCatalog();
-
-  }catch{
-   // Catalog refresh is secondary; the verified receipt + GET are definitive.
-  }
+  selectedCatalogId=result.record.id;
+  rememberRecordMetadata(result.record);
+  catalogReady=true;
+  if(hasLifecycle())broadcastChange(result.record.id);
+  // The verified record is enough; never wait for catalog refresh to bind it.
   if(controller.view().record!==result.record||!contextKey())return false;
   sync();
   if(!unsaved){
@@ -382,6 +376,7 @@ export function mountAssessmentLibrary({
 
    if(record){selectedCatalogId=id;await bindConfirmedRecord(record);}
    return record;
+  }catch(error){if(contextKey()&&controller.view().editorMode==='blocked'){selectedCatalogId='';if([404,410].includes(error?.status))allRows=allRows.filter(row=>row.id!==id);}throw error;
   }finally{openAttempt=null;}
  };
  const open=btn('Abrir avaliação',()=>openSelected(catalog.value),'open');
@@ -393,7 +388,7 @@ export function mountAssessmentLibrary({
    selectedCatalogId=result.record.id;
    rememberRecordMetadata(result.record);
   }
-  await loadCatalog();
+  catalogReady=true;
   status.textContent='Cópia criada como avaliação independente.';
  },'duplicate');
  const resolveStaleSelection=()=>{
@@ -422,9 +417,15 @@ export function mountAssessmentLibrary({
    if(!controller.view().pending)selectionAttempt=null;
   }
  }
- const prev=btn('Anterior',()=>controller.previousPage(),'previous');
- const next=btn('Próxima',()=>controller.nextPage(),'next');
- const refresh=btn('Atualizar',()=>loadCatalog(),'refresh');
+ // Catalog browsing has its own flight/lock; loaded options remain usable.
+ const catalogButton=(label,action,icon)=>{
+  const item=el(document,'button',label,{type:'button'});item.setAttribute('data-action-icon',icon);
+  item.addEventListener('click',async()=>{if(item.disabled||catalogBusy||operationBusy||controller.view().pending)return;try{await action();}catch{}});
+  return item;
+ };
+ const prev=btn('Anterior',()=>controller.previousPage(),'previous'); // hidden: accumulated pages
+ const next=catalogButton('Carregar mais avaliações',()=>loadCatalog({more:true}),'next');
+ const refresh=catalogButton('Atualizar',()=>loadCatalog({more:catalogLoadError&&catalogFailedMore}),'refresh');
  let scheduledRequestId=null,autoAttemptedRequestId=null,onlineAttemptedRequestId=null;
  function scheduleRecovery(){
   const pending=controller.view().pending;
@@ -508,8 +509,9 @@ export function mountAssessmentLibrary({
  actions.append(deletion);
  async function reconcileDeleted(result){
   broadcastChange(result.receipt.id);
-  wipePrivateUi();newEditor();renderScoring();deletionFocusPending=contextKey();
-  await loadCatalog();deletionConfirmed=true;
+  const retained=allRows.filter(row=>row.id!==result.receipt.id);
+  wipePrivateUi();allRows=retained;catalogReady=true;newEditor();renderScoring();deletionFocusPending=contextKey();
+  deletionConfirmed=true;
   status.textContent='Avaliação excluída permanentemente.';status.dataset.state='deleted';
  }
  function broadcastChange(id){channel?.postMessage({id,context:contextKey()});}
@@ -518,8 +520,11 @@ export function mountAssessmentLibrary({
   const change=event.data,current=controller.view().record;
   if(typeof change?.id!=='string'||change.context!==contextKey())return;
   if(current?.id===change.id){controller.invalidateOpenedRecord();wipePrivateUi();newEditor();renderScoring();}
-  catalogCache.clear();metadataById.delete(change.id);
-  if(!operationBusy&&!controller.view().pending)void loadCatalog().catch(()=>{});
+  // A broadcast invalidates an in-flight listing as well as the known row.
+  // A response captured before a replacement/deletion cannot restore that label.
+  controller.cancelCatalog();catalogGeneration++;catalogBusy=false;
+  allRows=allRows.filter(row=>row.id!==change.id);
+  if(!operationBusy&&!controller.view().pending)void loadCatalog().catch(()=>{});else render();
  });
  async function verifyOpened(){
   if(!hasLifecycle()||!controller.view().record)return true;
@@ -554,7 +559,8 @@ export function mountAssessmentLibrary({
  open.hidden=true;refresh.hidden=true;prev.hidden=true;next.hidden=true;retry.hidden=true;
  manualRetry.hidden=true;
  aux.append(connect,refresh,prev,next,retry,manualRetry);
- top.append(title,choose,actions,aux,status,summary);
+ top.append(title,choose,actions,aux,status,summary,field(document,'Filtrar avaliações carregadas',filter),pageStatus);
+ filter.oninput=()=>{catalogFilter=String(filter.value||'').trim().toLocaleLowerCase('pt-BR');render({preserveError:true});};
  if(scoreFormatSelect)scoreFormatSelect.onchange=event=>{
    event?.stopPropagation?.();
    if(!ready||!hasScoreFormat()){syncScoreFormatUi();return;}
@@ -660,20 +666,20 @@ export function mountAssessmentLibrary({
   }
   ready=Boolean(s.session&&s.scope);
   syncScoreFormatUi();
-  if(!ready&&(allRows.length||metadataById.size||selectedCatalogId||catalogBusy||catalogReady||catalogLoadError||catalogCache.size))wipePrivateUi();
+  if(!ready&&(allRows.length||selectedCatalogId||catalogBusy||catalogReady||catalogLoadError))wipePrivateUi();
   const grantItems=s.grants.map((g,i)=>({value:String(i),label:'Turma autorizada '+(i+1)}));
   fillOptions(scope,grantItems);
   const grantIdx=s.grants.findIndex(g=>scopeEquals(g,s.scope));
   if(grantIdx>=0)scope.value=String(grantIdx);
   scopeWrap.hidden=s.grants.length<=1;
-  const rows=(catalogReady?allRows:[]).map(x=>({value:x.id,label:assessmentLabel({...x,...metadataById.get(x.id)})||'Avaliação sem título'}));
+  const rows=(catalogReady?allRows:[]).map(x=>({value:x.id,label:assessmentLabel(x)||'Avaliação sem título'})).filter(x=>!catalogFilter||x.value===selectedCatalogId||x.label.toLocaleLowerCase('pt-BR').includes(catalogFilter));
   fillOptions(catalog,[{value:'',label:catalogBusy?'Carregando avaliações…':'Selecione uma avaliação'},...rows]);
   if(current&&rows.some(x=>x.value===current.id))selectedCatalogId=current.id;
   catalog.value=rows.some(x=>x.value===selectedCatalogId)?selectedCatalogId:'';
   fillOptions(revisions,[{value:'',label:'Atual'},...s.revisions.map(x=>({value:String(x.revision),label:'Versão '+x.revision}))]);
   const opened=Boolean(current&&s.editorMode==='opened');
   scope.disabled=operationBusy||Boolean(s.pending);
-  catalog.disabled=operationBusy||catalogBusy||!catalogReady||Boolean(s.pending);
+  catalog.disabled=operationBusy||!catalogReady||Boolean(s.pending);
   revisions.disabled=operationBusy||Boolean(s.pending);
   create.disabled=operationBusy||!ready||Boolean(s.pending);
   const embeddedBlocked=embeddedEditor()&&!hasEmbeddedLibrary();
@@ -682,10 +688,13 @@ export function mountAssessmentLibrary({
   open.disabled=operationBusy||!ready||!catalog.value||Boolean(s.pending);
   duplicate.disabled=operationBusy||!ready||!opened||current.id!==catalog.value||Boolean(s.pending);
   refresh.textContent=catalogLoadError?'Tentar novamente':'Atualizar';
-  refresh.hidden=!(ready&&catalogLoadError&&!catalogBusy&&!operationBusy&&!s.pending);
-  refresh.disabled=operationBusy||!ready||!catalogLoadError||catalogBusy||Boolean(s.pending);
-  prev.disabled=operationBusy||!ready||!s.hasPrevious||Boolean(s.pending);
-  next.disabled=operationBusy||!ready||!s.nextCursor||Boolean(s.pending);
+  refresh.hidden=!ready||catalogBusy||Boolean(s.pending);
+  refresh.disabled=operationBusy||!ready||catalogBusy||Boolean(s.pending);
+  prev.hidden=true;prev.disabled=true;
+  next.hidden=!ready||!catalogReady||!s.nextCursor;
+  next.disabled=operationBusy||catalogBusy||!ready||!catalogReady||!s.nextCursor||Boolean(s.pending);
+  filter.disabled=!ready||!catalogReady;
+  pageStatus.textContent=ready?(allRows.length+' avaliação(ões) carregada(s)'+(s.nextCursor?' · Mais resultados disponíveis':'')+(s.session?.catalogProjectionVersion!==CATALOG_PROJECTION_VERSION?' · Servidor anterior: metadados podem estar incompletos.':'')):'';
   retry.disabled=operationBusy||!s.pending;
   manualRetry.hidden=!(ready&&s.pending&&manualRetryNeeded);
   manualRetry.disabled=operationBusy||!ready||!s.pending;
@@ -701,7 +710,7 @@ export function mountAssessmentLibrary({
     unsaved?'Alterações não salvas.':
     s.phase==='deleted'?'Avaliação excluída permanentemente.':
     s.phase==='saved'?'Salvo.':
-    s.phase==='selected'?'Pronto para corrigir.':
+    activeSelection||s.phase==='selected'?'Pronto para corrigir.':
     catalogBusy?'Carregando avaliações…':
     catalogLoadError?'Não foi possível carregar suas avaliações. Tente novamente.':
     s.phase==='loading'?'Carregando suas avaliações…':
@@ -711,7 +720,7 @@ export function mountAssessmentLibrary({
   }
   if(ready&&catalogLoadError&&!catalogBusy&&!s.pending){
    status.dataset.state='error';
-   status.textContent='Não foi possível carregar suas avaliações. Tente novamente.';
+   if(!preserveError)status.textContent='Não foi possível carregar suas avaliações. Tente novamente.';
   }
   if(ready&&legacyEditorActive&&opened&&!unsaved&&!s.pending&&!catalogLoadError){status.dataset.state='legacy';status.textContent='Alguns campos não foram recuperados. Confira os dados antes de editar.';}
   if(ready&&opened&&!hasLifecycle()&&!s.pending){status.dataset.state='unsupported';status.textContent='Este servidor ainda não confirma a substituição definitiva. Nada foi salvo.';}
@@ -725,56 +734,35 @@ export function mountAssessmentLibrary({
    deletionFocusPending=false;create.focus?.();
   }
  }
- async function loadCatalog(){
-  const context=contextKey(),generation=++catalogGeneration,
-   controllerGeneration=controller.view().generation;
-  if(!context){catalogLoadError=false;catalogErrorContext='';catalogErrorGeneration=-1;return [];}
-  catalogBusy=true;catalogReady=false;catalogLoadError=false;allRows=[];
-   catalogErrorContext='';catalogErrorGeneration=-1;
-  render(); // Never display title-only or half-enriched private options as ready.
-  const isCurrent=()=>generation===catalogGeneration&&contextKey()===context&&
-   controller.view().generation===controllerGeneration;
+ async function loadCatalog({more=false}={}){
+  const context=contextKey(),controllerGeneration=controller.view().generation;
+  if(!context||catalogBusy||controller.view().pending)return [];
+  const generation=++catalogGeneration;
+  catalogBusy=true;catalogLoadError=false;catalogErrorContext='';catalogErrorGeneration=-1;
+  render();
+  const isCurrent=()=>generation===catalogGeneration&&contextKey()===context&&controller.view().generation===controllerGeneration;
   try{
-   const first=await controller.list();
-   if(!first||!isCurrent())return [];
-   const rows=[...first];let pages=0;
-   if(rows.length>200)throw new Error('Catálogo acima de 200 avaliações: consulta completa não disponível.');
-   while(controller.view().nextCursor){
-    if(++pages>500)throw new Error('O catálogo é muito grande para esta consulta. Nenhum registro foi alterado.');
-    const page=await controller.nextPage();
-    if(!page||!isCurrent())return [];
-    rows.push(...page);
-    if(rows.length>200)throw new Error('Catálogo acima de 200 avaliações: consulta completa não disponível.');
-   }
-   const enriched=await enrichCatalogRows(rows,{
-    open:(id,revision)=>client.open(id,revision),isCurrent,cache:catalogCache,concurrency:2,
-    // Controller.initialize() drops the previous teacher synchronously.
-    onDenied:()=>{void controller.initialize().catch(()=>{});}
-   });
-   if(!enriched||!isCurrent())return [];
-   allRows=enriched;catalogReady=true;catalogLoadError=false;
-   catalogErrorContext='';catalogErrorGeneration=-1;
-   return enriched;
+   const page=await (more?controller.nextPage():controller.list());
+   if(!page||!isCurrent())return [];
+   const s=controller.view(),projected=projectCatalogRows(page,{version:s.session?.catalogProjectionVersion,scope:s.scope});
+   allRows=mergeCatalogRows(more?allRows:[],projected);
+   if(s.record&&s.editorMode==='opened')rememberRecordMetadata(s.record);
+   catalogReady=true;catalogFailedMore=false;catalogLoadError=false;
+   return allRows;
   }catch(error){
    if(isCurrent()){
-    allRows=[];catalogReady=false;
-    catalogLoadError=Boolean(error?.retryable===true||error?.status===503||error?.status===429);
-    catalogErrorContext=catalogLoadError?context:'';
-    catalogErrorGeneration=catalogLoadError?controllerGeneration:-1;
+    const temporary=transientLibraryRead(error);
+    if(!temporary){allRows=[];catalogReady=false;}
+    catalogLoadError=temporary;catalogFailedMore=more;
+    catalogErrorContext=temporary?context:'';catalogErrorGeneration=temporary?controllerGeneration:-1;
     status.dataset.state='error';
-    status.textContent=catalogLoadError?'Não foi possível carregar suas avaliações. Tente novamente.':
-     error?.message||'Não foi possível completar o catálogo.';
+    status.textContent=error?.status===429?'Limite temporário de consultas. Aguarde '+Math.ceil((error.retryAfterMs??60000)/1000)+' s e tente novamente.':temporary?'Não foi possível carregar suas avaliações. Tente novamente.':error?.message||'Não foi possível consultar o catálogo.';
    }
    throw error;
   }finally{
-   if(isCurrent()){
-    catalogBusy=false;render({preserveError:catalogLoadError});
-   }else if(generation===catalogGeneration&&contextKey()===context){
-    // Controller generation may change in the same authorized scope
-    // (new draft/open/invalidation). A late GET must neither publish old
-    // labels nor leave the selector indefinitely marked as loading.
-    catalogGeneration++;catalogBusy=false;catalogReady=false;catalogLoadError=false;allRows=[];
-     catalogErrorContext='';catalogErrorGeneration=-1;
+   if(isCurrent()){catalogBusy=false;render({preserveError:status.dataset.state==='error'});}
+   else if(generation===catalogGeneration&&contextKey()===context){
+    catalogGeneration++;catalogBusy=false;catalogLoadError=false;catalogFailedMore=false;catalogErrorContext='';catalogErrorGeneration=-1;
     render();
    }
   }
@@ -814,6 +802,7 @@ export function mountAssessmentLibrary({
   });
  },true);
  window.addEventListener?.('online',()=>{
+  if(catalogLoadError&&contextKey()&&!operationBusy&&!catalogBusy&&!controller.view().pending)void loadCatalog({more:catalogFailedMore}).catch(()=>{});
   const pending=controller.view().pending;
   if(!pending||!contextKey()||operationBusy||
      onlineAttemptedRequestId===pending.requestId)return;

@@ -13,7 +13,7 @@ import {definitionFromLocalPlan,planFromPrivateRecord} from '../../corretor/v2/a
 import {importCardManifest} from '../../corretor/v2/omr/manifest.mjs';
 import {createPrivateAssessmentClient} from '../../corretor/v2/assessments/private-client.mjs';
 import {createPrivateLibraryController} from '../../corretor/v2/assessments/private-library.mjs';
-import {enrichCatalogRows} from '../catalogo-avaliacoes.mjs';
+import {projectCatalogRows,mergeCatalogRows,CATALOG_PROJECTION_VERSION} from '../catalogo-avaliacoes.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const read=rel=>fs.readFileSync(path.join(root,rel),'utf8');
@@ -623,7 +623,7 @@ test('UX-79B automatic current-revision opening, accessible actions and hidden l
  const option=catalog.options.find(x=>x.value===first.id);
  assert.equal(option?.textContent,'Avaliação de Matemática - Matemática - Turma sintética 7A');
  assert.equal(catalog.options.some(x=>x.textContent.includes('active')),false);
- for(const name of ['Abrir avaliação','Atualizar','Anterior','Próxima','Conferir salvamento'])
+ for(const name of ['Abrir avaliação','Anterior','Conferir salvamento'])
   assert.equal(f.button(name).hidden,true,name+' is not visible');
  const deletion=f.button('Excluir avaliação');
  assert.equal(deletion.hidden,false,'delete is visible with a server capability');
@@ -655,197 +655,94 @@ test('UX-79B manual key editor is placed in Criar, private JSON importer is hidd
 });
 
 
-test('UX-79C enriches all 13 authenticated labels with bounded GETs and a session-only cache',async()=>{
- const grant={institutionId:'school',classId:'class-1',periodId:'2026'};
- const rows=Array.from({length:13},(_,i)=>({id:'id-'+i,revision:1,title:'Prova '+i,state:'active',...grant}));
- const cache=new Map();let inFlight=0,peak=0,calls=0,selected=false;
- const fetchRecord=async id=>{
-  selected=false;calls++;inFlight++;peak=Math.max(peak,inFlight);
-  await tick();inFlight--;
-  const i=Number(id.slice(3));
-  return {id,revision:1,definition:{title:'Prova '+i,subject:i===3?'':'Matemática',
-   manifest:{header:{className:i===3?'':'7º A'}}},...grant};
- };
- const first=await enrichCatalogRows(rows,{open:fetchRecord,isCurrent:()=>true,cache});
- assert.equal(calls,13,'metadata fetched before a single selection or opening');
- assert.ok(peak<=2,'authenticated reads limited to two concurrent requests');
- assert.equal(selected,false);
- assert.equal(first.length,13);
- assert.equal(assessmentLabel(first[0]),'Prova 0 - Matemática - 7º A');
- assert.equal(assessmentLabel(first[3]),'Prova 3','only actually absent fields omitted');
- assert.ok(first.every(x=>!assessmentLabel(x).includes(x.classId)),'opaque scope ID never becomes readable class');
- assert.equal(cache.size,13);
- await enrichCatalogRows(rows,{open:fetchRecord,isCurrent:()=>true,cache});
- assert.equal(calls,13,'same session and revision uses in-memory metadata');
- rows[0].revision=2;
- await enrichCatalogRows(rows,{open:async id=>({id,revision:2,definition:{title:'Prova atualizada',subject:'Ciências',
-  manifest:{header:{className:'8º B'}}},...grant}),isCurrent:()=>true,cache});
- assert.equal(cache.size,14,'new revision is not satisfied by stale metadata');
+test('BIB-172 projection is metadata only, explicit blank fields, scoped and revision bound',()=>{
+ const scope={institutionId:'school',classId:'class-A',periodId:'2026'};
+ const row={id:crypto.randomUUID(),revision:1,title:'Prova',subject:'Matemática',className:'7º A',...scope};
+ const v=CATALOG_PROJECTION_VERSION;
+ const p=projectCatalogRows([row],{scope,version:v});
+ assert.equal(assessmentLabel(p[0]),'Prova - Matemática - 7º A');
+ assert.equal(assessmentLabel(projectCatalogRows([{...row,subject:'',className:''}],{scope,version:v})[0]),'Prova');
+ assert.throws(()=>projectCatalogRows([{...row,className:undefined}],{scope,version:v}),/incompatível/);
+ assert.throws(()=>projectCatalogRows([{...row,classId:'other'}],{scope,version:v}),/incompatível/);
+ assert.equal(assessmentLabel(projectCatalogRows([{id:row.id,title:'Legado',revision:1,...scope}],{scope})[0]),'Legado');
+ const updated=mergeCatalogRows(p,[{...p[0],revision:2,title:'Nova'}]);assert.equal(updated.length,1);assert.equal(updated[0].revision,2);
 });
-
-test('UX-79C 401/403 metadata errors clear context; stale response cannot publish options',async t=>{
- const grant={institutionId:'school',classId:'class-1',periodId:'2026'};
- const rows=[{id:'id-one',revision:1,title:'Privada',...grant}];
- for(const status of [401,403])await t.test(String(status),async()=>{
-  let active=true,denied=0;const cache=new Map();
-  await assert.rejects(()=>enrichCatalogRows(rows,{
-   open:async()=>{const e=Error('forbidden');e.status=status;throw e;},
-   isCurrent:()=>active,cache,
-   onDenied:()=>{active=false;denied++;cache.clear();}
-  }),e=>e.status===status);
-  assert.equal(denied,1);
-  assert.equal(cache.size,0);
- });
- const pending=deferred();let started=false,active=true;const cache=new Map();
- const loading=enrichCatalogRows(rows,{open:async()=>{started=true;return pending.promise;},
-  isCurrent:()=>active,cache,concurrency:1});
- for(let n=0;n<10&&!started;n++)await tick();
- assert.equal(started,true);
- active=false;pending.resolve({id:'id-one',revision:1,definition:{title:'NÃO EXIBIR'},...grant});
- assert.equal(await loading,null,'old response discarded after context revocation');
- assert.equal(cache.size,0);
-});
-
-test('UX-79C actual library never publishes private metadata when detail GET returns 401/403',async t=>{
- for(const status of [401,403])await t.test('HTTP '+status,async()=>{
-  const m=make({counts:[2],types:['A-E']});
-  const grant={institutionId:'school',classId:'class-one',periodId:'2026'};
-  const id=crypto.randomUUID();let sessionRequests=0;
-  const fetchFn=async(url)=>{
-   const route=new URL(url).pathname.slice('/assessments/v1'.length);
-   if(route==='/session'){sessionRequests++;return Response.json({authenticated:true,principalId:'teacher-a',epoch:1,assessmentLifecycleVersion:'salta-assessment-lifecycle-v1',editorSnapshotVersion:'salta-editor-snapshot-v1'});}
-   if(route==='/grants')return Response.json({grants:[grant]});
-   if(route==='/assessments')return Response.json({assessments:[{id,revision:1,title:'Avaliação sigilosa',...grant}],nextCursor:null});
-   if(route==='/assessments/'+id+'/revisions/1')return Response.json({code:'denied'},{status});
-   throw Error('Unexpected '+route);
-  };
-  const host=new SurfaceNode('section'),doc={getElementById:key=>key==='savedAssessments'?host:null,
-   createElement:tag=>new SurfaceNode(tag)};
-  const library=mountAssessmentLibrary({document:doc,window:{confirm:()=>true},host,fetchFn,
-   getSections:()=>m.sections,getMetadata:()=>planArgs(m).metadata,
-   getModel:()=>m.manifest,prepareModel:()=>true,snapshotEditor:()=>m.editor,
-   restoreEditor:()=>{},nominalFields:()=>({}),newEditor:()=>{},
-   activateSelection:()=>{},clearSelection:()=>{}});
-  const catalog=host.children[0].children[1].children[1].children[0];
-  for(let n=0;n<35&&sessionRequests<2;n++)await tick();
-  assert.ok(sessionRequests>=2,'denied metadata invalidates the session before reconnect attempt');
-  assert.equal(library.controller.view().scope,null,'no authorized scope remains after denial');
-  assert.equal(catalog.options.length,1,'private title is never published');
-  assert.ok(!catalog.options.some(o=>o.textContent.includes('sigilosa')));
-  assert.equal(catalog.disabled,true);
- });
-});
-
-
-test('UX-79C consolidated: 13 paginated options remain locked until all private metadata is fetched',async()=>{
+function progressiveFixture({count=13,version=CATALOG_PROJECTION_VERSION,onList=async()=>null,onOpen=async()=>null,delayMs=0}={}){
  const m=make({counts:[2],types:['A-E']});
- const grant={institutionId:'school',classId:'class-a',periodId:'2026'};
- const rows=Array.from({length:13},(_,i)=>({id:crypto.randomUUID(),title:'Prova '+(i+1),revision:1,state:'active',...grant}));
- const gate=deferred(),entered=deferred();let reads=0,inflight=0,peak=0,pages=0,editRestores=0;
+ const grant={institutionId:'school',classId:'class-A',periodId:'2026'};
+ const rows=Array.from({length:count},(_,i)=>({id:'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),title:'Prova '+String(i+1),revision:1,state:'active',...grant,...(version?{subject:'Matemática',className:i===0?'':'Turma sintética 7A'}:{})}));
+ let actor='teacher-A',epoch=1,restored=0,selected=null;const requests=[];
  const fetchFn=async(url,req)=>{
   const u=new URL(url),route=u.pathname.slice('/assessments/v1'.length);
-  if(route==='/session')return Response.json({authenticated:true,principalId:'teacher-A',epoch:1,assessmentLifecycleVersion:'salta-assessment-lifecycle-v1',editorSnapshotVersion:'salta-editor-snapshot-v1'});
+  const requestActor=actor;requests.push({method:req.method,route,after:u.searchParams.get('after'),actor:requestActor});
+  if(delayMs)await new Promise(r=>setTimeout(r,delayMs));
+  if(route==='/session')return Response.json({authenticated:true,principalId:actor,epoch,editorSnapshotVersion:'salta-editor-snapshot-v1',...(version?{catalogProjectionVersion:version}:{})});
   if(route==='/grants')return Response.json({grants:[grant]});
   if(route==='/assessments'){
-   pages++;const pos=u.searchParams.get('after')?rows.findIndex(x=>x.id===u.searchParams.get('after'))+1:0;
-   const part=rows.slice(pos,pos+10);
-   return Response.json({assessments:part,nextCursor:pos+part.length<rows.length?part.at(-1).id:null});
+   const custom=await onList(u,req,requests);if(custom)return custom;
+   const after=u.searchParams.get('after'),pos=after?rows.findIndex(x=>x.id===after)+1:0;
+   const part=rows.slice(pos,pos+10).map(x=>requestActor==='teacher-B'?{...x,title:'B exclusiva '+x.title}:x);return Response.json({assessments:part,nextCursor:pos+part.length<rows.length?part.at(-1).id:null});
   }
-  const id=route.match(/^\/assessments\/([0-9a-f-]{36})\/revisions\/1$/)?.[1];
-  if(id){
-   reads++;inflight++;peak=Math.max(peak,inflight);entered.resolve();await gate.promise;inflight--;
-   const row=rows.find(x=>x.id===id),base=catalogRecord(row,m);
-   return Response.json({record:{...base,definition:{...base.definition,subject:'História'}}});
-  }
+  const custom=await onOpen(route,req);if(custom)return custom;
+  const row=rows.find(x=>route==='/assessments/'+x.id);
+  if(row)return Response.json({record:catalogRecord(row,m)});
   throw Error('Unexpected '+req.method+' '+route);
  };
- const host=new SurfaceNode('section'),doc={getElementById:id=>id==='savedAssessments'?host:null,
-  createElement:tag=>new SurfaceNode(tag)};
+ const host=new SurfaceNode('section'),doc={getElementById:id=>id==='savedAssessments'?host:null,createElement:tag=>new SurfaceNode(tag)};
  const mounted=mountAssessmentLibrary({document:doc,window:{confirm:()=>true},host,fetchFn,
-  getSections:()=>m.sections,getMetadata:()=>planArgs(m).metadata,getModel:()=>m.manifest,
-  prepareModel:()=>true,snapshotEditor:()=>m.editor,restoreEditor:()=>{editRestores++},
-  newEditor:()=>{},nominalFields:()=>({}),activateSelection:()=>{},clearSelection:()=>{}});
- const catalog=host.children[0].children[1].children[1].children[0];
- await entered.promise;
- assert.equal(catalog.disabled,true,'no selection until all 13 metadata responses are validated');
- assert.equal(catalog.options.length,1,'no partial catalog exposed');
- assert.equal(editRestores,0,'detail enrichment never opens an editor');
- gate.resolve();
- for(let n=0;n<80&&catalog.options.length!==14;n++)await tick();
- assert.equal(pages,2);assert.equal(reads,13);assert.ok(peak<=2);
- assert.equal(catalog.disabled,false);
- assert.equal(catalog.options.length,14);
- for(const row of rows)assert.equal(catalog.options.find(x=>x.value===row.id)?.textContent,
-  row.title+' - História - Turma sintética 7A');
- assert.equal(mounted.controller.view().record,null);
+  getSections:()=>m.sections,getMetadata:()=>planArgs(m).metadata,getModel:()=>m.manifest,prepareModel:()=>true,snapshotEditor:()=>m.editor,
+  restoreEditor:()=>{restored++;},newEditor:()=>{},nominalFields:()=>({}),activateSelection:s=>{selected=s;},clearSelection:()=>{selected=null;}});
+ const top=host.children[0],catalog=top.children[1].children[1].children[0],aux=top.children[3];
+ const next=aux.children.find(x=>x.attrs['data-action-icon']==='next'),refresh=aux.children.find(x=>x.attrs['data-action-icon']==='refresh');
+ const ready=async()=>{for(let i=0;i<2000&&catalog.disabled;i++)await new Promise(r=>setTimeout(r,5));assert.equal(catalog.disabled,false);};
+ return {mounted,rows,requests,catalog,next,refresh,top,ready,restored:()=>restored,selected:()=>selected,switchIdentity:(a,e)=>{actor=a;epoch=e;}};
+}
+test('BIB-172 real mounted UI: 1000 entries, exactly three initial GETs, one per subsequent page, no detail enrichment',async()=>{
+ const f=progressiveFixture({count:1000});await f.ready();
+ assert.equal(f.requests.length,3);assert.equal(f.catalog.options.length,11);
+ assert.equal(f.next.hidden,false);assert.equal(f.restored(),0);
+ for(let i=1;i<100;i++){const before=f.requests.length;await f.next.handlers.click();assert.equal(f.requests.length,before+1);}
+ assert.equal(f.catalog.options.length,1001);assert.equal(f.next.hidden,true);
+ assert.equal(new Set(f.catalog.options.slice(1).map(o=>o.value)).size,1000);
+ assert.equal(f.requests.filter(x=>x.route.startsWith('/assessments/')).length,0);
+ const before=f.requests.length;f.catalog.value=f.rows[999].id;await f.catalog.onchange();
+ assert.equal(f.requests.length,before+1);assert.equal(f.mounted.controller.view().record.id,f.rows[999].id);
+});
+test('BIB-172 old server minimum labels are immediately usable without hidden N+1',async()=>{
+ const f=progressiveFixture({count:13,version:null});await f.ready();
+ assert.equal(f.requests.length,3);assert.equal(f.catalog.options[1].textContent,'Prova 1');
+ await f.next.handlers.click();assert.equal(f.requests.length,4);assert.equal(f.catalog.options.length,14);
+});
+for(const status of [401,403])test('BIB-172 authorization loss '+status+' clears prior pages and active private context',async()=>{
+ let deny=false;const f=progressiveFixture({onList:async()=>deny?Response.json({code:'denied'},{status}):null});
+ await f.ready();assert.equal(f.catalog.options.length,11);deny=true;await f.next.handlers.click();
+ assert.equal(f.mounted.controller.view().session,null);assert.equal(f.catalog.options.length,1);assert.equal(f.catalog.disabled,true);
+});
+test('BIB-172 transient 503 preserves first page; same cursor recovery never reloads page one',async()=>{
+ let failure=true;const f=progressiveFixture({onList:async u=>failure&&u.searchParams.has('after')?Response.json({code:'private_backend_unavailable'},{status:503}):null});
+ await f.ready();await f.next.handlers.click();assert.equal(f.catalog.options.length,11);assert.equal(f.catalog.disabled,false);
+ assert.equal(f.refresh.textContent,'Tentar novamente');assert.equal(f.requests.filter(x=>x.route==='/assessments').length,3);
+ const cursor=f.rows[9].id;assert.deepEqual(f.requests.filter(x=>x.route==='/assessments').map(x=>x.after),[null,cursor,cursor]);
+ failure=false;await f.refresh.handlers.click();assert.equal(f.catalog.options.length,14);
+ assert.equal(f.requests.at(-1).after,cursor);
+});
+test('BIB-172 429 Retry-After blocks automatic burst and preserves page',async()=>{
+ const f=progressiveFixture({onList:async u=>u.searchParams.has('after')?Response.json({code:'rate_limited'},{status:429,headers:{'Retry-After':'60'}}):null});
+ await f.ready();await f.next.handlers.click();assert.equal(f.catalog.options.length,11);
+ const calls=f.requests.length;await f.refresh.handlers.click();assert.equal(f.requests.length,calls,'cooldown prohibits another GET');
+});
+test('BIB-172 security/integrity 503 is not treated as transient or silently partial',async()=>{
+ const f=progressiveFixture({onList:async u=>u.searchParams.has('after')?Response.json({code:'record_unavailable'},{status:503}):null});
+ await f.ready();await f.next.handlers.click();assert.equal(f.requests.length,4);assert.equal(f.catalog.options.length,1);assert.equal(f.catalog.disabled,true);
+});
+test('BIB-172 first page usable during pending second page; stale response after reauthorization cannot republish',async()=>{
+ const entered=deferred(),release=deferred();let hold=true;
+ const f=progressiveFixture({onList:async u=>{if(hold&&u.searchParams.has('after')){entered.resolve();await release.promise;}return null;}});
+ await f.ready();const pending=f.next.handlers.click();await entered.promise;assert.equal(f.catalog.disabled,false);assert.equal(f.catalog.options.length,11);
+ hold=false;f.switchIdentity('teacher-B',2);await f.mounted.controller.initialize();f.mounted.controller.useScope(f.mounted.controller.view().grants[0]);f.mounted.render();assert.equal(f.catalog.options.length,1);
+ await f.mounted.loadCatalog();assert.equal(f.catalog.options.length,11);release.resolve();await pending;assert.equal(f.catalog.options.length,11);assert.ok(f.catalog.options.slice(1).every(o=>o.textContent.startsWith('B exclusiva ')));assert.equal(f.mounted.controller.view().session.principalId,'teacher-B');
 });
 
-test('UX-79C consolidated: 201-item catalog is not partially published and does no detail GET',async()=>{
- const m=make({counts:[2],types:['A-E']});
- const grant={institutionId:'school',classId:'class-a',periodId:'2026'};
- const rows=Array.from({length:201},(_,i)=>({id:crypto.randomUUID(),revision:1,title:'Exame '+i,...grant}));
- let pages=0,details=0;
- const fetchFn=async(url,req)=>{
-  const u=new URL(url),route=u.pathname.slice('/assessments/v1'.length);
-  if(route==='/session')return Response.json({authenticated:true,principalId:'teacher-A',epoch:1,assessmentLifecycleVersion:'salta-assessment-lifecycle-v1',editorSnapshotVersion:'salta-editor-snapshot-v1'});
-  if(route==='/grants')return Response.json({grants:[grant]});
-  if(route==='/assessments'){
-   pages++;const after=u.searchParams.get('after'),pos=after?rows.findIndex(x=>x.id===after)+1:0;
-   const part=rows.slice(pos,pos+10);
-   return Response.json({assessments:part,nextCursor:pos+part.length<rows.length?part.at(-1).id:null});
-  }
-  if(route.startsWith('/assessments/')){details++;throw Error('No detail request allowed beyond cap');}
-  throw Error('Unexpected '+req.method+' '+route);
- };
- const host=new SurfaceNode('section'),doc={getElementById:id=>id==='savedAssessments'?host:null,
-  createElement:tag=>new SurfaceNode(tag)};
- mountAssessmentLibrary({document:doc,window:{confirm:()=>true},host,fetchFn,
-  getSections:()=>m.sections,getMetadata:()=>planArgs(m).metadata,getModel:()=>m.manifest,
-  prepareModel:()=>true,snapshotEditor:()=>m.editor,restoreEditor:()=>{},
-  newEditor:()=>{},nominalFields:()=>({}),activateSelection:()=>{},clearSelection:()=>{}});
- const top=host.children[0],catalog=top.children[1].children[1].children[0],
-  refresh=top.children[3].children.find(x=>x.textContent==='Atualizar');
- for(let n=0;n<100&&pages<21;n++)await tick();
- assert.equal(pages,21);assert.equal(details,0);
- assert.equal(catalog.options.length,1,'no partial/incomplete 200-item catalog');
- assert.equal(catalog.disabled,true);
- assert.equal(refresh.hidden,true,'201-item hard cap is not a transient/HTTP recoverable failure');
- assert.match(top.children[4].textContent,/200 avaliações/);
-});
-
-test('UX-79C consolidated: 429 metadata failure permits retry without releasing partial labels',async()=>{
- const m=make({counts:[2],types:['A-E']});
- const grant={institutionId:'school',classId:'class-a',periodId:'2026'};
- const row={id:crypto.randomUUID(),title:'Confidencial',revision:1,...grant};
- let fail=true,reads=0;
- const fetchFn=async(url,req)=>{
-  const route=new URL(url).pathname.slice('/assessments/v1'.length);
-  if(route==='/session')return Response.json({authenticated:true,principalId:'teacher-A',epoch:1,assessmentLifecycleVersion:'salta-assessment-lifecycle-v1',editorSnapshotVersion:'salta-editor-snapshot-v1'});
-  if(route==='/grants')return Response.json({grants:[grant]});
-  if(route==='/assessments')return Response.json({assessments:[row],nextCursor:null});
-  if(route==='/assessments/'+row.id+'/revisions/1'){
-   reads++;return fail?Response.json({code:'rate_limited'},{status:429}):
-    Response.json({record:catalogRecord(row,m)});
-  }
-  throw Error('Unexpected '+req.method+' '+route);
- };
- const host=new SurfaceNode('section'),doc={getElementById:id=>id==='savedAssessments'?host:null,
-  createElement:tag=>new SurfaceNode(tag)};
- const library=mountAssessmentLibrary({document:doc,window:{confirm:()=>true},host,fetchFn,
-  getSections:()=>m.sections,getMetadata:()=>planArgs(m).metadata,getModel:()=>m.manifest,
-  prepareModel:()=>true,snapshotEditor:()=>m.editor,restoreEditor:()=>{},
-  newEditor:()=>{},nominalFields:()=>({}),activateSelection:()=>{},clearSelection:()=>{}});
- const top=host.children[0],catalog=top.children[1].children[1].children[0],
-  refresh=top.children[3].children.find(x=>x.textContent==='Atualizar');
- for(let n=0;n<40&&refresh.hidden;n++)await tick();
- assert.equal(reads,1);assert.equal(catalog.options.length,1);assert.equal(catalog.disabled,true);
- assert.equal(refresh.hidden,false);
- assert.ok(library.controller.view().session,'rate limit does not revoke valid teacher');
- fail=false;await refresh.handlers.click();
- assert.equal(reads,2);assert.equal(catalog.options.length,2);
- assert.equal(catalog.options[1].textContent,'Confidencial - Matemática - Turma sintética 7A');
- assert.equal(catalog.disabled,false);
-});
 
 test('UX-79C uses official Lucide save and camera paths without replacing button names',()=>{
  const library=read('plataforma/avaliacoes-biblioteca.css');
@@ -872,44 +769,9 @@ test('UX-79C uses official Lucide save and camera paths without replacing button
  assert.match(camera,/background:currentColor/);
 });
 
-test('UX-79B fetches all internal catalog pages without exposing pagination controls',async()=>{
- const m=make({counts:[2],types:['A-E']});
- const grant={institutionId:'salta-hml-20261119',classId:'turma-sintetica-ab',periodId:'2026-11-piloto'};
- const ids=Array.from({length:11},()=>crypto.randomUUID());
- const rows=ids.map((id,i)=>({id,title:'Avaliação '+(i+1),revision:1,state:'active',...grant}));
- let requests=0;
- const fetchFn=async(url,init)=>{
-  const target=new URL(url),route=target.pathname.slice('/assessments/v1'.length);
-  if(route==='/session')return Response.json({authenticated:true,principalId:'teacher-a',epoch:1,assessmentLifecycleVersion:'salta-assessment-lifecycle-v1',editorSnapshotVersion:'salta-editor-snapshot-v1'});
-  if(route==='/grants')return Response.json({grants:[grant]});
-  if(route==='/assessments'&&init.method==='GET'){
-   requests++;
-   const after=target.searchParams.get('after');
-   const offset=after?ids.indexOf(after)+1:0;
-   const items=rows.slice(offset,offset+10);
-   const nextCursor=offset+items.length<rows.length?items.at(-1).id:null;
-   return Response.json({assessments:items,nextCursor});
-  }
-  if(/^\/assessments\/[^/]+\/revisions\/1$/.test(route)&&init.method==='GET')
-   return Response.json({record:catalogRecord(rows.find(x=>route==='/assessments/'+x.id+'/revisions/1'),m)});
-  throw Error('Unexpected '+init.method+' '+route);
- };
- const host=new SurfaceNode('section'),doc={getElementById:id=>id==='savedAssessments'?host:null,
-  createElement:tag=>new SurfaceNode(tag)};
- mountAssessmentLibrary({document:doc,window:{confirm:()=>true},host,fetchFn,
-  getSections:()=>m.sections,getMetadata:()=>planArgs(m).metadata,
-  getModel:()=>m.manifest,prepareModel:()=>true,snapshotEditor:()=>m.editor,
-  restoreEditor:()=>{},nominalFields:()=>({}),newEditor:()=>{},
-  activateSelection:()=>{},clearSelection:()=>{}});
- const catalog=host.children[0].children[1].children[1].children[0];
- for(let step=0;step<16&&catalog.options.length!==12;step++)await tick();
- assert.equal(requests,2,'11 rows should be loaded via two pages');
- assert.equal(catalog.options.length,12,'placeholder plus all eleven evaluation options');
- assert.ok(catalog.options.slice(1).every(x=>/^Avaliação \d+ - Matemática - Turma sintética 7A$/.test(x.textContent)),
-  'each of 11 labels is complete before first opening');
- assert.equal(catalog.options.some(x=>x.textContent.includes('active')),false);
- for(const button of host.children[0].children[3].children.slice(1))
-  assert.equal(button.hidden,true,'internal navigation and retry are not public');
+test('BIB-172 500 items are navigable without a global cap',async()=>{
+ const f=progressiveFixture({count:500});await f.ready();for(let i=1;i<50;i++)await f.next.handlers.click();
+ assert.equal(f.catalog.options.length,501);assert.equal(f.requests.length,52);assert.equal(f.next.hidden,true);
 });
 
 
@@ -957,8 +819,9 @@ test('UX-79B P0 privacy: 401/403 purge 13 cached assessments, metadata and edita
     m.editor.header.title='';
    },activateSelection:()=>{},clearSelection:()=>{}});
   const top=host.children[0],catalog=top.children[1].children[1].children[0];
-  for(let step=0;step<16&&catalog.options.length!==14;step++)await tick();
-  assert.equal(catalog.options.length,14,'two pages of private titles are visible before revocation');
+  for(let step=0;step<30&&catalog.options.length!==11;step++)await tick();
+  await mounted.loadCatalog({more:true});
+  assert.equal(catalog.options.length,14,'two explicitly loaded pages of private titles are visible before revocation');
   catalog.value=ids[0];await catalog.onchange();
   assert.ok(catalog.options.some(x=>x.textContent.includes('Matemática')),`loaded private metadata cached: ${JSON.stringify({record:mounted.controller.view().record?.id,phase:mounted.controller.view().phase,labels:catalog.options.map(x=>x.textContent),status:top.children[4].textContent})}`);
   assert.equal(mounted.controller.view().selection?.assessmentId,ids[0],'verified binding before revocation');
@@ -998,7 +861,7 @@ test('UX-79C P0 privacy: scope switch discards hydrated catalog and late detail 
   if(/^\/assessments\/[^/]+(?:\/revisions\/1)?$/.test(route)){
    const row=[...rowsA,onlyB].find(x=>route==='/assessments/'+x.id||route==='/assessments/'+x.id+'/revisions/1');
    if(!row)throw Error('Unknown detail '+route);
-   if(row.id===ids[0]&&++opensOfA===2){entered.resolve();await release.promise;}
+   if(row.id===ids[0]&&++opensOfA===1){entered.resolve();await release.promise;}
    return Response.json({record:catalogRecord(row,m)});
   }
   throw Error('Unexpected '+request.method+' '+route);
@@ -1011,15 +874,15 @@ test('UX-79C P0 privacy: scope switch discards hydrated catalog and late detail 
   restoreEditor:()=>{},nominalFields:()=>({}),newEditor:()=>{},activateSelection:()=>{},clearSelection:()=>{}});
  for(let n=0;n<12&&mounted.controller.view().grants.length!==2;n++)await tick();
  mounted.controller.useScope(grantA);
- await mounted.loadCatalog();
+ await mounted.loadCatalog();await mounted.loadCatalog({more:true});
  const catalog=host.children[0].children[1].children[1].children[0];
  assert.equal(catalog.options.length,14);
- assert.ok(catalog.options.some(x=>x.textContent==='A privada 1 - Matemática - Turma sintética 7A'));
+ assert.ok(catalog.options.some(x=>x.textContent==='A privada 1'));
  catalog.value=ids[0];const opening=catalog.onchange();await entered.promise;
  mounted.controller.useScope(grantB);mounted.render();
  assert.equal(catalog.options.length,1,'old private catalog purged before new GET');
  await mounted.loadCatalog();
- assert.ok(catalog.options.some(x=>x.textContent.startsWith('B exclusiva - ')));
+ assert.ok(catalog.options.some(x=>x.textContent==='B exclusiva'));
  assert.equal(catalog.options.some(x=>x.textContent.includes('A privada')),false);
  release.resolve();await opening;mounted.render();
  assert.equal(catalog.options.some(x=>x.textContent.includes('A privada')),false,'late GET cannot repopulate old scope');
@@ -1358,8 +1221,8 @@ test('P0-80-RF-01 actual adapter + Corretor callback clears private reader on 40
    applyExactModel:bundle=>reader.applyAssessmentModel(bundle,{privateAssessment:true}),
    activateSelection:s=>reader.activatePrivateCorrection(s),clearSelection:()=>reader.clearPrivateCorrection()});
   const catalog=host.children[0].children[1].children[1].children[0];
-  for(let i=0;i<16&&catalog.options.length<14;i++)await tick();
-  assert.equal(catalog.options.length,14);
+  for(let i=0;i<30&&catalog.options.length<11;i++)await tick();
+  await library.loadCatalog({more:true});assert.equal(catalog.options.length,14);
   catalog.value=id;await catalog.onchange();
   assert.equal(reader.state().privateSelection?.assessmentId,id);
   assert.equal(node('scanModelStatus').textContent,'Avaliação de Matemática');
@@ -1502,227 +1365,6 @@ test('P1-85-F legacy 4 decimals stay exact on format-only changes; edited values
 });
 
 
-// P0-87-F-01: real mounted UI + real client/controller + synthetic authenticated
-// pages. The second page is held while the principal/epoch/scope changes.
-function crossTeacherCatalogFixture({aCount=11,bCount=23,holdRetry=false}={}){
- const m=make({counts:[2],types:['A-E']});
- const scopeA={institutionId:'school-A',classId:'class-A',periodId:'2026-A'};
- const scopeB={institutionId:'school-B',classId:'class-B',periodId:'2026-B'};
- let actor='teacher-a',epoch=1,holdASecond=true,retrySecondHeld=false;
- const arrived=deferred(),release=deferred(),retryEntered=deferred(),retryRelease=deferred(),queries=[];
- const uuid=n=>n.toString(16).padStart(8,'0')+'-1234-4123-8123-000000000001';
- const rowsFor=(teacher,version)=>Array.from({length:teacher==='teacher-a'?aCount:bCount},(_,i)=>({
-  id:uuid((teacher==='teacher-a'?100:1000)+i),
-  title:(teacher==='teacher-a'?'A-'+version+'-PRIVADA-':'B-'+version+'-EXCLUSIVA-')+String(i+1).padStart(2,'0'),
-  subject:'Matemática',className:'Turma sintética 7A',
-  revision:1,state:'issued',...(teacher==='teacher-a'?scopeA:scopeB)
- }));
- const fetchFn=async(url,request)=>{
-  const u=new URL(url),route=u.pathname.slice('/assessments/v1'.length);
-  const teacher=actor,version=epoch; // Response belongs to the initiating session.
-  if(route==='/session')return Response.json({authenticated:true,principalId:teacher,epoch:version,assessmentLifecycleVersion:'salta-assessment-lifecycle-v1',editorSnapshotVersion:'salta-editor-snapshot-v1',
-   scoreFormatVersion:'salta-score-format-v1'});
-  if(route==='/grants')return Response.json({grants:[teacher==='teacher-a'?scopeA:scopeB]});
-  if(route==='/assessments'){
-   const scope=teacher==='teacher-a'?scopeA:scopeB;
-   if(['institutionId','classId','periodId'].some(k=>u.searchParams.get(k)!==scope[k]))
-    return Response.json({error:'scope_denied'},{status:403});
-   const src=rowsFor(teacher,version),after=u.searchParams.get('after');
-   const offset=after?src.findIndex(r=>r.id===after)+1:0;
-   if(after&&offset===0)return Response.json({error:'invalid_cursor'},{status:400});
-   const part=src.slice(offset,offset+10);
-   const page={assessments:part,nextCursor:offset+part.length<src.length?part.at(-1).id:null};
-   queries.push({teacher,version,after,returned:part.length});
-   if(teacher==='teacher-a'&&after&&holdASecond){
-    holdASecond=false;
-    arrived.resolve();
-    const outcome=await release.promise;
-    if(outcome===401||outcome===403)return Response.json({error:'session_denied'},{status:outcome});
-    if(outcome===503)return Response.json({error:'temporary_unavailable'},{status:503});
-    if(outcome===400)return Response.json({error:'bad_request'},{status:400});
-    if(outcome==='network')throw Error('offline synthetic GET');
-    if(outcome==='timeout')throw Object.assign(Error('synthetic request aborted'),{name:'AbortError'});
-   }else if(teacher==='teacher-a'&&after&&holdRetry&&!retrySecondHeld){
-    retrySecondHeld=true;retryEntered.resolve();
-    const outcome=await retryRelease.promise;
-    if(outcome===401||outcome===403)return Response.json({error:'session_denied'},{status:outcome});
-    if(outcome===503)return Response.json({error:'temporary_unavailable'},{status:503});
-   }
-   return Response.json(page);
-  }
-  throw Error('Rota inesperada no teste de catálogo: '+route);
- };
- const host=new SurfaceNode('section'),createPanel=new SurfaceNode('section');
- const formatField=new SurfaceNode('label'),formatSelect=new SurfaceNode('select');
- const doc={getElementById:id=>id==='savedAssessments'?host:id==='criar'?createPanel:
-   id==='scoreFormatField'?formatField:id==='scoreFormatSelect'?formatSelect:null,
-  createElement:tag=>new SurfaceNode(tag)};
- const mounted=mountAssessmentLibrary({document:doc,window:{confirm:()=>true},host,fetchFn,
-  getSections:()=>m.sections,getMetadata:()=>planArgs(m).metadata,
-  getModel:()=>m.manifest,prepareModel:()=>true,snapshotEditor:()=>m.editor,
-  restoreEditor:()=>{},nominalFields:()=>({}),newEditor:()=>{},
-  activateSelection:()=>{},clearSelection:()=>{}});
- const catalog=host.children[0].children[1].children[1].children[0];
- const refresh=host.children[0].children[3].children.find(x=>x.attrs['data-action-icon']==='refresh');
- const scopeControl=host.children[0].children[1].children[0].children[0];
- const titles=()=>catalog.options.map(x=>x.textContent);
- const assertOnly=(prefix,count)=>{
-  mounted.render(); // catches stale allRows, metadataById and controller.rows fallback
-  const visible=titles();
-  assert.equal(visible.length,count+1,'catalog must publish all pages, never a partial or merged cache');
-  assert.ok(visible.slice(1).every(x=>x.includes(prefix)),visible.join(' | '));
-  assert.equal(new Set(visible).size,visible.length,'no duplicate options from page overlap');
-  assert.ok(mounted.controller.view().rows.every(x=>x.title.includes(prefix)),
-   'controller page must belong to the same authenticated principal');
- };
- async function reauthenticate(nextActor,nextEpoch){
-  actor=nextActor;epoch=nextEpoch;
-  assert.equal(await mounted.controller.initialize(),true);
-  const grants=mounted.controller.view().grants;
-  assert.equal(grants.length,1);
-  mounted.controller.useScope(grants[0]);
-  mounted.render();
-  assert.equal(titles().length,1,'no previous titles in intermediate authorization state');
-  await scopeControl.onchange();
-  mounted.render();
- }
- return {mounted,host,catalog,refresh,scopeControl,arrived,release,retryEntered,retryRelease,queries,titles,assertOnly,reauthenticate,
-  getSession:()=>mounted.controller.view().session,
-  switchIdentity:(nextActor,nextEpoch)=>{actor=nextActor;epoch=nextEpoch}};
-}
-
-test('P0-87-F-01: late A page 2 after principal B loaded must never publish A titles',async()=>{
- const f=crossTeacherCatalogFixture({aCount:11,bCount:23});
- await f.arrived.promise;
- assert.equal(f.mounted.controller.view().rows.length,10,'A first page reached the controller');
- assert.equal(f.titles().length,1,'first page not published until complete');
- await f.reauthenticate('teacher-b',2);
- f.assertOnly('B-2-EXCLUSIVA-',23);
- const before=f.titles().join('||');
- assert.deepEqual(f.queries.filter(q=>q.teacher==='teacher-b').map(q=>q.returned),[10,10,3]);
- f.release.resolve();
- await tick();await tick();
- assert.equal(f.titles().join('||'),before,'late A must not overwrite already rendered B');
- f.assertOnly('B-2-EXCLUSIVA-',23);
- assert.equal(f.getSession().principalId,'teacher-b');
- assert.equal(f.getSession().epoch,2);
- assert.equal(f.titles().some(t=>t.includes('A-1-PRIVADA-')),false);
-});
-for(const httpStatus of [401,403]){
- test('P0-87-F-01: page 2 '+httpStatus+' clears private UI; B can reconnect',async()=>{
-  const f=crossTeacherCatalogFixture();
-  await f.arrived.promise;
-  f.release.resolve(httpStatus);
-  for(let i=0;i<8&&f.getSession();i++)await tick();
-  assert.equal(f.getSession(),null,'revoked or forbidden session loses identity');
-  assert.equal(f.mounted.controller.view().scope,null);
-  assert.deepEqual(f.mounted.controller.view().rows,[]);
-  f.mounted.render();
-  assert.equal(f.titles().length,1,'cache from the first page must not survive '+httpStatus);
-  await f.reauthenticate('teacher-b',2);
-  f.assertOnly('B-2-EXCLUSIVA-',23);
- });
-}
-test('P0-87-F-01: same principal new epoch revokes A1 and publishes only A2',async()=>{
- const f=crossTeacherCatalogFixture({aCount:12});
- await f.arrived.promise;
- await f.reauthenticate('teacher-a',2);
- f.assertOnly('A-2-PRIVADA-',12);
- const after=f.titles().join('||');
- f.release.resolve();
- await tick();await tick();
- assert.equal(f.titles().join('||'),after);
- assert.equal(f.titles().some(x=>x.includes('A-1-PRIVADA-')),false);
- f.assertOnly('A-2-PRIVADA-',12);
-});
-
-
-test('P1-87-F-02: one grant, 11 records, page 2 HTTP 503 then visible retry loads complete catalog',async()=>{
- const f=crossTeacherCatalogFixture({aCount:11});
- await f.arrived.promise;
- assert.equal(f.host.children[0].children[1].children[0].hidden,true,'single granted class hides scope selector');
- assert.equal(f.titles().length,1,'partial page must not be visible');
- f.release.resolve(503);
- for(let i=0;i<20&&f.refresh.hidden;i++)await tick();
- assert.equal(f.getSession()?.principalId,'teacher-a','503 does not revoke the authorized session');
- assert.equal(f.mounted.controller.view().rows.length,10,'controller may retain its last private page');
- assert.deepEqual(f.titles().length,1,'partial titles cannot leak to the select');
- assert.equal(f.refresh.hidden,false,'catalog retry must be visible after recoverable failure');
- assert.equal(f.refresh.disabled,false);
- assert.equal(f.refresh.textContent,'Tentar novamente');
- assert.equal(f.refresh.attrs['data-action-icon'],'refresh','accessible icon remains on real control');
- assert.match(f.host.children[0].children[4].textContent,/Não foi possível carregar suas avaliações\. Tente novamente\./);
- const pendingRecovery=f.host.children[0].children[3].children.find(x=>x.attrs['data-action-icon']==='recover'&&x.textContent==='Tentar novamente');
- assert.equal(pendingRecovery.hidden,true,'PUT recovery must remain independent');
- await f.refresh.handlers.click();
- f.assertOnly('A-1-PRIVADA-',11);
- assert.equal(f.refresh.hidden,true,'retry is exceptional, never a routine refresh button');
- assert.equal(f.refresh.disabled,true);
- assert.equal(f.refresh.textContent,'Atualizar');
- assert.deepEqual(f.queries.map(q=>q.returned),[10,1,10,1],'retry reloads from page one');
-});
-test('P1-87-F-02: no duplicate retry while a recovered page 2 is pending',async()=>{
- const f=crossTeacherCatalogFixture({aCount:12,holdRetry:true});
- await f.arrived.promise;f.release.resolve(503);
- for(let i=0;i<20&&f.refresh.hidden;i++)await tick();
- assert.equal(f.refresh.hidden,false);
- const first=f.refresh.handlers.click();
- await f.retryEntered.promise;
- const count=f.queries.length;
- assert.equal(f.refresh.hidden,true,'retry disappears while the catalog is loading');
- assert.equal(f.refresh.disabled,true);
- await f.refresh.handlers.click();
- assert.equal(f.queries.length,count,'concurrent click cannot initiate a duplicate request');
- f.retryRelease.resolve();
- await first;
- f.assertOnly('A-1-PRIVADA-',12);
- assert.equal(f.refresh.hidden,true);
-});
-for(const httpStatus of [401,403]){
- test('P1-87-F-02: retry after 503, then '+httpStatus+' revocation never leaves retry or A labels',async()=>{
-  const f=crossTeacherCatalogFixture({aCount:11,holdRetry:true});
-  await f.arrived.promise;f.release.resolve(503);
-  for(let i=0;i<20&&f.refresh.hidden;i++)await tick();
-  assert.equal(f.refresh.hidden,false);
-  const click=f.refresh.handlers.click();await f.retryEntered.promise;
-  f.retryRelease.resolve(httpStatus);await click;
-  assert.equal(f.getSession(),null);
-  assert.equal(f.mounted.controller.view().scope,null);
-  assert.equal(f.titles().length,1);
-  assert.equal(f.refresh.hidden,true);
-  assert.equal(f.refresh.disabled,true);
-  await f.reauthenticate('teacher-b',2);
-  f.assertOnly('B-2-EXCLUSIVA-',23);
-  assert.equal(f.refresh.hidden,true);
- });
-}
-test('P1-87-F-02: stale retry response after teacher/epoch/scope changes cannot revive A error, titles or action',async()=>{
- const f=crossTeacherCatalogFixture({aCount:11,holdRetry:true});
- await f.arrived.promise;f.release.resolve(503);
- for(let i=0;i<20&&f.refresh.hidden;i++)await tick();
- const pending=f.refresh.handlers.click();
- await f.retryEntered.promise;
- // Re-authentication is external to the in-flight button; it invalidates the
- // controller and the UI context while the old HTTP response is still held.
- const controller=f.mounted.controller;
- const stateBefore=controller.view().generation;
- f.switchIdentity('teacher-b',2);
- assert.equal(await controller.initialize(),true);
- controller.useScope(controller.view().grants[0]);
- f.mounted.render();
- assert.equal(f.getSession().principalId,'teacher-b');
- assert.equal(f.getSession().epoch,2);
- assert.ok(controller.view().generation>stateBefore);
- assert.equal(f.titles().length,1,'no A titles during B reauthentication');
- assert.equal(f.refresh.hidden,true,'A retry must be cleared on new B context');
- f.retryRelease.resolve(503);
- await pending;
- assert.equal(f.refresh.hidden,true,'late A 503 cannot show retry in B');
- assert.equal(f.titles().length,1);
- await f.scopeControl.onchange();
- f.assertOnly('B-2-EXCLUSIVA-',23);
- assert.equal(f.refresh.hidden,true);
-});
 test('P1-87-F-02: PUT retry is separate and cannot unlock catalog refresh',async()=>{
  let failed=false;
  const f=await mountedRaceFixture({onPut:async()=>{if(!failed){failed=true;throw Error('synthetic lost PUT response')}}});
@@ -1742,42 +1384,21 @@ test('P1-87-F-02: PUT retry is separate and cannot unlock catalog refresh',async
  assert.equal(f.mounted.controller.view().pending,null);
  assert.equal(f.writeCalls.length,2);
  assert.equal(f.writeCalls[0].requestId,f.writeCalls[1].requestId,'idempotent PUT replays original requestId');
- assert.equal(catalogRetry.hidden,true,'save recovery must not expose catalog refresh');
+ assert.equal(catalogRetry.hidden,false,'ordinary catalog refresh returns after confirmed save');
 });
 
-for(const outcome of ['network','timeout']){
- test('P1-87-F-02: '+outcome+' during catalog page 2 shows recoverable retry only in authorized context',async()=>{
-  const f=crossTeacherCatalogFixture();
-  await f.arrived.promise;f.release.resolve(outcome);
-  for(let i=0;i<20&&f.refresh.hidden;i++)await tick();
-  assert.equal(f.getSession().principalId,'teacher-a');
-  assert.equal(f.refresh.hidden,false);
-  assert.equal(f.refresh.textContent,'Tentar novamente');
-  assert.equal(f.titles().length,1);
-  await f.refresh.handlers.click();
-  f.assertOnly('A-1-PRIVADA-',11);
-  assert.equal(f.refresh.hidden,true);
- });
-}
-test('P1-87-F-02: unrecoverable catalog 400 never exposes retry or partial titles',async()=>{
- const f=crossTeacherCatalogFixture();
- await f.arrived.promise;f.release.resolve(400);
- for(let i=0;i<20;i++)await tick();
- assert.equal(f.getSession().principalId,'teacher-a');
- assert.equal(f.refresh.hidden,true);
- assert.equal(f.refresh.disabled,true);
- assert.equal(f.titles().length,1);
+
+test('BIB-172 epoch change discards old pages even for same teacher',async()=>{
+ const f=progressiveFixture({count:13});await f.ready();await f.next.handlers.click();assert.equal(f.catalog.options.length,14);
+ f.switchIdentity('teacher-A',2);await f.mounted.controller.initialize();f.mounted.controller.useScope(f.mounted.controller.view().grants[0]);f.mounted.render();
+ assert.equal(f.catalog.options.length,1);await f.mounted.loadCatalog();assert.equal(f.catalog.options.length,11);
 });
-test('P1-87-F-02: controller generation reset clears an old 503 retry',async()=>{
- const f=crossTeacherCatalogFixture();
- await f.arrived.promise;f.release.resolve(503);
- for(let i=0;i<20&&f.refresh.hidden;i++)await tick();
- assert.equal(f.refresh.hidden,false);
- f.mounted.controller.newDraft();
- f.mounted.render();
- assert.equal(f.refresh.hidden,true,'retry is invalidated with controller generation');
- assert.equal(f.refresh.disabled,true);
- assert.equal(f.titles().length,1);
+test('BIB-172 no duplicate next-page flight and no stale catalog recovery after logout',async()=>{
+ const entered=deferred(),release=deferred();const f=progressiveFixture({onList:async u=>{if(u.searchParams.has('after')){entered.resolve();await release.promise;}return null;}});
+ await f.ready();const pending=f.next.handlers.click();await entered.promise;const before=f.requests.length;
+ await f.next.handlers.click();assert.equal(f.requests.length,before);
+ f.mounted.controller.revokeAuthorization();f.mounted.render();release.resolve();await pending;
+ assert.equal(f.catalog.options.length,1);assert.equal(f.mounted.controller.view().session,null);
 });
 
 
@@ -1905,4 +1526,19 @@ test('CORRECTION-LOCAL-01: 400 sequential private results, no requests per grade
  console.log('CORRECTION_LOCAL_01 '+JSON.stringify({corrections:400,requestsPerCorrection:0,requestsInitial:initial,background:f.requests.slice(initial),selectionLoads:1,medianDomMs:sorted[199],p95DomMs:sorted[379]}));
  behavior=401;await emit('online');
  assert.equal(f.getSelected(),null);assert.equal(f.mounted.controller.view().session,null);assert.equal(f.mounted.localCorrectionBinding(selection),null);
+});
+
+test('BIB-172 confirmed save activates selection without waiting for any catalog refresh',async()=>{
+ let blocked=false;const f=await mountedRaceFixture({onRequest:async(route,req)=>blocked&&route==='/assessments'&&req.method==='GET'?Response.json({code:'private_backend_unavailable'},{status:503}):null});
+ await f.fill();blocked=true;
+ const before=f.requests.filter(x=>x.route==='/assessments'&&x.method==='GET').length;
+ await f.button('Salvar avaliação').handlers.click();
+ assert.ok(f.getSelected());assert.equal(f.mounted.controller.view().record.revision,1);
+ assert.equal(f.requests.filter(x=>x.route==='/assessments'&&x.method==='GET').length,before);
+});
+
+test('BIB-172 P95 first usable catalog with 200ms controlled transport, 20 samples',async()=>{
+ const times=[];
+ for(let i=0;i<20;i++){const start=performance.now();const f=progressiveFixture({count:1000,delayMs:200});await f.ready();times.push(performance.now()-start);assert.equal(f.requests.length,3);assert.equal(f.catalog.options.length,11);f.mounted.controller.revokeAuthorization();}
+ times.sort((a,b)=>a-b);const p95=times[Math.ceil(times.length*.95)-1];console.info('SALTA_BIB_ACCESS_PERF '+JSON.stringify({samples:times,latencyPerRequestMs:200,p95Ms:p95,records:1000,requests:3}));assert.ok(p95<=2000,'P95 synthetic first usable catalog');
 });

@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {legacyOpticalSource,SCOPED_OPTICS} from '../validation/legacy-optical-source.mjs';
-import {verifyCorrectionLocalIntegrated} from '../../../../scripts/verify-correction-local-scope.mjs';
+import {verifyCorrectionLocalIntegrated,isBibAccessSuccessor,bibAccessPaths,BIB_ACCESS_BASE} from '../../../../scripts/verify-correction-local-scope.mjs';
 const root=fileURLToPath(new URL('../../../../',import.meta.url));
 const base='195585572bdcefee809981aada4ee7614b7e023f';
 const git=(...args)=>execFileSync('git',args,{cwd:root,maxBuffer:30*1024*1024});
@@ -24,6 +24,9 @@ test('frozen laboratory, optical engines, private library and all production ser
    assert.notDeepEqual(current,git('show',base+':'+file),'#141 correction local rollback');
    current=git('show','d5eac2f4d6c0389058ba5061bf2851ec5680f55c:'+file);
   }
+  // The successor guard above verifies current blobs/modes and clean index.
+  // Compare the historical backend bytes separately, never exempt an optics file.
+  if(file.startsWith('assessments-service/')&&isBibAccessSuccessor()&&bibAccessPaths.includes(file))current=git('show',BIB_ACCESS_BASE+':'+file);
   assert.deepEqual(SCOPED_OPTICS.includes(file)?Buffer.from(legacyOpticalSource(file,current.toString('utf8'))):current,git('show',base+':'+file),file);
  }
  const dossier='docs/SALTA_SCAN_SAFE_V2_DOSSIE_INTEGRACAO_20261125.md';

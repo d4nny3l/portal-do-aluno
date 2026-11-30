@@ -5,14 +5,19 @@ import {isUUID,definitionFromLocalPlan,pinnedSelection,planFromPrivateRecord} fr
 import {ASSESSMENT_LIFECYCLE_VERSION} from './lifecycle.mjs';
 
 export class PrivateAssessmentError extends Error {
- constructor(message,{status=0,code='network',retryable=false}={}){
-  super(message);this.name='PrivateAssessmentError';this.status=status;this.code=code;this.retryable=retryable;
+ constructor(message,{status=0,code='network',retryable=false,retryAfterMs=null}={}){
+  super(message);this.name='PrivateAssessmentError';this.status=status;this.code=code;this.retryable=retryable;this.retryAfterMs=retryAfterMs;
  }
 }
 const fail=(message,code='invalid_contract')=>{throw new PrivateAssessmentError(message,{code})};
 const state=error=>error?.status===401?'session':error?.status===403?'forbidden':
  error?.status===404?'missing':error?.status===409?'conflict':error?.status===429?'rate-limited':error?.status===503?'unavailable':
  error?.code==='disabled'?'unavailable':'failed';
+// Only explicitly transient read failures are eligible for retry. A generic
+// 503 is not evidence of transient unavailability (custody/integrity/config).
+export const transientLibraryRead=e=>e?.status===429||
+ (e?.status===0&&['network','timeout'].includes(e?.code))||
+ (e?.status===503&&['auth_unavailable','private_backend_unavailable','temporary_unavailable'].includes(e?.code));
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?
  Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])])):value;
 const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
@@ -20,7 +25,17 @@ const scopeFields=['institutionId','classId','periodId'];
 const scopeEquals=(a,b)=>scopeFields.every(field=>a?.[field]===b?.[field]);
 const scopeOkay=scope=>scopeFields.every(field=>typeof scope?.[field]==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/.test(scope[field]));
 
-export function createPrivateAssessmentClient({enabled=false,baseUrl=null,fetchFn=null,uuidFn=null}={}){
+export function createPrivateAssessmentClient({enabled=false,baseUrl=null,fetchFn=null,uuidFn=null,readTimeoutMs=15000,retryDelayMs=300,maxRetryWaitMs=2000,now=()=>Date.now()}={}){
+ let retryNotBefore=0;
+ const rateError=ms=>new PrivateAssessmentError('Limite temporário de solicitações. Aguarde antes de tentar novamente.',{status:429,code:'rate_limited',retryable:true,retryAfterMs:ms});
+ const retryAfter=response=>{const raw=response.headers.get('Retry-After');if(raw==null)return 60000;const n=/^\d+$/.test(raw)?Number(raw)*1000:Date.parse(raw)-now();return Number.isFinite(n)?Math.max(0,n):60000;};
+ const canceled=()=>new PrivateAssessmentError('Consulta cancelada.',{code:'aborted'});
+ const wait=(ms,signal)=>new Promise((resolve,reject)=>{
+  if(signal?.aborted){reject(canceled());return;}
+  const cancel=()=>{clearTimeout(timer);signal?.removeEventListener('abort',cancel);reject(canceled());};
+  const timer=setTimeout(()=>{signal?.removeEventListener('abort',cancel);resolve();},ms);
+  signal?.addEventListener('abort',cancel,{once:true});
+ });
  const makeId=uuidFn||(()=>crypto.randomUUID());
  // Never infer the production Stats URL or rely on published workers.
  let base=null;
@@ -34,6 +49,7 @@ export function createPrivateAssessmentClient({enabled=false,baseUrl=null,fetchF
  }
  const id=()=>{const value=makeId();if(!isUUID(value))fail('UUID v4 inválido.');return value};
  const request=async(method,path,payload,{signal}={})=>{
+  if(method==='GET'&&retryNotBefore>now())throw rateError(retryNotBefore-now());
   if(!enabled||!base)throw new PrivateAssessmentError('Banco privado indisponível. Nenhum dado foi salvo.',{status:503,code:'disabled'});
   if(!path.startsWith('/')||path.startsWith('//')||path.includes('://'))fail('Caminho da API inválido.');
   const url=new URL(base.href+path);
@@ -45,10 +61,17 @@ export function createPrivateAssessmentClient({enabled=false,baseUrl=null,fetchF
     headers:payload===undefined?{'Accept':'application/json'}:{'Accept':'application/json','Content-Type':'application/json'},
     ...(payload===undefined?{}:{body:JSON.stringify(payload)})});
   }catch(error){
-   if(error?.name==='AbortError')throw new PrivateAssessmentError('Operação cancelada; confira o estado remoto antes de continuar.',{code:'aborted',retryable:true});
-   throw new PrivateAssessmentError('Sem confirmação do servidor. Reenvie a mesma operação, sem criar outra.',{code:'network',retryable:true});
+   if(error?.name==='AbortError')throw new PrivateAssessmentError(method==='GET'?'Consulta cancelada.':'Operação cancelada; confira o estado remoto antes de continuar.',{code:'aborted',retryable:method!=='GET'});
+   throw new PrivateAssessmentError(method==='GET'?'Não foi possível consultar o servidor.':'Sem confirmação do servidor. Reenvie a mesma operação, sem criar outra.',{code:'network',retryable:true});
   }
-  let body=null;try{body=await response.json()}catch{if(response.status===429)body={};else throw new PrivateAssessmentError('Resposta do servidor inválida, operação sem confirmação.',{status:503,code:'invalid_response',retryable:true})}
+  if(signal?.aborted)throw canceled();
+  const retryAfterMs=response.status===429?retryAfter(response):null;
+  if(retryAfterMs!==null)retryNotBefore=Math.max(retryNotBefore,now()+retryAfterMs);
+  let body=null;try{body=await response.json()}catch{
+   if([401,403,404,410,429].includes(response.status))body={};
+   else throw new PrivateAssessmentError('Resposta do servidor inválida, operação sem confirmação.',{status:503,code:'invalid_response',retryable:false});
+  }
+  if(signal?.aborted)throw canceled();
   if(!response.ok)throw new PrivateAssessmentError(
    response.status===401?'Sessão SALTA expirada. Entre novamente pela SALTA.':
    response.status===403?'Acesso ou concessão revogada. Não altere o cofre.':
@@ -58,10 +81,32 @@ export function createPrivateAssessmentClient({enabled=false,baseUrl=null,fetchF
    response.status===503?'Serviço privado indisponível. Nenhuma gravação foi confirmada.':
    'Operação rejeitada pelo contrato privado.',
    {status:response.status,code:typeof body?.code==='string'?body.code:'http_error',
-    retryable:[429,503].includes(response.status)});
+    retryable:[429,503].includes(response.status),retryAfterMs});
   return {data:body,httpStatus:response.status};
  };
- const read=(path,options)=>request('GET',path,undefined,options).then(r=>r.data);
+ const read=async(path,{signal,retry=false}={})=>{
+  if(!retry)return (await request('GET',path,undefined,{signal})).data;
+  for(let attempt=0;attempt<2;attempt++){
+   if(signal?.aborted)throw canceled();
+   const abort=new AbortController();let timedOut=false,timer,abortListener;
+   let err;
+   try{
+    const stopped=new Promise((_,reject)=>{
+     abortListener=()=>{abort.abort();reject(canceled());};
+     signal?.addEventListener('abort',abortListener,{once:true});
+     timer=setTimeout(()=>{timedOut=true;abort.abort();reject(new PrivateAssessmentError('Tempo de consulta esgotado.',{code:'timeout',retryable:true}));},readTimeoutMs);
+    });
+    const result=await Promise.race([request('GET',path,undefined,{signal:abort.signal}),stopped]);
+    if(signal?.aborted)throw canceled();
+    return result.data;
+   }catch(error){err=signal?.aborted?canceled():timedOut?new PrivateAssessmentError('Tempo de consulta esgotado.',{code:'timeout',retryable:true}):error;}
+   finally{clearTimeout(timer);signal?.removeEventListener('abort',abortListener);}
+   if(attempt||!transientLibraryRead(err))throw err;
+   const delay=Math.max(retryDelayMs,err.retryAfterMs??0,retryNotBefore-now());
+   if(delay>maxRetryWaitMs)throw err; // manual retry remains subject to cooldown
+   await wait(delay,signal);
+  }
+ };
  const operation=(method,path,payload)=>Object.freeze({method,path,payload:structuredClone(payload)});
  async function confirmOperation(op){
   const result=await request(op.method,op.path,op.payload);
@@ -88,22 +133,24 @@ export function createPrivateAssessmentClient({enabled=false,baseUrl=null,fetchF
   enabled,
   newId:id,
   request,
-  async session(){const data=await read('/session');if(data?.authenticated!==true||typeof data.principalId!=='string')fail('Sessão inválida.');return data},
-  async grants(){const data=await read('/grants');return (data?.grants||[]).map(scopeCheck)},
-  async list(after=null,scope=null){if(after)idCheck(after);
+  async session(options={}){const data=await read('/session',{...options,retry:true});if(data?.authenticated!==true||typeof data.principalId!=='string')fail('Sessão inválida.');return data},
+  async grants(options={}){const data=await read('/grants',{...options,retry:true});return (data?.grants||[]).map(scopeCheck)},
+  async list(after=null,scope=null,options={}){if(after)idCheck(after);
    if(scope)scopeCheck(scope);
    const query=new URLSearchParams();
    if(after)query.set('after',after);
    if(scope)for(const k of scopeFields)query.set(k,scope[k]);
-   const data=await read('/assessments'+(query.size?'?'+query.toString():''));
+   const data=await read('/assessments'+(query.size?'?'+query.toString():''),{...options,retry:true});
    if(!Array.isArray(data?.assessments)||data.assessments.length>10||
      (data.nextCursor!=null&&!isUUID(data.nextCursor))||
      (data.nextCursor!==null&&data.nextCursor!==undefined&&
        (data.assessments.length!==10||data.nextCursor!==data.assessments[9]?.id)))
     fail('Página ou cursor do catálogo privado inválido.');
+   const fields=new Set(['id','institutionId','classId','periodId','revision','state','title','subject','className','totalUnits','scoreScale']);
+   if(new Set(data.assessments.map(r=>r?.id)).size!==data.assessments.length||data.assessments.some(r=>!r||!isUUID(r.id)||!scopeOkay(r)||!Number.isSafeInteger(r.revision)||r.revision<1||typeof r.title!=='string'||r.title.length>160||Object.keys(r).some(k=>!fields.has(k))||['subject','className','state'].some(k=>Object.hasOwn(r,k)&&typeof r[k]!=='string')||(Object.hasOwn(r,'totalUnits')&&!/^\d+$/.test(String(r.totalUnits)))||(Object.hasOwn(r,'scoreScale')&&r.scoreScale!==10000)))fail('Projeção de catálogo privado inválida.');
    return data},
-  async open(assessmentId,revision=null){idCheck(assessmentId);if(revision!==null&&(!Number.isInteger(revision)||revision<1))fail('Revisão inválida.');
-   const data=await read('/assessments/'+assessmentId+(revision===null?'':'/revisions/'+revision));
+  async open(assessmentId,revision=null,options={}){idCheck(assessmentId);if(revision!==null&&(!Number.isInteger(revision)||revision<1))fail('Revisão inválida.');
+   const data=await read('/assessments/'+assessmentId+(revision===null?'':'/revisions/'+revision),{...options,retry:true});
    if(data?.record?.id!==assessmentId||(revision!==null&&data.record.revision!==revision))fail('Revisão recuperada divergente.');
    planFromPrivateRecord(data.record);return data.record},
   async history(assessmentId){idCheck(assessmentId);const data=await read('/assessments/'+assessmentId+'/revisions');if(!Array.isArray(data?.revisions))fail('Histórico inválido.');return data.revisions},

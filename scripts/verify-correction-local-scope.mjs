@@ -84,6 +84,71 @@ export function expectedCorVis01Html(html){
  return html;
 }
 const e1Base='92c812cf0ee5b1836674da80e12e05ab1253c818',e1Html='plataforma/corretor-v2.html',e1Css='plataforma/salta-visual/corretor.css',e1HtmlPin='6c2d97a6da9826a86049974a10b53b675ab95f0d',e1CssPin='69fa34f576e5598b72078a6d4fbe06e8f4418b23';
+// BIB-172: a nominal successor to the E1 tree, not an E1 or #142 fast path.
+// The guard's own blob is independently pinned in the PR evidence; its path,
+// mode, tracked/index/worktree state and all other candidate blobs are checked.
+export const BIB_ACCESS_BASE='6733f90d471e3db55695bf319946fec454a40295';
+const bibE1='63f31d7e5691fe29cdebdef55b88be8c84210b3a';
+const bibPins=Object.freeze({
+ "assessments-service/worker.mjs": "b577143d3cfccc631bd13a00b500d027f92db7db",
+ "assessments-service/dependencies.json": "724f1a69ff7c3950f92e76cfec5eabbc00934099",
+ "corretor/v2/assessments/private-client.mjs": "be5f598489253c85765195be4c298a4c6e048f78",
+ "corretor/v2/assessments/private-library.mjs": "2dfa9a23ef292fae4a070c6a6e41a5bc2da961ec",
+ "plataforma/catalogo-avaliacoes.mjs": "63a84eee52201055f5102d13f0e803495726cd0b",
+ "plataforma/avaliacoes-biblioteca.mjs": "2e6e5110939be9ea937638dc7808843b2ca89d93",
+ "plataforma/corretor-v2.html": "42e9415d042c541197da62e52c4ac199f1b2d2ff",
+ "plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs": "f51c377d29f22ea088fbaecc7c2394c895717e24",
+ "assessments-service/tests/catalog-pages.test.mjs": "169f7dc6ca786a7a3fee37e574a2a246a1b60ae9",
+ "plataforma/tests/bib-acesso-172.test.mjs": "77e47c3f6a4a5f22c32a6ac5a8d2ddb963a89931",
+ "assessments-service/integrity.mjs": "84d4a7fd121e558748366540902ae2a31d0d8c30",
+ "corretor/v2/scan-safe/tests/protected-sources.test.mjs": "5eb72c20c8276c1edce5c4d9cdb057aedaa0c041",
+ "corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs": "ea400ff7bb115cff855ae7f1e058b4bc57eb1cd9",
+ "plataforma/tests/design-salta-09.test.mjs": "ee2f49797a0cac693e7ee3c8b0b8541d2b0799aa",
+ ".github/workflows/test-design-salta-09.yml": "1aa26b1287b241cbc74c9733e73ce94ec9481833",
+ ".github/workflows/test-assessments-embedded.yml": "461c09aca2b559b481f4815162b5f3d98ea26088",
+ "docs/avaliacoes/BIB_ACESSO_172.md": "c25e77115bf6a0992337d83867f876bea8dd1883"
+});
+const bibGuard='scripts/verify-correction-local-scope.mjs';
+export const bibAccessPaths=Object.freeze([...Object.keys(bibPins),bibGuard]);
+const bibProtected=Object.freeze(bibAccessPaths.filter(p=>
+ p!=='plataforma/corretor-v2.html'&&
+ p!=='corretor/v2/scan-safe/tests/protected-sources.test.mjs'&&
+ p!=='corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs'&&
+ (p.startsWith('assessments-service/')||p.startsWith('corretor/v2/')||p==='plataforma/avaliacoes-biblioteca.mjs')));
+export function expectedBibAccessHtml(html){
+ const old='./avaliacoes-biblioteca.mjs?v=20261126local01';
+ assert(html.split(old).length===2,'BIB-172 HTML cache-bust slot');
+ return html.replace(old,'./avaliacoes-biblioteca.mjs?v=20261130bib01');
+}
+export const isBibAccessSuccessor=()=>ancestor(BIB_ACCESS_BASE,'HEAD')&&git('rev-parse','HEAD')!==BIB_ACCESS_BASE;
+function collectBibAccessEvidence(){
+ return {baseAncestor:ancestor(BIB_ACCESS_BASE,'HEAD'),e1Ancestor:ancestor(bibE1,BIB_ACCESS_BASE),
+  e1TreeEquivalent:git('rev-parse',BIB_ACCESS_BASE+'^{tree}')===git('rev-parse',bibE1+'^{tree}'),
+  delta:diffNames(BIB_ACCESS_BASE,'HEAD'),head:Object.fromEntries(bibAccessPaths.map(p=>[p,git('ls-tree','HEAD','--',p).split('\t')[0]])),
+  worktreeDelta:list('diff','--no-ext-diff','--no-renames','--name-only','-z','HEAD','--'),
+  indexDelta:list('diff','--cached','--no-ext-diff','--no-renames','--name-only','-z','HEAD','--'),
+  untracked:list('ls-files','--others','--exclude-standard','-z')};
+}
+export function assertBibAccessEvidence(e){
+ assert(e?.baseAncestor&&e.e1Ancestor&&e.e1TreeEquivalent,'BIB-172 historical E1 ancestry');
+ assert(e.delta.length===bibAccessPaths.length&&new Set(e.delta).size===bibAccessPaths.length&&bibAccessPaths.every(p=>e.delta.includes(p)),'BIB-172 exact nominal delta');
+ assert(Object.keys(e.head).length===bibAccessPaths.length,'BIB-172 exact head paths');
+ for(const [p,pin] of Object.entries(bibPins))assert(e.head[p]==='100644 blob '+pin,'BIB-172 blob/mode changed or rolled back: '+p);
+ assert(/^100644 blob [a-f0-9]{40}$/.test(e.head[bibGuard]),'BIB-172 guard mode');
+ assert(e.worktreeDelta.length===0&&e.indexDelta.length===0&&e.untracked.length===0,'BIB-172 uncommitted/index/untracked change');
+ return true;
+}
+export function verifyBibAccessScope(){
+ if(process.env.GITHUB_EVENT_NAME==='pull_request'){
+  const e=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),pr=e.pull_request;
+  assert(e.repository?.full_name==='d4nny3l/portal-do-aluno'&&pr?.head?.ref==='feat/bib-acesso-172'&&pr?.base?.ref==='main'&&pr?.base?.sha===BIB_ACCESS_BASE&&pr.head.sha===git('rev-parse','HEAD'),'BIB-172 unauthorized candidate context');
+ }
+ assert(isBibAccessSuccessor(),'BIB-172 missing successor ancestry');
+ assert(verifyCorrectionLocalIntegrated()===true,'BIB-172 integrated integrity');
+ console.log('BIB-172 nominal exact candidate scope PASS');
+ return true;
+}
+
 // Pure evidence validation for isolated counterexamples. The production
 // entry point always collects its own evidence from the actual checkout.
 export function assertCorrectionLocalIntegratedEvidence(e){
@@ -93,13 +158,15 @@ export function assertCorrectionLocalIntegratedEvidence(e){
  const expected=expectedCorrectionLocalHtml(e.baseHtml);
  assert(e.squashHtml===expected,'Integrated squash HTML differs from approved correction slots');
  const visual=expectedCorVis01Html(expected);
+ const bib=e.bib!=null;if(bib)assertBibAccessEvidence(e.bib);
+ const currentVisual=bib?expectedBibAccessHtml(visual):visual;
  assert(e.e1Ancestor&&e.e1BaseHtml===expected&&e.e1BaseHtmlBlob===pins[e1Html],'Invalid COR-VIS-01 baseline ancestry or historical HTML pin');
- assert(e.headHtml===visual&&e.worktreeHtml===visual,'Integrated correction HTML rollback or unauthorized slot change');
+ assert(e.headHtml===currentVisual&&e.worktreeHtml===currentVisual,'Integrated correction HTML rollback or unauthorized slot change');
  assert(e.e1CssHead===e1CssPin&&e.e1CssIndex===e1CssPin&&e.e1CssWorktree===e1CssPin,'COR-VIS-01 CSS changed or rolled back');
- assert(e.e1HtmlIndex===e1HtmlPin&&e.e1Modes.length===5&&e.e1Modes.every(x=>x==='100644'),'COR-VIS-01 index or mode changed');
+ assert(e.e1HtmlIndex===(bib?bibPins[e1Html]:e1HtmlPin)&&e.e1Modes.length===5&&e.e1Modes.every(x=>x==='100644'),'COR-VIS-01 index or mode changed');
  for(const [p,pin] of Object.entries(pins)){
   assert(e.squashBlobs[p]===pin,'Invalid #141 squash pin: '+p);
-  const current=p===e1Html?e1HtmlPin:pin;
+  const current=bib&&Object.hasOwn(bibPins,p)?bibPins[p]:p===e1Html?e1HtmlPin:pin;
   assert(e.headBlobs[p]===current&&e.worktreeBlobs[p]===current,'Integrated correction module changed or rolled back: '+p);
  }
  assert(e.harnessAnchorAncestor&&e.harnessSquashBlob===harnessOld&&e.harnessAnchorBlob===harnessOld,'Invalid watchdog historical harness pin or ancestry');
@@ -112,7 +179,7 @@ export function assertCorrectionLocalIntegratedEvidence(e){
  assert(e.webkit10AnchorAncestor&&e.webkit10AnchorBlob===handshakeHarness&&e.webkit10AnchorMode==='100644','Invalid OMR-CI-WEBKIT-10 handshake predecessor pin or ancestry');
  assert(e.harnessHeadBlob===harnessApproved&&e.harnessIndexBlob===harnessApproved&&e.harnessWorktreeBlob===harnessApproved,'Watchdog harness changed or rolled back');
  assert(e.harnessModes.every(mode=>mode==='100644')&&e.harnessModes.length===4,'Watchdog harness mode changed');
- const exact=[harnessPath,e1Html,e1Css];
+ const exact=[harnessPath,e1Html,e1Css,...(bib?bibProtected:[])];
  assert(e.protectedDelta.length===exact.length&&new Set(e.protectedDelta).size===exact.length&&exact.every(p=>e.protectedDelta.includes(p)),'Integrated protected sources changed: '+e.protectedDelta.join(','));
 
  assert(e.protectedWorktreeDelta.length===0&&e.protectedIndexDelta.length===0&&e.protectedUntracked.length===0,'Uncommitted protected sources changed: '+[...e.protectedWorktreeDelta,...e.protectedIndexDelta,...e.protectedUntracked].join(','));
@@ -122,6 +189,7 @@ export function collectCorrectionLocalIntegratedEvidence(){
  const p='plataforma/corretor-v2.html';
  const blobs=fn=>Object.fromEntries(Object.keys(pins).map(p=>[p,fn(p)]));
  return {
+  bib:isBibAccessSuccessor()?collectBibAccessEvidence():null,
   squashParents:git('rev-list','--parents','-n','1',squash),
   baseAncestor:ancestor(base,squash),squashAncestor:ancestor(squash,'HEAD'),
   historicalDelta:diffNames(base,squash),historicalProtectedDelta:diffNames(base,squash,historicProtected),
