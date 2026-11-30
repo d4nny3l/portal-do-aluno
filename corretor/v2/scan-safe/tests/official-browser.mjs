@@ -103,6 +103,13 @@ export function assertWebkitDelivery(report){
  assert.ok(advanced?.video?.receivedFrames>first.video.receivedFrames,'historical native frame progression missing');
  assert.equal(advanced.fixture?.producer,'manual-raf');
  const find=(state,step)=>trace.find(x=>x.state===state&&x.step===step);
+ const prep=find('MEDIA','webkit-scroll-preparation'),dom=find('END','dom'),acquire=find('BEGIN','getUserMedia');
+ assert.equal(trace.filter(x=>x.step==='webkit-scroll-preparation').length,1,'one WebKit scroll preparation required');
+ assert.ok(trace.indexOf(dom)<trace.indexOf(prep)&&trace.indexOf(prep)<trace.indexOf(acquire),'WebKit scroll must follow stage activation and precede acquisition');
+ const scroll=prep?.scroll;
+ assert.ok(scroll&&scroll.viewportWidth===390&&scroll.viewportHeight===844&&scroll.beforeX===0&&scroll.beforeY===0&&scroll.afterX===0&&scroll.afterY===78&&scroll.explicitRaf===0&&scroll.behavior==='instant','invalid WebKit condition B position or preparation');
+ assert.ok(Number.isFinite(scroll.begin)&&Number.isFinite(scroll.end)&&scroll.end>=scroll.begin,'invalid WebKit scroll timestamps');
+ assert.equal(acquire?.snapshot?.layout?.scrollY,78,'WebKit acquisition must begin at scrollY 78');
  const desk=find('MEDIA','first-native-frame'),paint=find('MEDIA','post-paint-native-count'),card=find('MEDIA','native-frame-progress');
  const play=find('MEDIA','play-resolved'),shownCard=find('END','fixture.show'),playEnd=find('END','video.play');
  const order=[play,desk,playEnd,find('BEGIN','fixture.show'),shownCard,paint,card,find('BEGIN','grade-dom')].map(x=>trace.indexOf(x));
@@ -292,7 +299,7 @@ export async function prepareHistoricalBaseline(input){
   const stream=v?.srcObject??acquired;
   const rect=e=>{const r=e?.getBoundingClientRect?.();return r?{x:r.x,y:r.y,width:r.width,height:r.height,inViewport:r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth,display:getComputedStyle(e).display,visibility:getComputedStyle(e).visibility}:null;};
   const snapshot={visibilityState:document.visibilityState,hasFocus:document.hasFocus(),
-   ...(isolated?{layout:{stage:rect(v?.parentElement),video:rect(v),producer:rect(window.__scanFixture?.canvasElement?.()),userActivation:navigator.userActivation?.isActive??null}}:{}),
+   ...(isolated?{layout:{stage:rect(v?.parentElement),video:rect(v),producer:rect(window.__scanFixture?.canvasElement?.()),userActivation:navigator.userActivation?.isActive??null,scrollY:window.scrollY}}:{}),
    video:v?{readyState:v.readyState,networkState:v.networkState,paused:v.paused,muted:v.muted,
     autoplay:v.autoplay,playsInline:v.playsInline,videoWidth:v.videoWidth,videoHeight:v.videoHeight,
     hasSrcObject:!!v.srcObject,errorCode:v.error?.code??null,...(isolated?{receivedFrames:received(),currentTime:v.currentTime}: {})}:null,
@@ -310,6 +317,15 @@ export async function prepareHistoricalBaseline(input){
   document.querySelectorAll('.module-view').forEach(e=>e.classList.toggle('active',e.id==='corrigir'));
   document.getElementById('cameraStage').hidden=false;
   emit('END','dom');
+  // OMR-CI-WEBKIT-10 / REPRO-02 B: synchronous historical WebKit preparation only.
+  if(isolated){
+   const scroll={viewportWidth:window.innerWidth,viewportHeight:window.innerHeight,beforeX:window.scrollX,beforeY:window.scrollY,begin:performance.now(),behavior:'instant',explicitRaf:0};
+   if(scroll.viewportWidth!==390||scroll.viewportHeight!==844||scroll.beforeX!==0||scroll.beforeY!==0)throw Error('WebKit condition B initial viewport or position mismatch');
+   window.scrollTo({left:0,top:78,behavior:'instant'});
+   scroll.afterX=window.scrollX;scroll.afterY=window.scrollY;scroll.end=performance.now();
+   emit('MEDIA','webkit-scroll-preparation',{scroll});
+   if(scroll.afterX!==0||scroll.afterY!==78||window.scrollY!==78)throw Error('WebKit condition B scroll position not attained');
+  }
   emit('BEGIN','getUserMedia');
   acquired=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
   emit('END','getUserMedia');
@@ -435,7 +451,7 @@ report.baselineReference.fixtureSha256=await op('reference-fixture-hash',async()
     if(!text.startsWith(prefix))return;
     const item=JSON.parse(text.slice(prefix.length));
     baselineTrace.push(item);
-    event(item.state,'baseline:'+item.step,{snapshot:item.snapshot,...(item.image?{image:item.image}:{}),...(item.content?{content:item.content}:{})});
+    event(item.state,'baseline:'+item.step,{snapshot:item.snapshot,...(item.image?{image:item.image}:{}),...(item.content?{content:item.content}:{}),...(item.scroll?{scroll:item.scroll}:{})});
    };
    before.on('console',onBaselineConsole);
    try{

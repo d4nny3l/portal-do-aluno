@@ -82,10 +82,12 @@ const regions=[[132,112,200,170],[800,112,868,170],[132,1090,200,1163],[800,1090
 const deskPoints=[[200,200],[500,200],[800,200],[200,800],[500,800],[800,800]];
 const brightPoints=[[250,220],[500,220],[750,220],[250,850],[500,850],[750,850]];
 const contentFixture=scene=>({source:'video-consumer',scene,width:1000,height:1500,patchSize:8,patches:(scene==='desk'?deskPoints:[...regions.map(([x,y])=>[x+8,y+8]),...brightPoints]).map(([x,y],i)=>{const expected=scene==='desk'?[37,51,67]:i<6?[0,0,0]:[250,250,250];return {x,y,expected,observed:[...expected]};})});
+const scrollEvidence=()=>({state:'MEDIA',step:'webkit-scroll-preparation',scroll:{viewportWidth:390,viewportHeight:844,beforeX:0,beforeY:0,afterX:0,afterY:78,begin:0,end:1,behavior:'instant',explicitRaf:0}});
 const isolatedTrace=()=>{
  const trace=completedBaseline(),show=trace.splice(6,4),played=trace.find(x=>x.state==='END'&&x.step==='video.play');
  const snap=(receivedFrames,imageLoaded)=>({video:{receivedFrames,readyState:3,videoWidth:1000,videoHeight:1500,paused:false},fixture:{draws:3,frameRequests:2,producer:'manual-raf',imageLoaded}});
  played.snapshot=snap(1,false);
+ const acquire=trace.find(x=>x.state==='BEGIN'&&x.step==='getUserMedia');acquire.snapshot={layout:{scrollY:78}};trace.splice(trace.indexOf(acquire),0,scrollEvidence());
  trace.splice(trace.indexOf(played),0,{state:'MEDIA',step:'play-resolved'},{state:'MEDIA',step:'first-native-frame',snapshot:snap(1,false),content:contentFixture('desk')});
  trace.splice(trace.indexOf(played)+1,0,...show,{state:'MEDIA',step:'post-paint-native-count',snapshot:snap(2,true)},{state:'BEGIN',step:'card-frame'},{state:'MEDIA',step:'native-frame-progress',snapshot:snap(3,true),content:contentFixture('card')},{state:'END',step:'card-frame'});
  return trace;
@@ -226,7 +228,7 @@ test('WEBKIT-08 fail closed without actual native frame progression and ended ma
 
 // WEBKIT-09 executes the exact page function in a VM. Controlled synthetic video
 // and reference raster are counterexamples, not evidence of actual browser frames.
-function handshakeProbe({decodeDelay=0,stall}={}){
+function handshakeProbe({decodeDelay=0,stall,wrongScroll=false,initialY=0,width=390}={}){
  const records=[],actions=[],listeners=new Map(),never=()=>new Promise(()=>{});let count=0,ticks=0,scene='desk',imageLoaded=false;
  const stream={active:true,getTracks:()=>[{kind:'video',readyState:'live',enabled:true,muted:false}]};
  const video={srcObject:null,readyState:0,networkState:2,paused:true,muted:true,autoplay:true,playsInline:true,videoWidth:0,videoHeight:0,
@@ -238,7 +240,8 @@ function handshakeProbe({decodeDelay=0,stall}={}){
  const rgba=(x,y,w,h,which)=>{const data=new Uint8ClampedArray(w*h*4);for(let j=0;j<h;j++)for(let i=0;i<w;i++){const rgb=which==='desk'?[37,51,67]:which==='incompatible'?[128,128,128]:black(x+i,y+j)?[0,0,0]:[250,250,250];const k=(j*w+i)*4;data.set([...rgb,255],k);}return {data};};
  const fixture={frameEvidence:()=>({draws:3,frameRequests:2,producer:'manual-raf',imageLoaded})};
  const doc={visibilityState:'visible',hasFocus:()=>true,getElementById:id=>elements[id],body:{classList:{add:()=>actions.push('dom')}},querySelectorAll:()=>[],createElement:tag=>{assert.equal(tag,'canvas');let source;return {getContext:()=>({fillRect(){},drawImage:s=>{source=s;actions.push(s===video?'consumer-read':'reference-read');},getImageData:(x,y,w,h)=>rgba(x,y,w,h,source===video?scene:'card')})};}};
- const context={document:doc,navigator:{mediaDevices:{getUserMedia:async()=>{actions.push('getUserMedia');return stream;}}},window:{__scanFixture:fixture},fixture,offset:0,blocked:false,image:null,performance:{now:()=>ticks*33},setInterval:()=>1,clearInterval(){},setTimeout(fn){if(++ticks>12)throw Error('controlled native delivery deadline');if(stall!=='metadata-only'&&stall!=='stationary')count++;queueMicrotask(fn);},
+ const win={__scanFixture:fixture,innerWidth:width,innerHeight:844,scrollX:0,scrollY:initialY,scrollTo(options){assert.deepEqual(JSON.parse(JSON.stringify(options)),{left:0,top:78,behavior:'instant'});assert.equal(elements.cameraStage.hidden,false);actions.push('scroll');if(!wrongScroll)this.scrollY=78;}};
+ const context={document:doc,navigator:{mediaDevices:{getUserMedia:async()=>{assert.equal(win.scrollY,78);actions.push('getUserMedia');return stream;}}},window:win,fixture,offset:0,blocked:false,image:null,performance:{now:()=>ticks*33},requestAnimationFrame(){throw Error('unexpected explicit rAF')},setInterval:()=>1,clearInterval(){},setTimeout(fn){if(++ticks>12)throw Error('controlled native delivery deadline');if(stall!=='metadata-only'&&stall!=='stationary')count++;queueMicrotask(fn);},
   Image:class{constructor(){this.complete=false;this.naturalWidth=0;this.naturalHeight=0;}async decode(){actions.push('decode');for(let i=0;i<decodeDelay;i++)await Promise.resolve();this.complete=true;this.naturalWidth=900;this.naturalHeight=1273;}},
   draw:()=>{assert.ok(count>=1,'show cannot paint before native desk frame');imageLoaded=true;actions.push('draw');scene=stall==='desk-persistent'?'desk':stall==='incompatible'?'incompatible':'card';return Promise.resolve(true);},
   console:{log:line=>records.push(JSON.parse(line.slice('SALTA_BASELINE_TRACE '.length)))}};
@@ -286,4 +289,39 @@ test('WEBKIT-09 report evidence rejects wrong order, stale or incompatible consu
   r=>r.baselineDiagnostics.webkit=completedBaseline(),
   r=>r.manualCleanup.historical.tracks=['live']
  ]){const r=fixture();mutate(r);assert.throws(()=>assertCompleteReport(r));}
+});
+
+test('WEBKIT-10 exact synchronous condition B precedes acquisition and does not add an explicit wait',async()=>{
+ const p=handshakeProbe();await p.promise;
+ assert.deepEqual(p.actions.slice(0,4),['dom','scroll','getUserMedia','play']);
+ const prep=p.records.find(x=>x.step==='webkit-scroll-preparation');
+ assert.equal(prep.scroll.afterY,78);assert.equal(prep.scroll.explicitRaf,0);
+ const report=fixture();report.baselineDiagnostics.webkit=p.records;assertWebkitDelivery(report);
+ // Inspect the exact intervening implementation, not an equivalent mock.
+ const source=prepareHistoricalBaseline.toString();
+ const section=source.slice(source.indexOf("emit('END','dom');"),source.indexOf("emit('BEGIN','getUserMedia');"));
+ assert.equal((section.match(/window\.scrollTo\(/g)||[]).length,1);
+ assert.doesNotMatch(section,/\bawait\b|requestAnimationFrame|setTimeout|setInterval|new Promise/);
+});
+test('WEBKIT-10 wrong position or initial viewport blocks acquisition, grade and card',async()=>{
+ for(const options of [{wrongScroll:true},{initialY:1},{width:391}]){
+  const p=handshakeProbe(options);await assert.rejects(p.promise,/WebKit condition B/);
+  assert.ok(!p.actions.includes('getUserMedia'));assert.ok(!p.actions.includes('play'));assert.ok(!p.actions.includes('decode'));assert.equal(p.elements.cameraGrade.hidden,true);assert.equal(p.listeners.size,0);
+ }
+});
+test('WEBKIT-10 final evidence requires exact condition B position, timestamps and order',()=>{
+ const rows=r=>r.baselineDiagnostics.webkit,step=r=>rows(r).find(x=>x.step==='webkit-scroll-preparation');
+ const mutations=[
+  r=>rows(r).splice(rows(r).indexOf(step(r)),1),
+  r=>rows(r).push(step(r)),
+  r=>step(r).scroll.afterY=77,
+  r=>step(r).scroll.beforeY=1,
+  r=>step(r).scroll.viewportWidth=391,
+  r=>step(r).scroll.explicitRaf=2,
+  r=>step(r).scroll.behavior='smooth',
+  r=>step(r).scroll.end=-1,
+  r=>rows(r).find(x=>x.state==='BEGIN'&&x.step==='getUserMedia').snapshot.layout.scrollY=0,
+  r=>{const s=step(r);rows(r).splice(rows(r).indexOf(s),1);rows(r).push(s);}
+ ];
+ for(const mutate of mutations){const r=fixture();mutate(r);assert.throws(()=>assertCompleteReport(r));}
 });
