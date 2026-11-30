@@ -106,8 +106,8 @@ const grade=p.locator('.gradebook input[data-student="1"][data-item="10"]');cons
  await p.waitForTimeout(100);assert.equal(await grade.inputValue(),'7,25');assert.equal(await sel(10).inputValue(),'');
  await p.locator('#entryClass').selectOption('1');await p.waitForFunction(()=>document.querySelector('.gradebook input[data-student="1"][data-item="10"]')?.value==='4,25');assert.equal(await sel(10).inputValue(),'2');
  // Different period uses independent precision even with a reused synthetic item ID.
- await p.locator('#entryPeriod').selectOption('2');await p.waitForFunction(()=>document.querySelector('.gradebook input[data-student="1"][data-item="10"]')?.value==='7,25');assert.equal(await sel(10).inputValue(),'');
- await p.locator('#entryPeriod').selectOption('1');await p.waitForFunction(()=>document.querySelector('.gradebook input[data-student="1"][data-item="10"]')?.value==='4,25');assert.equal(await sel(10).inputValue(),'2');
+ await p.locator('#entryPeriodTabs [data-period="2"]').click();await p.waitForFunction(()=>document.querySelector('.gradebook input[data-student="1"][data-item="10"]')?.value==='7,25');assert.equal(await sel(10).inputValue(),'');
+ await p.locator('#entryPeriodTabs [data-period="1"]').click();await p.waitForFunction(()=>document.querySelector('.gradebook input[data-student="1"][data-item="10"]')?.value==='4,25');assert.equal(await sel(10).inputValue(),'2');
  assert.equal(await legacy.inputValue(),'2,345678');
  await sel(11).selectOption('0');await type('20',cell(1,11));assert.equal(await cell(1,11).inputValue(),'20');await cell(1,11).press('1');assert.equal(await cell(1,11).inputValue(),'20');await confirm(20,cell(1,11));
  await sel(13).selectOption('2');await type('255',cell(1,13));assert.equal(await cell(1,13).inputValue(),'2,55');await cell(1,13).press('6');assert.equal(await cell(1,13).inputValue(),'2,55');await confirm(2.55,cell(1,13));

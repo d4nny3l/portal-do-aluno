@@ -71,7 +71,7 @@ const attrs=s=>[...s.matchAll(/\b(?:href|data-open-section|data-admin-view|data-
 const hist='b51bfce860d851fa286dbe3581b46e77a2c51623';assert.equal(git('rev-parse',hist+'^{tree}').trim(),git('rev-parse',base+'^{tree}').trim());const wf=read('.github/workflows/test-design-salta-07.yml');assert.ok(wf.includes('ref: '+hist));assert.ok(wf.includes('node scripts/verify-design-salta-07.mjs')&&wf.includes('node scripts/verify-design-salta-07-browser.mjs'));
 // D03 / GO #7278362972: validate the exact predecessor and current seven-path delta.
 const d03Paths=["plataforma/diario-teste.html","plataforma/diario-grade-input.mjs","plataforma/tests/diario-grade-input.test.mjs","plataforma/tests/design-salta-08.test.mjs","scripts/verify-design-salta-08-browser.mjs","docs/DESIGN_SALTA_08.md","scripts/verify-design-salta-08.mjs"];
-const d03Pins=["3c47f9bbdfeadb0c6508db00087e07fcfd904b8a","5fa7d632bb1900037cf9e3efb227116591f9d81b","9d925a3fe652198b9619567bf1b2d45a39b02ca2","87470201f99a8405308d1acb244d5112203bd9a6","dd9a7ac58ae6e59697d128f9fdd7a4f0dd3396d1","2a32a0a9ef9873dfdc00ea5009e74441b5b325b6"];
+const d03Pins=["3c47f9bbdfeadb0c6508db00087e07fcfd904b8a","5fa7d632bb1900037cf9e3efb227116591f9d81b","9d925a3fe652198b9619567bf1b2d45a39b02ca2","87470201f99a8405308d1acb244d5112203bd9a6","645a534c99ccb58b354a99202bfafc39fc2fe198","2a32a0a9ef9873dfdc00ea5009e74441b5b325b6"];
 git('merge-base','--is-ancestor',approved10,'HEAD');
 assert.deepEqual(delta(approved10,'HEAD'),[...d03Paths].sort());
 const candidate=entries('HEAD'),frozen=entries(approved10);
