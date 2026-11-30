@@ -2,7 +2,7 @@
 // No event/environment rewrite, no worktree mutation and no fake passing CI.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated} from '../../../../scripts/verify-correction-local-scope.mjs';
+import {assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated} from '../../../../scripts/verify-correction-local-scope.mjs';
 const baseline=collectCorrectionLocalIntegratedEvidence();
 const validContext={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:142,head:{ref:'feat/correction-local-01'},base:{ref:'main',sha:'d5eac2f4d6c0389058ba5061bf2851ec5680f55c'}}};
 function rejects(change,pattern){const e=structuredClone(baseline);change(e);assert.throws(()=>assertCorrectionLocalIntegratedEvidence(e),pattern);}
@@ -137,3 +137,18 @@ test('OMR-CI-WEBKIT-10 retains exact handshake predecessor and rejects rollback 
  for(const key of ['protectedWorktreeDelta','protectedIndexDelta','protectedUntracked'])rejects(e=>e[key].push('corretor/v2/scan-safe/tests/official-browser.mjs'),/Uncommitted protected sources changed/);
  rejects(e=>e.protectedDelta.push('corretor/v2/scan-safe/camera.mjs'),/Integrated protected sources changed/);
 });
+
+test('COR-VIS-01 exact baseline, HTML/CSS pins, index and modes; no arbitrary visual bypass',()=>{
+ assert.equal(assertCorrectionLocalIntegratedEvidence(baseline),true);
+ rejects(e=>e.e1Ancestor=false,/COR-VIS-01 baseline/);
+ rejects(e=>e.e1BaseHtml+='<!-- changed -->',/COR-VIS-01 baseline/);
+ rejects(e=>e.e1BaseHtmlBlob='0'.repeat(40),/COR-VIS-01 baseline/);
+ rejects(e=>{e.headHtml=e.e1BaseHtml;e.worktreeHtml=e.e1BaseHtml;},/HTML rollback/);
+ for(const key of ['e1CssHead','e1CssIndex','e1CssWorktree'])rejects(e=>e[key]='0'.repeat(40),/CSS changed or rolled back/);
+ rejects(e=>e.e1HtmlIndex='0'.repeat(40),/index or mode changed/);
+ rejects(e=>e.e1Modes[4]='100755',/index or mode changed/);
+ rejects(e=>e.protectedDelta=e.protectedDelta.filter(p=>p!=='plataforma/salta-visual/corretor.css'),/Integrated protected sources changed/);
+ for(const key of ['protectedWorktreeDelta','protectedIndexDelta','protectedUntracked'])rejects(e=>e[key].push('plataforma/salta-visual/corretor.css'),/Uncommitted protected sources changed/);
+});
+
+test('COR-VIS-01 classifier is separate and exact; historical #142 still rejects E1',()=>{const event={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{head:{ref:'feat/cor-vis-01-official-corretor'},base:{ref:'main',sha:'92c812cf0ee5b1836674da80e12e05ab1253c818'}}};assert.doesNotThrow(()=>assertCorVis01Context(event));assert.throws(()=>assertHistoricalCorrectionContext(event),/Unauthorized #141 context/);for(const mutate of [x=>x.repository.full_name='other/repo',x=>x.pull_request.head.ref='other',x=>x.pull_request.base.sha='0'.repeat(40)]){const e=structuredClone(event);mutate(e);assert.throws(()=>assertCorVis01Context(e),/Unauthorized COR-VIS-01 context/);}});
