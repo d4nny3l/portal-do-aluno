@@ -7,6 +7,9 @@ on:
       - 'plataforma/salta-visual/corretor.css'
       - 'plataforma/tests/design-salta-09.test.mjs'
       - 'scripts/verify-design-salta-09*.mjs'
+      - 'scripts/verify-cor-vis-02-browser.mjs'
+      - 'scripts/verify-bib-cor-vis-02-browser.mjs'
+      - 'corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs'
       - 'scripts/verify-correction-local-scope.mjs'
       - '.github/workflows/test-design-salta-09.yml'
       - 'docs/DESIGN_SALTA_09.md'
@@ -14,6 +17,87 @@ permissions:
   contents: read
 jobs:
   design09:
+    name: Historical E1 — audited tree only
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 63f31d7e5691fe29cdebdef55b88be8c84210b3a
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exact historical E1 and published ancestry
+        run: |
+          test "$(git rev-parse HEAD)" = "63f31d7e5691fe29cdebdef55b88be8c84210b3a"
+          test "$(git rev-parse HEAD^{tree})" = "fa0b9011ad3b19831b13a6f42bc71954ba2c65e8"
+          test "$(git rev-parse 6733f90d471e3db55695bf319946fec454a40295^{tree})" = "$(git rev-parse HEAD^{tree})"
+          git merge-base --is-ancestor HEAD 6733f90d471e3db55695bf319946fec454a40295
+          git merge-base --is-ancestor 6733f90d471e3db55695bf319946fec454a40295 "${{ github.event.pull_request.head.sha }}"
+          node --check scripts/verify-design-salta-09.mjs
+          node --check scripts/verify-design-salta-09-browser.mjs
+          node scripts/verify-design-salta-09.mjs
+      - name: Historical E1 regression and original permanent guard
+        run: |
+          node --test corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs
+          node --test corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs
+      - name: Browser dependencies
+        run: |
+          npm install --no-save --no-package-lock playwright@1.65.1 axe-core
+          npx playwright install --with-deps chromium webkit
+          if ! command -v pdftoppm >/dev/null; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
+      - name: Historical E1 before and after real UI and print
+        run: |
+          mkdir -p "$RUNNER_TEMP/salta-e1-before"
+          git archive 92c812cf0ee5b1836674da80e12e05ab1253c818 | tar -x -C "$RUNNER_TEMP/salta-e1-before"
+          SALTA_BASE_DIR="$RUNNER_TEMP/salta-e1-before" node scripts/verify-design-salta-09-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: design-salta-09-historical-e1-evidence
+          path: design-salta-09-evidence/
+  cor-vis-02-historical:
+    name: Historical COR-VIS-02 — audited artifact, not candidate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d3dc1cbc8d9b117d316c9d4f2d84f6b67f2cff03
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify historical tree, runner and authentic evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "d3dc1cbc8d9b117d316c9d4f2d84f6b67f2cff03"
+          test "$(git rev-parse HEAD^{tree})" = "57ac6ae1221d5b6fbd11bea522ccfa7c910da7aa"
+          test "$(git rev-parse HEAD:scripts/verify-cor-vis-02-browser.mjs)" = "9f7e1ec378113f43b02cd6051116f6938ccb2222"
+          git merge-base --is-ancestor HEAD d57fda7cb48719ad39a27ff6a9d8a635cb2282b5
+          git merge-base --is-ancestor d57fda7cb48719ad39a27ff6a9d8a635cb2282b5 "${{ github.event.pull_request.head.sha }}"
+          mkdir -p "$RUNNER_TEMP/cor-vis-02-historical"
+          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" "https://api.github.com/repos/d4nny3l/portal-do-aluno/actions/artifacts/15433690062/zip" --output "$RUNNER_TEMP/cor-vis-02-historical/original.zip"
+          echo "ab51c7e73b7b13b9ab03ceccd6502f78f656a6e130f5fbbc3e6f42aab497dd24  $RUNNER_TEMP/cor-vis-02-historical/original.zip" | sha256sum --check
+          unzip -t "$RUNNER_TEMP/cor-vis-02-historical/original.zip"
+          unzip -p "$RUNNER_TEMP/cor-vis-02-historical/original.zip" browser.json > "$RUNNER_TEMP/cor-vis-02-historical/browser.json"
+          python3 - "$RUNNER_TEMP/cor-vis-02-historical/browser.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r['head']=='d3dc1cbc8d9b117d316c9d4f2d84f6b67f2cff03' and r['base']=='6733f90d471e3db55695bf319946fec454a40295'
+          assert len(r['cases'])==20 and len(r['comparisons'])==10 and all(x['pass'] for x in r['comparisons'])
+          assert r['synthetic'] and r['productionRequests']==r['blockedExternalRequests']==0 and not r['failures']
+          print('Historical COR-VIS-02 artifact verified — no claim this is the integrated candidate')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cor-vis-02-historical-audited-evidence
+          path: ${{ runner.temp }}/cor-vis-02-historical/
+  bib-cor-vis-02:
+    name: BIB-172 + COR-VIS-02 — integrated candidate, real menu and catalog
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,44 +108,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Exact candidate and protected scope
+      - name: Exact integrated paths, successor guard and syntax
         run: |
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          node --check scripts/verify-design-salta-09.mjs
-          node --check scripts/verify-design-salta-09-browser.mjs
-          if [ "$GITHUB_HEAD_REF" = "feat/bib-acesso-172" ]; then
-            node --input-type=module -e "import {verifyBibAccessScope} from './scripts/verify-correction-local-scope.mjs'; verifyBibAccessScope()"
-            git worktree add --detach "$RUNNER_TEMP/salta-e1-audited" 63f31d7e5691fe29cdebdef55b88be8c84210b3a
-            test "$(git -C "$RUNNER_TEMP/salta-e1-audited" rev-parse HEAD^{tree})" = "$(git rev-parse 6733f90d471e3db55695bf319946fec454a40295^{tree})"
-            (cd "$RUNNER_TEMP/salta-e1-audited" && node scripts/verify-design-salta-09.mjs && node --test plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs)
-          else
-            node scripts/verify-design-salta-09.mjs
-          fi
-      - name: Candidate regression and permanent guard
+          node --check scripts/verify-correction-local-scope.mjs
+          node --check scripts/verify-cor-vis-02-browser.mjs
+          node --check scripts/verify-bib-cor-vis-02-browser.mjs
+          node --input-type=module -e "import {verifyBibAccessScope} from './scripts/verify-correction-local-scope.mjs'; verifyBibAccessScope()"
+          git diff --check d57fda7cb48719ad39a27ff6a9d8a635cb2282b5 HEAD
+      - name: Candidate regressions and permanent guard
         run: |
           node --test corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs
           node --test corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs
       - name: Browser dependencies
         run: |
-          npm install --no-save --no-package-lock playwright@1.65.1 axe-core
+          npm install --no-save --no-package-lock playwright@1.65.1
           npx playwright install --with-deps chromium webkit
-          if ! command -v pdftoppm >/dev/null; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
-      - name: Before and after real UI and print
+      - name: Real Corretor before and after — Chromium and WebKit
         run: |
-          mkdir -p "$RUNNER_TEMP/salta-e1-before"
-          git archive 92c812cf0ee5b1836674da80e12e05ab1253c818 | tar -x -C "$RUNNER_TEMP/salta-e1-before"
-          if [ "$GITHUB_HEAD_REF" = "feat/bib-acesso-172" ]; then
-            # Historical matrix only. Candidate tests ran in the actual checkout above.
-            mkdir -p "$GITHUB_WORKSPACE/design-salta-09-evidence"
-            trap 'cp -a "$RUNNER_TEMP/salta-e1-audited/design-salta-09-evidence/." "$GITHUB_WORKSPACE/design-salta-09-evidence/"' EXIT
-            cd "$RUNNER_TEMP/salta-e1-audited"
-            npm install --no-save --no-package-lock playwright@1.65.1 axe-core
-            SALTA_BASE_DIR="$RUNNER_TEMP/salta-e1-before" node scripts/verify-design-salta-09-browser.mjs
-          else
-            SALTA_BASE_DIR="$RUNNER_TEMP/salta-e1-before" node scripts/verify-design-salta-09-browser.mjs
-          fi
+          mkdir -p "$RUNNER_TEMP/salta-cor-vis-02-before"
+          git archive 6733f90d471e3db55695bf319946fec454a40295 | tar -x -C "$RUNNER_TEMP/salta-cor-vis-02-before"
+          COR_VIS_02_BASE_DIR="$RUNNER_TEMP/salta-cor-vis-02-before" node scripts/verify-bib-cor-vis-02-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: design-salta-09-evidence
-          path: design-salta-09-evidence/
+          name: bib-cor-vis-02-integrated-candidate-evidence
+          path: bib-cor-vis-02-evidence/

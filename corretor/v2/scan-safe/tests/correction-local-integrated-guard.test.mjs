@@ -2,7 +2,7 @@
 // No event/environment rewrite, no worktree mutation and no fake passing CI.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated,assertBibAccessEvidence,isBibAccessSuccessor} from '../../../../scripts/verify-correction-local-scope.mjs';
+import {assertCorVis02Context,assertCorVis02Delta,expectedCorVis02Html,expectedCorVis02Css,assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated,expectedBibAccessHtml,assertBibAccessEvidence,isBibAccessSuccessor,BIB_ACCESS_BASE} from '../../../../scripts/verify-correction-local-scope.mjs';
 const baseline=collectCorrectionLocalIntegratedEvidence();
 const validContext={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:142,head:{ref:'feat/correction-local-01'},base:{ref:'main',sha:'d5eac2f4d6c0389058ba5061bf2851ec5680f55c'}}};
 function rejects(change,pattern){const e=structuredClone(baseline);change(e);assert.throws(()=>assertCorrectionLocalIntegratedEvidence(e),pattern);}
@@ -153,10 +153,54 @@ test('COR-VIS-01 exact baseline, HTML/CSS pins, index and modes; no arbitrary vi
 
 test('COR-VIS-01 classifier is separate and exact; historical #142 still rejects E1',()=>{const event={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{head:{ref:'feat/cor-vis-01-official-corretor'},base:{ref:'main',sha:'92c812cf0ee5b1836674da80e12e05ab1253c818'}}};assert.doesNotThrow(()=>assertCorVis01Context(event));assert.throws(()=>assertHistoricalCorrectionContext(event),/Unauthorized #141 context/);for(const mutate of [x=>x.repository.full_name='other/repo',x=>x.pull_request.head.ref='other',x=>x.pull_request.base.sha='0'.repeat(40)]){const e=structuredClone(event);mutate(e);assert.throws(()=>assertCorVis01Context(e),/Unauthorized COR-VIS-01 context/);}});
 
+test('COR-VIS-02 exact E1 successor, historical tree and cache/surface transformations',()=>{
+ const visual=expectedCorVis02Html(baseline.cv2HistoricalHtml);
+ assert.equal(visual,baseline.bib.publishedHtml);
+ assert.equal(expectedBibAccessHtml(visual),baseline.headHtml);
+ assert.equal(expectedCorVis02Html(baseline.bib.previousBibHtml),baseline.headHtml);
+ assert.equal(expectedCorVis02Css(baseline.cv2HistoricalCss),baseline.cv2HeadCss);
+ assert.throws(()=>expectedCorVis02Html(baseline.headHtml),/Invalid COR-VIS-02 HTML slot/);
+ assert.throws(()=>expectedCorVis02Css(baseline.cv2HeadCss),/Invalid COR-VIS-02 CSS slot/);
+ assert.throws(()=>expectedCorVis02Html(baseline.cv2HistoricalHtml+baseline.cv2HistoricalHtml),/Invalid COR-VIS-02 HTML slot/);
+ assert.throws(()=>expectedCorVis02Css(baseline.cv2HistoricalCss+baseline.cv2HistoricalCss),/Invalid COR-VIS-02 CSS slot/);
+ for(const key of ['cv2BaseTree','cv2AuditTree','cv2Parents'])rejects(e=>e[key]='0'.repeat(40),/published E1 ancestry\/tree/);
+ rejects(e=>e.cv2Ancestor=false,/published E1 ancestry\/tree/);
+ for(const key of ['cv2HistoricalCssBlob','cv2HistoricalHtmlBlob'])rejects(e=>e[key]='0'.repeat(40),/historical E1 pins/);
+ rejects(e=>e.cv2HistoricalModes[0]='100755',/historical E1 pins/);
+ rejects(e=>e.cv2HistoricalHtml+='<!-- altered -->',/historical E1 pins/);
+ for(const key of ['headHtml','worktreeHtml']){
+  rejects(e=>e[key]=e.cv2HistoricalHtml,/HTML rollback/);
+  rejects(e=>e[key]+='<!-- altered -->',/HTML rollback/);
+ }
+ for(const key of ['cv2HeadCss','cv2WorktreeCss']){
+  rejects(e=>e[key]=e.cv2HistoricalCss,/CSS transformation changed or rolled back/);
+  rejects(e=>e[key]+='body{color:red}',/CSS transformation changed or rolled back/);
+ }
+ for(const key of ['e1CssHead','e1CssIndex','e1CssWorktree'])rejects(e=>e[key]=e.cv2HistoricalCssBlob,/CSS changed or rolled back/);
+ rejects(e=>e.e1HtmlIndex=e.cv2HistoricalHtmlBlob,/index or mode changed/);
+ for(const key of ['headBlobs','worktreeBlobs'])rejects(e=>e[key]['plataforma/corretor-v2.html']=e.cv2HistoricalHtmlBlob,/module changed or rolled back/);
+ for(const key of ['protectedWorktreeDelta','protectedIndexDelta','protectedUntracked'])rejects(e=>e[key].push('plataforma/corretor-v2.html'),/Uncommitted protected sources changed/);
+});
+test('COR-VIS-02 classifier requires exact repository, branch, base and seven unique paths',()=>{
+ const event={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{head:{ref:'fix/cor-vis-02-mobile-overlay'},base:{ref:'main',sha:'6733f90d471e3db55695bf319946fec454a40295'}}};
+ assert.doesNotThrow(()=>assertCorVis02Context(event));assert.throws(()=>assertCorVis01Context(event),/Unauthorized COR-VIS-01 context/);assert.throws(()=>assertHistoricalCorrectionContext(event),/Unauthorized #141 context/);
+ for(const mutate of [x=>x.repository.full_name='other/repo',x=>x.pull_request.head.ref='other',x=>x.pull_request.base.ref='other',x=>x.pull_request.base.sha='0'.repeat(40)]){const e=structuredClone(event);mutate(e);assert.throws(()=>assertCorVis02Context(e),/Unauthorized COR-VIS-02 context/);}
+ const paths=['plataforma/corretor-v2.html','plataforma/salta-visual/corretor.css','scripts/verify-correction-local-scope.mjs','corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs','scripts/verify-cor-vis-02-browser.mjs','.github/workflows/test-design-salta-09.yml','plataforma/tests/design-salta-09.test.mjs'];
+ assert.doesNotThrow(()=>assertCorVis02Delta(paths));
+ for(const bad of [paths.slice(1),[...paths,'salta-theme.css'],[...paths.slice(1),paths[1]]])assert.throws(()=>assertCorVis02Delta(bad),/Unauthorized COR-VIS-02 delta/);
+});
+
 test('BIB-172 nominal successor: exact ancestry, deltas, blobs/modes and dirty checkout fail closed',()=>{
  assert.ok(isBibAccessSuccessor());assert.equal(assertBibAccessEvidence(baseline.bib),true);
  for(const mutate of [
   e=>e.baseAncestor=false,e=>e.e1TreeEquivalent=false,e=>e.e1Ancestor=false,
+  e=>e.previousBibAncestor=false,e=>e.publishedTree='0'.repeat(40),e=>e.previousBibTree='0'.repeat(40),e=>e.publishedParents='0'.repeat(40),e=>e.auditTree='0'.repeat(40),
+  e=>e.fromPreviousBib.pop(),e=>e.fromE1.push('unapproved.mjs'),
+  e=>e.publishedHtml+='<!-- changed -->',e=>e.previousBibHtml+='<!-- changed -->',
+  e=>e.head['plataforma/salta-visual/corretor.css']='100644 blob '+'0'.repeat(40),
+  e=>e.head['scripts/verify-cor-vis-02-browser.mjs']='100644 blob '+'0'.repeat(40),
+  e=>e.index['plataforma/corretor-v2.html']='100644 '+'0'.repeat(40)+' 0',
+  e=>e.worktree['plataforma/corretor-v2.html']='100644 blob '+'0'.repeat(40),
   e=>e.delta.pop(),e=>e.delta.push('corretor/v2/omr/reader.mjs'),
   e=>e.head['assessments-service/worker.mjs']='100644 blob '+ '0'.repeat(40),
   e=>e.head['plataforma/avaliacoes-biblioteca.mjs']='100755 blob '+ '0'.repeat(40),
@@ -164,4 +208,13 @@ test('BIB-172 nominal successor: exact ancestry, deltas, blobs/modes and dirty c
   e=>e.worktreeDelta.push('corretor/v2/omr/reader.mjs'),
   e=>e.untracked.push('unapproved.mjs')
  ]){const e=structuredClone(baseline.bib);mutate(e);assert.throws(()=>assertBibAccessEvidence(e),/BIB-172/);}
+});
+
+test('BIB-172 + COR-VIS-02: either cache rollback or repeated transform fails closed',()=>{
+ const e=structuredClone(baseline);assert.equal(isBibAccessSuccessor(),true);
+ assert.equal(BIB_ACCESS_BASE,'d57fda7cb48719ad39a27ff6a9d8a635cb2282b5');
+ for(const html of [e.bib.publishedHtml,e.bib.previousBibHtml]){
+  rejects(x=>x.headHtml=html,/HTML rollback/);rejects(x=>x.worktreeHtml=html,/HTML rollback/);
+ }
+ assert.throws(()=>expectedBibAccessHtml(e.headHtml),/BIB-172 HTML cache-bust slot/);
 });

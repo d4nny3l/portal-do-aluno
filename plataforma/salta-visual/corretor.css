@@ -11,6 +11,7 @@ body.professor-layout.salta9-corretor .teacher-shell-topbar{background:#17324D;b
 .salta9-corretor .teacher-shell-brand-mark{background:transparent;box-shadow:none;border-color:transparent}
 body.salta9-corretor .teacher-shell-toggle{color:white!important;background:#17324D!important;border-color:#BBC7D2!important;box-shadow:none!important}
 body.salta9-corretor .teacher-shell-home{background:white!important;color:#17324D!important;border-color:#BBC7D2!important;border-radius:11px!important;box-shadow:none!important;font-family:SaltaInter,Arial,sans-serif}
+body.salta9-corretor.professor-layout .teacher-shell-overlay{background-color:rgba(23,50,77,.24)!important}
 body.professor-layout.salta9-corretor .teacher-shell-sidebar{background:white;border-color:#BBC7D2}
 .salta9-corretor .teacher-shell-sidebar :is(a,p,small,strong){color:#516579;font-family:SaltaInter,Arial,sans-serif}
 .salta9-corretor .teacher-shell-sidebar a{color:#17324D;border-radius:11px}
