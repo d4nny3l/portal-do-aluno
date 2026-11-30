@@ -71,13 +71,19 @@ const historicProtected=['corretor/v2/omr','corretor/v2/scan-safe',':(exclude)co
 // Freeze full integrated optical/assessment trees, backend, presentation and
 // private-library transport. Only the two explicitly authorized test files
 // may evolve in this protected subtree; the guard itself is outside it.
-const integratedProtected=['corretor/v2','laboratorio','auth-worker','stats-worker','assessments-service','plataforma/corretor-v2.html','plataforma/corretor-v2.css','plataforma/avaliacoes-biblioteca.mjs','plataforma/avaliacoes-biblioteca.css',':(exclude)corretor/v2/scan-safe/tests/protected-sources.test.mjs',':(exclude)corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs'];
+const integratedProtected=['plataforma/salta-visual/corretor.css','corretor/v2','laboratorio','auth-worker','stats-worker','assessments-service','plataforma/corretor-v2.html','plataforma/corretor-v2.css','plataforma/avaliacoes-biblioteca.mjs','plataforma/avaliacoes-biblioteca.css',':(exclude)corretor/v2/scan-safe/tests/protected-sources.test.mjs',':(exclude)corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs'];
 const list=(...args)=>git(...args).split('\0').filter(Boolean);
 const diffNames=(a,b,paths=[])=>list('diff','--no-ext-diff','--no-renames','--name-only','-z',a,b,'--',...paths);
 const ancestor=(a,b)=>{try{git('merge-base','--is-ancestor',a,b);return true}catch(e){if(e.status===1)return false;throw e}};
 const blobAt=(rev,p)=>git('rev-parse',rev+':'+p);
 const fileBlob=p=>git('hash-object','--no-filters','--',p);
 const show=(rev,p)=>execFileSync('git',['show',rev+':'+p],{cwd:root,encoding:'utf8'});
+export function expectedCorVis01Html(html){
+ const slots=[['<link rel="icon" href="../favicon.svg">','<link rel="icon" href="../favicon.svg?v=bbcfd862">'],['</head><body class="professor-layout">','<link rel="stylesheet" href="./salta-visual/corretor.css?v=20261130e1" media="screen">\n</head><body class="professor-layout salta9-corretor">']];
+ for(const [from,to] of slots){assert(html.split(from).length===2,'Invalid E1 slot '+from);html=html.replace(from,to);}
+ return html;
+}
+const e1Base='92c812cf0ee5b1836674da80e12e05ab1253c818',e1Html='plataforma/corretor-v2.html',e1Css='plataforma/salta-visual/corretor.css',e1HtmlPin='6c2d97a6da9826a86049974a10b53b675ab95f0d',e1CssPin='69fa34f576e5598b72078a6d4fbe06e8f4418b23';
 // Pure evidence validation for isolated counterexamples. The production
 // entry point always collects its own evidence from the actual checkout.
 export function assertCorrectionLocalIntegratedEvidence(e){
@@ -86,10 +92,15 @@ export function assertCorrectionLocalIntegratedEvidence(e){
  assert(e.historicalProtectedDelta.length===0,'Protected optical/camera/backend sources changed in historical #141 delta');
  const expected=expectedCorrectionLocalHtml(e.baseHtml);
  assert(e.squashHtml===expected,'Integrated squash HTML differs from approved correction slots');
- assert(e.headHtml===expected&&e.worktreeHtml===expected,'Integrated correction HTML rollback or unauthorized slot change');
+ const visual=expectedCorVis01Html(expected);
+ assert(e.e1Ancestor&&e.e1BaseHtml===expected&&e.e1BaseHtmlBlob===pins[e1Html],'Invalid COR-VIS-01 baseline ancestry or historical HTML pin');
+ assert(e.headHtml===visual&&e.worktreeHtml===visual,'Integrated correction HTML rollback or unauthorized slot change');
+ assert(e.e1CssHead===e1CssPin&&e.e1CssIndex===e1CssPin&&e.e1CssWorktree===e1CssPin,'COR-VIS-01 CSS changed or rolled back');
+ assert(e.e1HtmlIndex===e1HtmlPin&&e.e1Modes.length===5&&e.e1Modes.every(x=>x==='100644'),'COR-VIS-01 index or mode changed');
  for(const [p,pin] of Object.entries(pins)){
   assert(e.squashBlobs[p]===pin,'Invalid #141 squash pin: '+p);
-  assert(e.headBlobs[p]===pin&&e.worktreeBlobs[p]===pin,'Integrated correction module changed or rolled back: '+p);
+  const current=p===e1Html?e1HtmlPin:pin;
+  assert(e.headBlobs[p]===current&&e.worktreeBlobs[p]===current,'Integrated correction module changed or rolled back: '+p);
  }
  assert(e.harnessAnchorAncestor&&e.harnessSquashBlob===harnessOld&&e.harnessAnchorBlob===harnessOld,'Invalid watchdog historical harness pin or ancestry');
  assert(e.baselineDiagnosticAnchorAncestor&&e.baselineDiagnosticAnchorBlob===watchdogHarness&&e.baselineDiagnosticAnchorMode==='100644','Invalid CI-WEBKIT-BASELINE-01 historical watchdog pin or ancestry');
@@ -101,8 +112,8 @@ export function assertCorrectionLocalIntegratedEvidence(e){
  assert(e.webkit10AnchorAncestor&&e.webkit10AnchorBlob===handshakeHarness&&e.webkit10AnchorMode==='100644','Invalid OMR-CI-WEBKIT-10 handshake predecessor pin or ancestry');
  assert(e.harnessHeadBlob===harnessApproved&&e.harnessIndexBlob===harnessApproved&&e.harnessWorktreeBlob===harnessApproved,'Watchdog harness changed or rolled back');
  assert(e.harnessModes.every(mode=>mode==='100644')&&e.harnessModes.length===4,'Watchdog harness mode changed');
- const unexpected=e.protectedDelta.filter(p=>p!==harnessPath);
- assert(e.protectedDelta.filter(p=>p===harnessPath).length===1&&unexpected.length===0,'Integrated protected sources changed: '+e.protectedDelta.join(','));
+ const exact=[harnessPath,e1Html,e1Css];
+ assert(e.protectedDelta.length===exact.length&&new Set(e.protectedDelta).size===exact.length&&exact.every(p=>e.protectedDelta.includes(p)),'Integrated protected sources changed: '+e.protectedDelta.join(','));
 
  assert(e.protectedWorktreeDelta.length===0&&e.protectedIndexDelta.length===0&&e.protectedUntracked.length===0,'Uncommitted protected sources changed: '+[...e.protectedWorktreeDelta,...e.protectedIndexDelta,...e.protectedUntracked].join(','));
  return true;
@@ -114,6 +125,7 @@ export function collectCorrectionLocalIntegratedEvidence(){
   squashParents:git('rev-list','--parents','-n','1',squash),
   baseAncestor:ancestor(base,squash),squashAncestor:ancestor(squash,'HEAD'),
   historicalDelta:diffNames(base,squash),historicalProtectedDelta:diffNames(base,squash,historicProtected),
+  e1Ancestor:ancestor(squash,e1Base)&&ancestor(e1Base,'HEAD'),e1BaseHtml:show(e1Base,p),e1BaseHtmlBlob:blobAt(e1Base,p),e1CssHead:blobAt('HEAD',e1Css),e1CssIndex:git('rev-parse',':'+e1Css),e1CssWorktree:fileBlob(e1Css),e1HtmlIndex:git('rev-parse',':'+e1Html),e1Modes:[git('ls-tree',e1Base,'--',e1Html),git('ls-tree','HEAD','--',e1Html),git('ls-tree','HEAD','--',e1Css),git('ls-files','--stage','--',e1Html),git('ls-files','--stage','--',e1Css)].map(x=>x.split(' ')[0]),
   baseHtml:show(base,p),squashHtml:show(squash,p),headHtml:show('HEAD',p),worktreeHtml:read(p),
   squashBlobs:blobs(p=>blobAt(squash,p)),headBlobs:blobs(p=>blobAt('HEAD',p)),worktreeBlobs:blobs(fileBlob),
   // The historical anchor proves provenance; the current HEAD must descend from #141's squash, not a pre-merge PR commit that a later squash discards.
@@ -139,4 +151,25 @@ export function verifyCorrectionLocalIntegrated(){
  return true;
 }
 
-if(process.argv[1]===fileURLToPath(import.meta.url)){try{verifyCorrectionLocalScope()}catch(e){console.error('Not correction-local scope:',e.message);process.exitCode=1}}
+// E1 is a separate nominal classifier for existing library/PDF CI routing.
+// The historical #142 classifier and authorization above remain unchanged.
+export function assertCorVis01Context(event){
+ const pr=event?.pull_request;
+ assert(event?.repository?.full_name==='d4nny3l/portal-do-aluno'&&pr?.head?.ref==='feat/cor-vis-01-official-corretor'&&pr?.base?.ref==='main'&&pr?.base?.sha===e1Base,'Unauthorized COR-VIS-01 context');
+}
+export function verifyCorVis01Scope(event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'))){
+ assertCorVis01Context(event);assert(git('rev-parse','HEAD')===event.pull_request.head.sha,'Foreign E1 HEAD');
+ assert(ancestor(e1Base,'HEAD'),'E1 base ancestry');
+ const exact=["plataforma/corretor-v2.html","plataforma/salta-visual/corretor.css","scripts/verify-correction-local-scope.mjs","corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs",".github/workflows/test-design-salta-08.yml",".github/workflows/test-design-salta-09.yml","scripts/verify-design-salta-09.mjs","scripts/verify-design-salta-09-browser.mjs","plataforma/tests/design-salta-09.test.mjs","docs/DESIGN_SALTA_09.md"];
+ const actual=diffNames(e1Base,'HEAD');
+ assert(actual.length===exact.length&&new Set(actual).size===exact.length&&exact.every(p=>actual.includes(p)),'Unauthorized COR-VIS-01 delta');
+ for(const p of exact)assert(git('ls-tree','HEAD','--',p).startsWith('100644 blob '),'Unauthorized E1 mode '+p);
+ assert(!git('diff','--name-only','HEAD','--')&&!git('ls-files','--others','--exclude-standard'),'Uncommitted E1 candidate');
+ assert(verifyCorrectionLocalIntegrated()===true,'E1 protected integrity missing');
+ console.log('COR-VIS-01 exact E1 scope PASS — no historical classifier relaxation');
+ return true;
+}
+if(process.argv[1]===fileURLToPath(import.meta.url)){try{
+ const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
+ if(event?.pull_request?.head?.ref==='feat/cor-vis-01-official-corretor')verifyCorVis01Scope(event);else verifyCorrectionLocalScope();
+}catch(e){console.error('Not correction-local scope:',e.message);process.exitCode=1}}

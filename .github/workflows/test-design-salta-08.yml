@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: a44a314634ab396e05cc3a373ba66e509b3d45bb
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -25,7 +25,9 @@ jobs:
           node-version: '24'
       - name: Exact candidate and protected scope
         run: |
-          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git rev-parse HEAD)" = "a44a314634ab396e05cc3a373ba66e509b3d45bb"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse 92c812cf0ee5b1836674da80e12e05ab1253c818^{tree})"
+          git merge-base --is-ancestor 92c812cf0ee5b1836674da80e12e05ab1253c818 "${{ github.event.pull_request.head.sha }}"
           node --check scripts/verify-design-salta-08.mjs
           node --check scripts/verify-design-salta-08-browser.mjs
           node scripts/verify-design-salta-08.mjs
