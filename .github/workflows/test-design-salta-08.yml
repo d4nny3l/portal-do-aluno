@@ -1,0 +1,50 @@
+name: SALTA DESIGN-SALTA-08 — Diário and student tools (no deploy)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'preview-aluno.html'
+      - 'plataforma/**'
+      - 'scripts/verify-design-salta-08*.mjs'
+      - 'docs/DESIGN_SALTA_08.md'
+      - '.github/workflows/test-design-salta-08.yml'
+permissions:
+  contents: read
+jobs:
+  design08:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exact candidate and protected scope
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          node --check scripts/verify-design-salta-08.mjs
+          node --check scripts/verify-design-salta-08-browser.mjs
+          node scripts/verify-design-salta-08.mjs
+      - name: Candidate regression suite
+        run: node --test corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs
+      - name: Browser dependencies
+        run: |
+          npm install --no-save --no-package-lock playwright@1.65.1 axe-core
+          npx playwright install --with-deps chromium webkit
+          if ! command -v pdftotext >/dev/null || ! command -v pdfinfo >/dev/null; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
+          command -v pdftotext
+          command -v pdfinfo
+      - name: Synthetic before and after
+        run: |
+          mkdir -p "$RUNNER_TEMP/salta-c-before"
+          git archive a152633e4b481006cde84cadb95f6b629a0eb52f | tar -x -C "$RUNNER_TEMP/salta-c-before"
+          SALTA_BASE_DIR="$RUNNER_TEMP/salta-c-before" node scripts/verify-design-salta-08-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: design-salta-08-evidence
+          path: design-salta-08-evidence/

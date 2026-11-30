@@ -1,0 +1,161 @@
+/* DESIGN-SALTA-08 — opt-in, screen only; no optical, backend or print rules. */
+@media screen {
+body.salta8-diary,body.salta8-closure{--diario-ink:#17324D;--diario-muted:#516579;--diario-line:#BBC7D2;--diario-primary:#166AA6;--diario-soft:#E5EFF8;--paper:#fff;--ink:#17324D;--muted:#516579;--line:#BBC7D2;--accent:#166AA6;--soft:#E5EFF8;--danger:#9C3030;background:#F5F8FB;color:#17324D;font-family:SaltaInter,Arial,sans-serif}
+body:is(.salta8-diary,.salta8-closure) > main{min-width:0;max-width:none;overflow-wrap:anywhere;padding-inline:clamp(12px,2.5vw,30px)!important}
+:is(.salta8-diary,.salta8-closure) main :is(section,div,article,form,fieldset){min-width:0}
+:is(.salta8-diary,.salta8-closure) main :is(h1,h2,h3,strong){color:#17324D}
+:is(.salta8-diary,.salta8-closure) main h1{font-size:clamp(26px,3vw,34px);line-height:1.18;letter-spacing:-.035em}
+:is(.salta8-diary,.salta8-closure) main h2{font-size:19px;line-height:1.3;margin:0}
+:is(.salta8-diary,.salta8-closure) main h3{font-size:16px;line-height:1.35}
+:is(.salta8-diary,.salta8-closure) main :is(.kicker,.eyebrow){color:#166AA6;letter-spacing:.09em;font-size:11px;font-weight:750}
+:is(.salta8-diary,.salta8-closure) main :is(.crumb,.subtitle,.muted,.section-head p,.dashboard-section-title p,.inline-note,.empty,.footnote,.metric small,.list-row small,.gradebook-item small,.entry-card small,.attendance-matrix-note,.page-footer,.class-save-feedback){color:#516579;font-size:13px;line-height:1.5}
+.salta8-diary .crumb{flex-wrap:wrap}
+.salta8-diary .page-heading{margin-bottom:16px}
+.salta8-diary .dashboard-section-title{margin:22px 0 12px}
+.salta8-diary .dashboard-section-title h2{font-size:18px}
+.salta8-diary .section-head{gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.salta8-diary .panel,.salta8-closure .card{background:#fff;border:1px solid #BBC7D2;border-radius:14px;box-shadow:0 8px 28px rgba(23,50,77,.08);backdrop-filter:none}
+.salta8-diary .form-card,.salta8-closure .card{padding:clamp(14px,2vw,22px)}
+.salta8-diary .class-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+.salta8-diary .admin-grid,.salta8-diary .class-action-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:12px}
+body.salta8-diary :is(button.admin-card,button.class-action,button.student-report-button,.class-card,button.admin-class-row){background:#fff!important;color:#17324D!important;border:1px solid #BBC7D2!important;box-shadow:0 4px 16px rgba(23,50,77,.06)!important;border-radius:14px;padding:16px;min-width:0}
+body.salta8-diary :is(button.admin-card,button.class-action,.class-card,button.admin-class-row):hover{border-color:#166AA6!important;background:#F5F8FB!important}
+.salta8-diary .class-card{min-height:110px;justify-content:space-between;border-left:4px solid #166AA6!important}
+.salta8-diary .admin-card{min-height:116px}
+.salta8-diary .class-action{min-height:95px}
+.salta8-diary :is(.admin-card,.class-card,.class-action) strong{font-size:16px;line-height:1.3}
+.salta8-diary :is(.admin-card,.class-card,.class-action) small{color:#516579;font-size:13px;line-height:1.4}
+.salta8-diary .admin-card .card-icon{background:#E5EFF8;color:#166AA6;width:34px;height:34px;flex:none}
+.salta8-diary .class-detail-head{margin:0}
+.salta8-diary .class-detail-head h2{font-size:24px}
+.salta8-diary :is(.tag,.result-pill){background:#E5EFF8;color:#17324D;font-size:11px;font-weight:700;white-space:normal}
+.salta8-diary .result-pill.ok{background:#E7F4EC;color:#24623B}
+.salta8-diary .result-pill.low{background:#FFF1D9;color:#704C12}
+.salta8-diary .list-row,.salta8-diary .entry-card,.salta8-diary .import-details[open],.salta8-diary .roster-preview,.salta8-diary .import-preview{border-color:#BBC7D2;border-radius:11px;background:#fff}
+.salta8-diary .list-row strong,.salta8-diary .entry-card strong{font-size:14px}
+.salta8-diary .list-row{flex-wrap:wrap}
+.salta8-diary .student-row .roster-name{flex-basis:auto;min-width:0}
+.salta8-diary .row-move{flex-wrap:wrap}
+.salta8-diary .row-move button{min-height:44px;min-width:44px}
+.salta8-diary .row-move .button.danger{min-height:44px}
+:is(.salta8-diary,.salta8-closure) :is(.field input,.field select,.bulk-import textarea){min-width:0;max-width:100%;min-height:44px;border:1px solid #8195A8;border-radius:11px;background:#fff;color:#17324D;font:inherit;font-size:16px;box-shadow:none}
+:is(.salta8-diary,.salta8-closure) .field label{font-size:13px;font-weight:700;color:#516579}
+:is(.salta8-diary,.salta8-closure) :is(input,select,textarea,button,a,[tabindex]):focus-visible{outline:3px solid #166AA6!important;outline-offset:2px}
+:is(.salta8-diary,.salta8-closure) .teacher-shell-topbar :is(a,button):focus-visible{outline-color:#E7AA45!important}
+body:is(.salta8-diary,.salta8-closure) :is(button.button,.button){background:#166AA6!important;border:1px solid #166AA6!important;color:#fff!important;min-height:44px;border-radius:11px;font-size:13px;font-weight:700;box-shadow:none!important;white-space:normal}
+body:is(.salta8-diary,.salta8-closure) :is(button.button.secondary,.button.secondary){background:#fff!important;color:#17324D!important;border-color:#8195A8!important}
+body.salta8-diary button.button.danger{background:#FFF0EF!important;color:#9C3030!important;border-color:#B34444!important}
+body:is(.salta8-diary,.salta8-closure) button:disabled{cursor:not-allowed}
+body.salta8-diary :is(button.entry-tab,button.period-tab,button.tab,button.report-class-choice){min-height:44px;background:#fff!important;color:#17324D!important;border:1px solid #BBC7D2!important;border-radius:10px;font-size:13px;box-shadow:none!important;white-space:normal}
+body.salta8-diary :is(button.entry-tab.active,button.period-tab.active,button.tab.active,button.report-class-choice.active){background:#E5EFF8!important;color:#17324D!important;border-color:#166AA6!important;box-shadow:inset 0 -3px #166AA6!important;font-weight:800}
+.salta8-diary .entry-nav,.salta8-diary .period-tabs{gap:8px}
+.salta8-diary .form-grid,.salta8-diary .import-columns,.salta8-diary .import-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px}
+.salta8-diary .filter-row .field{flex:1 1 180px;min-width:0}
+.salta8-diary #periodSettingsList .period-setting-row{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));align-items:end}
+.salta8-diary .schedule-row{flex-wrap:wrap}
+.salta8-diary .overview,.salta8-diary .report-summary,.salta8-closure .stats{grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:10px}
+.salta8-diary .metric,.salta8-closure .stat{padding:14px;border:1px solid #BBC7D2;background:white;border-radius:12px}
+.salta8-diary .metric strong,.salta8-closure .stat strong{font-size:24px;font-variant-numeric:tabular-nums}
+.salta8-diary .metric span,.salta8-closure .stat span{color:#516579;font-size:12px}
+.salta8-diary .status,.salta8-closure .status.show{color:#24623B;background:#E7F4EC;border:1px solid #87B59B;font-size:13px}
+:is(.salta8-diary,.salta8-closure) .status.error{color:#9C3030;background:#FFF0EF;border-color:#B34444}
+.salta8-diary .diario-auth-loading{background:#F5F8FB;color:#17324D}
+.salta8-diary .diario-spinner{border-color:#BBC7D2;border-top-color:#166AA6}
+.salta8-diary .attendance-period-banner{background:#E5EFF8;border:1px solid #BBC7D2;border-left:4px solid #166AA6;color:#17324D}
+.salta8-diary .calendar-toolbar{justify-content:space-between;gap:8px}
+.salta8-diary .calendar-toolbar strong{font-size:16px;text-align:center}
+.salta8-diary .attendance-calendar{gap:4px;grid-template-columns:repeat(7,minmax(0,1fr))}
+.salta8-diary .calendar-weekday{font-size:11px;color:#516579;padding:4px 0}
+.salta8-diary .calendar-day{min-height:84px;padding:6px;background:#fff;border:1px solid #BBC7D2;border-radius:9px}
+.salta8-diary .calendar-day.blank{border:0;background:none}
+.salta8-diary .calendar-day-number{color:#17324D;font-size:12px}
+body.salta8-diary button.attendance-occurrence{min-width:0;min-height:44px;max-width:100%;padding:5px;white-space:normal;overflow-wrap:anywhere;background:#FFF1D9!important;color:#704C12!important;border:1px solid #D6A75A!important;box-shadow:none!important}
+body.salta8-diary button.attendance-occurrence.complete{background:#E7F4EC!important;color:#24623B!important;border-color:#87B59B!important}
+body.salta8-diary button.attendance-occurrence.future{background:#F5F8FB!important;color:#516579!important;border-color:#BBC7D2!important}
+.salta8-diary .attendance-occurrence :is(strong,small){color:inherit}
+.salta8-diary .attendance-matrix-scroll,.salta8-diary .table-wrap,.salta8-closure .tablewrap{max-width:100%;min-width:0;overflow:auto;overscroll-behavior-inline:contain;border:1px solid #BBC7D2;border-radius:11px;background:#fff}
+.salta8-diary .attendance-quick-wrap,.salta8-diary #attendanceEditor{overflow:visible;border:0}
+.salta8-diary :is(.gradebook-wrap,.attendance-matrix-scroll){max-height:68vh;scrollbar-gutter:stable}
+:is(.salta8-diary,.salta8-closure) table{font-size:13px;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+:is(.salta8-diary,.salta8-closure) th{background:#E5EFF8;color:#17324D;font-size:12px;font-weight:750}
+:is(.salta8-diary,.salta8-closure) td{color:#17324D}
+:is(.salta8-diary,.salta8-closure) :is(th,td){border-bottom:1px solid #D1DBE5;padding:8px 10px}
+:is(.salta8-diary,.salta8-closure) tbody tr:nth-child(even)>:is(td,th){background:#F6F9FB}
+.salta8-diary :is(.gradebook,.attendance-matrix){width:max-content;min-width:100%}
+.salta8-diary :is(.gradebook,.attendance-matrix) thead th{position:sticky;top:0;z-index:3;background:#E5EFF8;color:#17324D}
+.salta8-diary .gradebook th:first-child,.salta8-diary .attendance-matrix :is(.attendance-student-head,.attendance-student-name){position:sticky;left:0;z-index:4;min-width:165px;max-width:240px;box-shadow:1px 0 #BBC7D2;background:#fff;white-space:normal;text-align:left}
+.salta8-diary :is(.gradebook,.attendance-matrix) thead th:first-child,.salta8-diary .attendance-matrix thead .attendance-student-head{z-index:6;background:#E5EFF8}
+.salta8-diary .attendance-matrix thead tr:nth-child(2) th{top:70px;left:auto;z-index:3}
+.salta8-diary .attendance-matrix thead tr:first-child th{height:70px}
+.salta8-diary :is(.gradebook,.attendance-matrix) tbody tr:nth-child(even)>th:first-child{background:#F6F9FB}
+.salta8-diary :is(.gradebook,.attendance-matrix) tbody tr:focus-within>:is(th,td){background:#EAF3F9}
+.salta8-diary .gradebook th:not(:first-child),.salta8-diary .gradebook td{min-width:116px;text-align:center}
+.salta8-diary .gradebook-item{max-width:160px}
+.salta8-diary .gradebook-item button{min-height:36px}
+.salta8-diary .gradebook input[type=text]{font-size:16px;width:80px;min-height:44px;text-align:center;color:#17324D;background:#fff;border:1px solid #8195A8;border-radius:7px}
+.salta8-diary .gradebook input[type=checkbox]{width:24px;height:24px;accent-color:#166AA6}
+.salta8-diary .cell-state{color:#516579;font-size:11px;white-space:normal;max-width:130px}
+.salta8-diary .cell-state.saved{color:#24623B}
+body.salta8-diary button.attendance-mark{width:44px;min-width:44px;height:44px;background:#fff!important;color:#516579!important;border:1px solid #8195A8!important;box-shadow:none!important}
+body.salta8-diary button.attendance-mark.is-present{background:#E7F4EC!important;color:#24623B!important;border-color:#87B59B!important}
+body.salta8-diary button.attendance-mark.is-absent{background:#FFF0EF!important;color:#9C3030!important;border-color:#B34444!important}
+body.salta8-diary button.attendance-mark.is-draft{outline:2px dashed #946515;outline-offset:-4px}
+.salta8-diary .attendance-draft-state{color:#704C12;font-size:11px}
+.salta8-diary .attendance-lesson-head{min-width:138px}
+.salta8-diary .attendance-lesson-head small{color:#516579;font-size:11px}
+.salta8-diary .attendance-lesson-head .attendance-draft-state{color:#704C12}
+.salta8-diary .attendance-lesson-head .button{max-width:140px}
+.salta8-diary .item-dialog{max-height:calc(100dvh - 32px);overflow:auto;color:#17324D;border:1px solid #BBC7D2;border-radius:14px}
+.salta8-diary .item-dialog::backdrop{background:#17324D66}
+.salta8-diary .import-details>summary{color:#166AA6;font-size:14px;padding:10px 2px}
+.salta8-closure .intro h1{font-size:clamp(26px,3vw,34px);letter-spacing:-.03em}
+.salta8-closure .layout{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
+.salta8-closure .history{margin-top:0}
+.salta8-closure .fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr))}
+.salta8-closure .notice{color:#17324D;background:#E5EFF8;border:1px solid #BBC7D2}
+.salta8-closure .notice.warn{color:#704C12;background:#FFF1D9;border-color:#D6A75A}
+body.salta8-closure button.history-item{background:#fff!important;color:#17324D!important;border:1px solid #BBC7D2!important;box-shadow:none!important;min-height:56px}
+body.salta8-closure button.history-item[aria-current=true]{background:#E5EFF8!important;border-color:#166AA6!important}
+.salta8-closure .history-item span{color:#516579}
+.salta8-diary .entry-heading{align-items:center;flex-direction:row}
+.salta8-diary .entry-heading .add-entry-button{min-width:44px;flex:none}
+@media(max-width:1100px){.salta8-diary .form-grid[style*="grid-template-columns"],.salta8-diary #periodSettingsList .period-setting-row{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))!important}}
+@media(max-width:760px){.salta8-diary .teacher-shell-sidebar:not(:focus-within){overscroll-behavior:contain}.salta8-diary .teacher-shell-sidebar{visibility:hidden}body.salta8-diary.teacher-nav-open .teacher-shell-sidebar{visibility:visible}.salta8-diary .section-head{align-items:flex-start}.salta8-diary .attendance-matrix .attendance-student-head,.salta8-diary .attendance-matrix .attendance-student-name,.salta8-diary .gradebook th:first-child{min-width:120px;max-width:142px}.salta8-diary .class-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr))}.salta8-diary .admin-grid,.salta8-diary .class-action-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}.salta8-diary .class-card,.salta8-diary .admin-card,.salta8-diary .class-action{padding:12px}.salta8-diary .class-card-top{flex-wrap:wrap}.salta8-diary .admin-card{min-height:108px}.salta8-diary .entry-nav{display:flex;flex-wrap:wrap}.salta8-diary .entry-nav button{flex:1 1 90px}.salta8-diary .form-grid[style*="grid-template-columns"]{grid-template-columns:1fr!important}}
+@media(max-width:480px){.salta8-diary .attendance-calendar{gap:2px}.salta8-diary .calendar-day{padding:2px;min-height:62px}.salta8-diary .calendar-weekday{font-size:10px}.salta8-diary .attendance-occurrence strong,.salta8-diary .attendance-occurrence small{font-size:10px}.salta8-diary .attendance-occurrence{padding:2px!important}.salta8-diary .attendance-matrix .attendance-student-name,.salta8-diary .attendance-matrix .attendance-student-head,.salta8-diary .gradebook th:first-child{min-width:105px;max-width:120px}.salta8-diary .form-card,.salta8-closure .card{padding:12px}.salta8-diary .class-grid,.salta8-diary .admin-grid,.salta8-diary .class-action-grid{grid-template-columns:1fr 1fr}.salta8-diary .class-card,.salta8-diary .admin-card,.salta8-diary .class-action{padding:10px}.salta8-diary .class-card strong,.salta8-diary .admin-card strong,.salta8-diary .class-action strong{font-size:14px}.salta8-diary .class-card small,.salta8-diary .admin-card small,.salta8-diary .class-action small{font-size:12px}.salta8-diary .filter-row .field{flex-basis:100%}}
+@media(max-width:350px){.salta8-diary .class-grid,.salta8-diary .admin-grid,.salta8-diary .class-action-grid{grid-template-columns:1fr}}
+}
+
+/* AV-08-01: only the reported legacy paragraph, using the approved muted token. */
+@media screen {
+  .salta8-diary .teacher-shell-note > p { color: #516579; }
+}
+/* AV-08-02: print existing visible academic data, without changing screen layout or controls. */
+@media print {
+  @page { size: A4 landscape; margin: 12mm; }
+  body:is(.salta8-diary,.salta8-closure) { background: #fff !important; color: #17324D; min-height: 0 !important; }
+  body:is(.salta8-diary,.salta8-closure)::before { display: none !important; }
+  body:is(.salta8-diary,.salta8-closure) :is(.teacher-shell-topbar,.teacher-shell-sidebar,.teacher-shell-overlay) { display:none !important; }
+  body:is(.salta8-diary,.salta8-closure) > main { width:100% !important; max-width:none !important; margin:0 !important; padding:0 !important; }
+  .salta8-diary .content:not(.active) { display:none !important; }
+  body:is(.salta8-diary,.salta8-closure) :is(.panel,.card,.table-wrap,.tablewrap,.attendance-matrix-scroll,.attendance-quick-wrap,#attendanceEditor) { box-shadow:none !important; overflow:visible !important; max-height:none !important; max-width:100% !important; background:white !important; backdrop-filter:none !important; }
+  body:is(.salta8-diary,.salta8-closure) :is(.table-wrap,.tablewrap,.attendance-matrix-scroll) { border:0; }
+  body:is(.salta8-diary,.salta8-closure) :is(.gradebook,.attendance-matrix,table) { width:100% !important; min-width:0 !important; table-layout:fixed; border-collapse:collapse; }
+  body:is(.salta8-diary,.salta8-closure) :is(th,td) { position:static !important; min-width:0 !important; max-width:none !important; overflow-wrap:anywhere; white-space:normal !important; font-size:10pt; padding:5px; }
+  body:is(.salta8-diary,.salta8-closure) thead { display:table-header-group; }
+  body:is(.salta8-diary,.salta8-closure) tr { break-inside:avoid; }
+  .salta8-diary :is(.back-row,.entry-nav,.gradebook-item button,.add-entry-button,.attendance-all-present,.attendance-confirm,[data-prepare-attendance],[data-cancel-attendance],[data-reopen-attendance],#refreshButton,#exportXlsx,#loadReport) { display:none !important; }
+  .salta8-diary .gradebook input { max-width:100%; color:#17324D !important; border:1px solid #8195A8 !important; }
+  .salta8-diary .attendance-mark { color:#17324D !important; background:#fff !important; box-shadow:none !important; border:1px solid #8195A8 !important; }
+  .salta8-closure .layout { display:block; }
+  .salta8-closure .history { margin-top:18px; }
+  .salta8-closure :is(#previewButton,#closeButton,#downloadJson,#downloadCsv) { display:none !important; }
+}
+
+/* Keep the brand name available to assistive technology at the shell's extra-narrow breakpoint. */
+@media screen and (max-width:300px) {
+  .salta8-closure .teacher-shell-brand-copy { display:flex; position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+}
+@media print {
+  .salta8-closure .history-item, .salta8-closure .history-item[aria-current=true] { color:#17324D !important; background:#fff !important; border:1px solid #BBC7D2 !important; box-shadow:none !important; }
+  .salta8-closure .history-item :is(strong,span) { color:#17324D !important; }
+}

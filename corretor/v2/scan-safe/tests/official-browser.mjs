@@ -43,6 +43,95 @@ export function assertIsolatedBaseline(report){
   compareHistoricalGeometry(official[i].geometry,row.prior);
  }
 }
+// OMR-CI-WEBKIT-08: single manually clocked native CanvasCaptureMediaStreamTrack.
+// Serializable factory, also exercised directly by deterministic scheduler tests.
+export function createManualFrameProducer(track,paint,raf,caf){
+ if(typeof track.requestFrame!=='function')throw Error('Manual canvas frame capture unavailable');
+ let running=false,handle=null,last=null,requests=0,paints=0,waiters=[];
+ const tick=now=>{
+  handle=null;if(!running)return;
+  if(track.readyState!=='live'){stop();return;}
+  if(last===null||now-last>=1000/30-1){
+   // Set the native capture request BEFORE the complete, unchanged scene paint.
+   track.requestFrame();requests++;paint();paints++;last=now;
+   for(const resolve of waiters.splice(0))resolve(true);
+  }
+  if(running)handle=raf(tick);
+ };
+ function stop(){running=false;if(handle!==null)caf(handle);handle=null;for(const resolve of waiters.splice(0))resolve(false);}
+ return {
+  start(){if(running)return;running=true;last=null;handle=raf(tick);},
+  nextPaint(){if(!running)return Promise.resolve(false);return new Promise(resolve=>waiters.push(resolve));},
+  stop,
+  evidence:()=>({running,pending:handle===null?0:1,requests,paints,waiting:waiters.length})
+ };
+}
+// WEBKIT-09: consumer pixels, independently calibrated from the pinned source.
+// 8x8 uniform patches avoid chroma subsampling/edge interpolation; per-channel
+// tolerance 24/255 allows RGB/YUV conversion, not a substitution of desk for card.
+export function assertConsumerContent(e,scene){
+ assert.equal(e?.source,'video-consumer');assert.equal(e?.scene,scene);
+ assert.equal(e.width,1000);assert.equal(e.height,1500);assert.equal(e.patchSize,8);
+ assert.equal(e.patches.length,scene==='desk'?6:12);
+ const coords=new Set();
+ const validRgb=a=>Array.isArray(a)&&a.length===3&&a.every(v=>Number.isFinite(v)&&v>=0&&v<=255);
+ for(const p of e.patches){
+  assert.ok(Number.isInteger(p.x)&&Number.isInteger(p.y)&&p.x>=0&&p.x<=992&&p.y>=0&&p.y<=1492);
+  coords.add(p.x+':'+p.y);
+  assert.ok(validRgb(p.expected)&&validRgb(p.observed),'invalid pixel sample');
+  assert.ok(p.expected.every((v,i)=>Math.abs(v-p.observed[i])<=24),'consumer pixels mismatch');
+  if(scene==='desk')assert.deepEqual(p.expected,[37,51,67]);
+  else assert.ok(p.x>=132&&p.x+8<=868&&p.y>=112&&p.y+8<=1163,'patch outside card');
+ }
+ assert.equal(coords.size,e.patches.length,'duplicate samples');
+ if(scene==='desk')assert.deepEqual(e.patches.map(p=>[p.x,p.y]),[[200,200],[500,200],[800,200],[200,800],[500,800],[800,800]]);
+ if(scene==='card'){
+  const lum=p=>p.expected.reduce((a,b)=>a+b,0)/3;
+  const dark=e.patches.slice(0,6),bright=e.patches.slice(6);
+  const regions=[[132,112,200,170],[800,112,868,170],[132,1090,200,1163],[800,1090,868,1163],[425,490,490,550],[510,540,575,600]];
+  for(const [i,[x0,y0,x1,y1]] of regions.entries()){const p=dark[i];assert.ok(p.x>=x0&&p.y>=y0&&p.x+8<=x1&&p.y+8<=y1,'dark fiducial or filled bubble outside reference region');}
+  assert.ok(Math.min(...bright.map(lum))-Math.max(...dark.map(lum))>=90,'reference must distinguish dark and bright card regions');
+  assert.ok(bright.every(p=>Math.max(...p.expected.map((v,i)=>Math.abs(v-[37,51,67][i])))>=90),'reference must differ from empty desk');
+  for(const group of [dark,bright])for(let i=0;i<group.length;i++)for(let j=0;j<i;j++)assert.ok(Math.hypot(group[i].x-group[j].x,group[i].y-group[j].y)>=64,'reference patches must be distributed');
+ }
+}
+export function assertWebkitDelivery(report){
+ const trace=report.baselineDiagnostics?.webkit??[];
+ const first=trace.find(x=>x.state==='MEDIA'&&x.step==='first-native-frame')?.snapshot;
+ const advanced=trace.find(x=>x.state==='MEDIA'&&x.step==='native-frame-progress')?.snapshot;
+ assert.ok(first?.video?.receivedFrames>=1,'historical first native frame missing');
+ assert.ok(advanced?.video?.receivedFrames>first.video.receivedFrames,'historical native frame progression missing');
+ assert.equal(advanced.fixture?.producer,'manual-raf');
+ const find=(state,step)=>trace.find(x=>x.state===state&&x.step===step);
+ const prep=find('MEDIA','webkit-scroll-preparation'),dom=find('END','dom'),acquire=find('BEGIN','getUserMedia');
+ assert.equal(trace.filter(x=>x.step==='webkit-scroll-preparation').length,1,'one WebKit scroll preparation required');
+ assert.ok(trace.indexOf(dom)<trace.indexOf(prep)&&trace.indexOf(prep)<trace.indexOf(acquire),'WebKit scroll must follow stage activation and precede acquisition');
+ const scroll=prep?.scroll;
+ assert.ok(scroll&&scroll.viewportWidth===390&&scroll.viewportHeight===844&&scroll.beforeX===0&&scroll.beforeY===0&&scroll.afterX===0&&scroll.afterY===78&&scroll.explicitRaf===0&&scroll.behavior==='instant','invalid WebKit condition B position or preparation');
+ assert.ok(Number.isFinite(scroll.begin)&&Number.isFinite(scroll.end)&&scroll.end>=scroll.begin,'invalid WebKit scroll timestamps');
+ assert.equal(acquire?.snapshot?.layout?.scrollY,78,'WebKit acquisition must begin at scrollY 78');
+ const desk=find('MEDIA','first-native-frame'),paint=find('MEDIA','post-paint-native-count'),card=find('MEDIA','native-frame-progress');
+ const play=find('MEDIA','play-resolved'),shownCard=find('END','fixture.show'),playEnd=find('END','video.play');
+ const order=[play,desk,playEnd,find('BEGIN','fixture.show'),shownCard,paint,card,find('BEGIN','grade-dom')].map(x=>trace.indexOf(x));
+ assert.ok(order.every((n,i)=>n>=0&&(!i||n>order[i-1])),'WebKit handshake order invalid');
+ assert.equal(desk.snapshot.fixture.imageLoaded,false);
+ assert.equal(card.snapshot.fixture.imageLoaded,true);
+ assert.equal(paint.snapshot.fixture.imageLoaded,true);
+ assert.ok(paint.snapshot.video.receivedFrames>=desk.snapshot.video.receivedFrames&&card.snapshot.video.receivedFrames>paint.snapshot.video.receivedFrames,'card must advance after paint, not reuse desk frame');
+ for(const item of [desk,card]){const v=item.snapshot.video;assert.ok(v.readyState>=2&&v.videoWidth===1000&&v.videoHeight===1500&&!v.paused,'native consumer video not ready');}
+ assertConsumerContent(desk.content,'desk');assertConsumerContent(card.content,'card');
+ const capture=report.captureDiagnostics?.webkit??[];
+ const shown=capture.find(x=>x.phase==='after-show'),done=capture.find(x=>x.phase==='after-L150');
+ assert.ok(Number.isFinite(shown?.video?.totalVideoFrames)&&done?.video?.totalVideoFrames>=2&&done.video.totalVideoFrames>shown.video.totalVideoFrames,'official native frames did not progress after show');
+ assert.equal(done.fixture?.producer,'manual-raf');
+ for(const session of ['historical','official']){
+  const e=report.manualCleanup?.[session];
+  assert.equal(e?.producer,'manual-raf');
+  assert.equal(e?.running,false);assert.equal(e?.pending,0);assert.equal(e?.waiting,0);
+  assert.deepEqual(e?.tracks,['ended'],'manual track must end');
+  assert.ok(e?.requests>0&&e.requests===e.paints,'manual request/paint accounting');
+ }
+}
 // CI-WATCHDOG-01: test-only supervision; no runtime changes.
 export function assertCompleteReport(report){
  assert.deepEqual(report.completedEngines,['chromium','webkit']);
@@ -53,9 +142,10 @@ export function assertCompleteReport(report){
  assert.deepEqual(report.results.filter(x=>x.directReplacementAccepted).map(x=>x.name),['chromium','webkit']);
  for(const name of ['chromium','webkit'])assert.deepEqual(report.results.filter(x=>x.name===name&&x.geometry).map(x=>x.width),[320,390,768,1440]);
  assert.equal(report.serverClosed,true);assert.equal(report.cleanupComplete,true);assert.deepEqual(report.errors,[]);assert.deepEqual(report.cleanupErrors,[]);
- for(const name of ['chromium','webkit'])assertBaselineTrace(report.baselineDiagnostics?.[name]);
+ for(const name of ['chromium','webkit'])assertBaselineTrace(report.baselineDiagnostics?.[name],name);
  assertCaptureTrace(report.captureDiagnostics?.webkit);
  assertIsolatedBaseline(report);
+ assertWebkitDelivery(report);
 }
 export function createWatchdog(out,report,{operationMs=30000,cleanupMs=30000}={}){
  mkdirSync(out,{recursive:true});
@@ -90,9 +180,16 @@ const baselineOrder=[
  ['BEGIN','video.play'],['END','video.play'],
  ['BEGIN','grade-dom'],['END','grade-dom']
 ];
-export function assertBaselineTrace(records){
+const webkitBaselineOrder=[
+ ['BEGIN','dom'],['END','dom'],['BEGIN','getUserMedia'],['END','getUserMedia'],
+ ['BEGIN','srcObject'],['END','srcObject'],['BEGIN','video.play'],['END','video.play'],
+ ['BEGIN','fixture.show'],['BEGIN','image.decode'],['END','image.decode'],['END','fixture.show'],
+ ['BEGIN','card-frame'],['END','card-frame'],['BEGIN','grade-dom'],['END','grade-dom']
+];
+export function assertBaselineTrace(records,engine='chromium'){
+ assert.ok(['chromium','webkit'].includes(engine),'unknown baseline engine');
  assert.ok(Array.isArray(records),'baseline trace missing');
- assert.deepEqual(records.filter(x=>x.state!=='MEDIA').map(x=>[x.state,x.step]),baselineOrder,'baseline suboperations must complete in authorized fixture-before-play order');
+ assert.deepEqual(records.filter(x=>x.state!=='MEDIA').map(x=>[x.state,x.step]),engine==='webkit'?webkitBaselineOrder:baselineOrder,'baseline suboperations must complete in authorized engine-specific order');
  const decoded=records.find(x=>x.state==='END'&&x.step==='image.decode')?.image;
  assert.equal(decoded?.complete,true,'baseline image decode must complete');
  assert.equal(decoded?.naturalWidth,900,'baseline image width');assert.equal(decoded?.naturalHeight,1273,'baseline image height');
@@ -106,6 +203,9 @@ export async function preserveCaptureFailure(primary,probe,onSecondary){
 }
 export function observeOfficialCapture(expected){
  const video=document.getElementById('video'),history=document.getElementById('captureHistory');
+ let presented=0,frameCallback=null,observing=true;
+ const onFrame=()=>{presented++;if(observing)frameCallback=video.requestVideoFrameCallback(onFrame);};
+ if(video.requestVideoFrameCallback)frameCallback=video.requestVideoFrameCallback(onFrame);
  const text=id=>document.getElementById(id)?.textContent??null;
  const sample=phase=>{
   const stream=video.srcObject,quality=video.getVideoPlaybackQuality?.();
@@ -114,14 +214,14 @@ export function observeOfficialCapture(expected){
    status:text('status'),score:text('scanScore'),scoreData:{...document.getElementById('scanScore')?.dataset},
    grade:text('cameraGradeValue'),gradeHidden:document.getElementById('cameraGrade')?.hidden,
    video:{readyState:video.readyState,width:video.videoWidth,height:video.videoHeight,paused:video.paused,currentTime:video.currentTime,
-    totalVideoFrames:quality?.totalVideoFrames??video.webkitDecodedFrameCount??null,droppedVideoFrames:quality?.droppedVideoFrames??null,
+    totalVideoFrames:Math.max(presented,quality?.totalVideoFrames??0,video.webkitDecodedFrameCount??0),droppedVideoFrames:quality?.droppedVideoFrames??null,
     streamActive:stream?.active??null,tracks:(stream?.getVideoTracks()??[]).map(t=>({readyState:t.readyState,muted:t.muted,enabled:t.enabled}))},
    fixture:window.__scanFixture?.frameEvidence?.()??null};
   console.log('SALTA_CAPTURE_TRACE '+JSON.stringify(record));return record;
  };
  const observer=new MutationObserver(()=>sample('history-change'));observer.observe(history,{childList:true,subtree:true,characterData:true});
  const timer=setInterval(()=>sample('sample'),1000);
- window.__scanFixture.captureTrace={sample,stop:()=>{clearInterval(timer);observer.disconnect();}};
+ window.__scanFixture.captureTrace={sample,stop:()=>{observing=false;if(frameCallback!==null)video.cancelVideoFrameCallback?.(frameCallback);clearInterval(timer);observer.disconnect();}};
  return sample('before-camera');
 }
 export function assertCaptureTrace(records){
@@ -148,10 +248,58 @@ export async function prepareHistoricalBaseline(input){
  const src=typeof input==='string'?input:input.src,isolated=typeof input!=='string'&&input.isolated;
  const v=document.getElementById('video');
  let acquired=null,presented=0,frameCallback=null,sampleTimer=null;
+ // Read from the consumer element ONLY. Reference pixels are decoded independently
+ // after the desk handshake; neither canvas is attached to the document or stream.
+ let consumer=null,consumerCtx=null;
+ const rgb=(ctx,x,y)=>{const d=ctx.getImageData(x,y,8,8).data,sum=[0,0,0];for(let i=0;i<d.length;i+=4)for(let c=0;c<3;c++)sum[c]+=d[i+c];return sum.map(v=>Math.round(v/64));};
+ const pixelEvidence=(scene,patches)=>{
+  if(!consumer){consumer=document.createElement('canvas');consumer.width=1000;consumer.height=1500;consumerCtx=consumer.getContext('2d',{willReadFrequently:true});}
+  consumerCtx.drawImage(v,0,0,1000,1500);
+  return {source:'video-consumer',scene,width:v.videoWidth,height:v.videoHeight,patchSize:8,patches:patches.map(p=>({...p,observed:rgb(consumerCtx,p.x,p.y)}))};
+ };
+ const matches=e=>e.patches.every(p=>p.expected.every((n,i)=>Math.abs(n-p.observed[i])<=24));
+ const deskPatches=()=>[[200,200],[500,200],[800,200],[200,800],[500,800],[800,800]].map(([x,y])=>({x,y,expected:[37,51,67]}));
+ const cardPatches=async()=>{
+  const image=new Image();image.src=src;await image.decode();
+  if(image.naturalWidth!==900||image.naturalHeight!==1273)throw Error('independent reference size mismatch');
+  const ref=document.createElement('canvas');ref.width=1000;ref.height=1500;const ctx=ref.getContext('2d',{willReadFrequently:true});
+  ctx.fillStyle='#253343';ctx.fillRect(0,0,1000,1500);ctx.drawImage(image,120,100,760,1075);
+  const data=ctx.getImageData(0,0,1000,1500).data;
+  const collect=(x0,y0,x1,y1,step)=>{
+   const rows=[];
+   for(let y=y0;y+8<=y1;y+=step)for(let x=x0;x+8<=x1;x+=step){
+    const sum=[0,0,0],lo=[255,255,255],hi=[0,0,0];
+    for(let j=y;j<y+8;j++)for(let i=x;i<x+8;i++){const k=(j*1000+i)*4;for(let c=0;c<3;c++){const n=data[k+c];sum[c]+=n;lo[c]=Math.min(lo[c],n);hi[c]=Math.max(hi[c],n);}}
+    if(hi.some((n,i)=>n-lo[i]>24))continue;
+    const expected=sum.map(n=>Math.round(n/64));rows.push({x,y,expected,lum:expected.reduce((a,b)=>a+b,0)/3});
+   }
+   return rows.sort((a,b)=>a.lum-b.lum);
+  };
+  const regions=[[132,112,200,170],[800,112,868,170],[132,1090,200,1163],[800,1090,868,1163],[425,490,490,550],[510,540,575,600]];
+  const dark=regions.map(region=>collect(...region,2)[0]).filter(Boolean);
+  const choose=rows=>{const selected=[];for(const p of rows){if(selected.every(q=>Math.hypot(p.x-q.x,p.y-q.y)>=64))selected.push(p);if(selected.length===6)break;}return selected;};
+  const bright=choose(collect(132,112,868,1163,12).reverse().filter(p=>Math.max(...p.expected.map((n,i)=>Math.abs(n-[37,51,67][i])))>=90));
+  if(dark.length!==6||bright.length!==6||Math.min(...bright.map(p=>p.lum))-Math.max(...dark.map(p=>p.lum))<90)throw Error('reference lacks discriminating uniform patches');
+  return [...dark,...bright].map(({x,y,expected})=>({x,y,expected}));
+ };
+ const waitContent=async(scene,patches,after)=>{
+  let checked=after,lastLog=-Infinity;
+  while(true){
+   const count=received();
+   if(count>checked&&v.readyState>=2&&v.videoWidth===1000&&v.videoHeight===1500&&!v.paused){
+    checked=count;const content=pixelEvidence(scene,patches);
+    if(matches(content))return content;
+    if(performance.now()-lastLog>=1000){lastLog=performance.now();emit('MEDIA',scene+'-content-mismatch',{content});}
+   }
+   await new Promise(resolve=>setTimeout(resolve,33));
+  }
+ };
  const received=()=>Math.max(presented,v?.getVideoPlaybackQuality?.()?.totalVideoFrames??0,v?.webkitDecodedFrameCount??0);
  const emit=(state,step,extra={})=>{
   const stream=v?.srcObject??acquired;
+  const rect=e=>{const r=e?.getBoundingClientRect?.();return r?{x:r.x,y:r.y,width:r.width,height:r.height,inViewport:r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth,display:getComputedStyle(e).display,visibility:getComputedStyle(e).visibility}:null;};
   const snapshot={visibilityState:document.visibilityState,hasFocus:document.hasFocus(),
+   ...(isolated?{layout:{stage:rect(v?.parentElement),video:rect(v),producer:rect(window.__scanFixture?.canvasElement?.()),userActivation:navigator.userActivation?.isActive??null,scrollY:window.scrollY}}:{}),
    video:v?{readyState:v.readyState,networkState:v.networkState,paused:v.paused,muted:v.muted,
     autoplay:v.autoplay,playsInline:v.playsInline,videoWidth:v.videoWidth,videoHeight:v.videoHeight,
     hasSrcObject:!!v.srcObject,errorCode:v.error?.code??null,...(isolated?{receivedFrames:received(),currentTime:v.currentTime}: {})}:null,
@@ -169,22 +317,38 @@ export async function prepareHistoricalBaseline(input){
   document.querySelectorAll('.module-view').forEach(e=>e.classList.toggle('active',e.id==='corrigir'));
   document.getElementById('cameraStage').hidden=false;
   emit('END','dom');
+  // OMR-CI-WEBKIT-10 / REPRO-02 B: synchronous historical WebKit preparation only.
+  if(isolated){
+   const scroll={viewportWidth:window.innerWidth,viewportHeight:window.innerHeight,beforeX:window.scrollX,beforeY:window.scrollY,begin:performance.now(),behavior:'instant',explicitRaf:0};
+   if(scroll.viewportWidth!==390||scroll.viewportHeight!==844||scroll.beforeX!==0||scroll.beforeY!==0)throw Error('WebKit condition B initial viewport or position mismatch');
+   window.scrollTo({left:0,top:78,behavior:'instant'});
+   scroll.afterX=window.scrollX;scroll.afterY=window.scrollY;scroll.end=performance.now();
+   emit('MEDIA','webkit-scroll-preparation',{scroll});
+   if(scroll.afterX!==0||scroll.afterY!==78||window.scrollY!==78)throw Error('WebKit condition B scroll position not attained');
+  }
   emit('BEGIN','getUserMedia');
   acquired=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
   emit('END','getUserMedia');
-  emit('BEGIN','srcObject');v.srcObject=acquired;emit('END','srcObject');
-  emit('BEGIN','fixture.show');
-  await window.__scanFixture.show(src,(state,step,extra)=>emit(state,step,extra));
-  emit('END','fixture.show');
   if(isolated){
-   if(v.requestVideoFrameCallback)frameCallback=v.requestVideoFrameCallback(()=>{presented++;emit('MEDIA','frame-presented');});
+   if(v.requestVideoFrameCallback){const onFrame=()=>{presented++;frameCallback=v.requestVideoFrameCallback(onFrame);};frameCallback=v.requestVideoFrameCallback(onFrame);}
    sampleTimer=setInterval(()=>emit('MEDIA','frame-sample'),1000);
   }
-  emit('BEGIN','video.play');await v.play();
-  if(isolated)emit('MEDIA','play-resolved');
-  // No second deadline: receipt of a real frame remains inside the original 30s evaluate.
-  if(isolated)while(received()<1)await new Promise(resolve=>setTimeout(resolve,33));
-  emit('END','video.play');
+  emit('BEGIN','srcObject');v.srcObject=acquired;emit('END','srcObject');
+  const show=async()=>{emit('BEGIN','fixture.show');await window.__scanFixture.show(src,(state,step,extra)=>emit(state,step,extra));emit('END','fixture.show');};
+  if(isolated){
+   // Same 30s enclosing watchdog. No retry, rebind, gesture, or timing reset.
+   emit('BEGIN','video.play');await v.play();emit('MEDIA','play-resolved');
+   const desk=await waitContent('desk',deskPatches(),0);
+   if(window.__scanFixture.frameEvidence().imageLoaded)throw Error('card was loaded before native desk handshake');
+   emit('MEDIA','first-native-frame',{content:desk});emit('END','video.play');
+   await show();
+   const after=received();emit('MEDIA','post-paint-native-count');
+   emit('BEGIN','card-frame');
+   const patches=await cardPatches(),card=await waitContent('card',patches,after);
+   emit('MEDIA','native-frame-progress',{content:card});emit('END','card-frame');
+  }else{
+   await show();emit('BEGIN','video.play');await v.play();emit('END','video.play');
+  }
   emit('BEGIN','grade-dom');
   document.getElementById('cameraGrade').hidden=false;
   document.getElementById('cameraGradeValue').textContent='1,00';
@@ -193,7 +357,7 @@ export async function prepareHistoricalBaseline(input){
 }
 async function runOfficial(){
  const out=process.env.SALTA_SCAN_EVIDENCE||path.join(root,'tmp/scan-safe-browser');
- const report={synthetic:true,productionRequests:0,physicalCamera:false,status:'RUNNING',sourceHead:null,sourceHashes:{},versions:{},results:[],errors:[],cleanupErrors:[],completedEngines:[],completedCycles:[],serverClosed:false,baselineDiagnostics:{},baselineFailures:[],captureDiagnostics:{},isolatedBaseline:null,sessionFailures:[]};
+ const report={synthetic:true,productionRequests:0,physicalCamera:false,status:'RUNNING',sourceHead:null,sourceHashes:{},versions:{},results:[],errors:[],cleanupErrors:[],completedEngines:[],completedCycles:[],serverClosed:false,baselineDiagnostics:{},baselineFailures:[],captureDiagnostics:{},isolatedBaseline:null,sessionFailures:[],manualCleanup:{}};
  const watchdog=createWatchdog(out,report),{op,event}=watchdog;
  let primary=null;
  try{
@@ -243,38 +407,43 @@ report.baselineReference.fixtureSha256=await op('reference-fixture-hash',async()
     }
     report.errors.push('External request blocked: '+u.origin);return route.abort();
    }));
-   await op("c.addInitScript:L96",()=>c.addInitScript(()=>{
+   const installFixture=(manual,createManualFrameProducer)=>{
     const canvas=document.createElement('canvas');canvas.width=1000;canvas.height=1500;
-    const ctx=canvas.getContext('2d');let image=null,timer=null,stream=null,offset=120,blocked=false;
+    const ctx=canvas.getContext('2d');let image=null,timer=null,stream=null,offset=120,blocked=false,producer=null;
     const fixture={requests:[],constraints:[],stopped:0};let draws=0,frameRequests=0;
-    fixture.frameEvidence=()=>({draws,frameRequests,imageLoaded:!!image,blocked,offset});
-    const draw=()=>{ctx.fillStyle=blocked?'#000':'#253343';ctx.fillRect(0,0,1000,1500);if(!blocked){ctx.fillStyle='#394757';ctx.fillRect(0,240,42,300);ctx.fillRect(958,645,42,375);ctx.fillRect(200,0,230,63);ctx.fillRect(570,1437,230,63);}if(image&&!blocked)ctx.drawImage(image,offset,100,760,1075);draws++;const track=stream?.getVideoTracks()[0];if(track?.requestFrame){track.requestFrame();frameRequests++;}};
-    fixture.show=async (src,trace)=>{offset=120;blocked=false;if(!src){image=null;draw();return;}const next=new Image();next.src=src;
+    fixture.frameEvidence=()=>({draws,frameRequests,imageLoaded:!!image,blocked,offset,producer:manual?'manual-raf':'legacy-interval',...(manual?{scheduler:producer?.evidence()??null}: {})});
+    fixture.canvasElement=()=>canvas;
+    fixture.cleanupEvidence=()=>({producer:'manual-raf',...(producer?.evidence()??{running:false,pending:0,waiting:0,requests:0,paints:0}),tracks:(stream?.getTracks()??[]).map(t=>t.readyState)});
+    const paint=()=>{ctx.fillStyle=blocked?'#000':'#253343';ctx.fillRect(0,0,1000,1500);if(!blocked){ctx.fillStyle='#394757';ctx.fillRect(0,240,42,300);ctx.fillRect(958,645,42,375);ctx.fillRect(200,0,230,63);ctx.fillRect(570,1437,230,63);}if(image&&!blocked)ctx.drawImage(image,offset,100,760,1075);draws++;};
+    const draw=()=>{if(manual&&producer)return producer.nextPaint();paint();const track=stream?.getVideoTracks()[0];if(track?.requestFrame){track.requestFrame();frameRequests++;}};
+    fixture.show=async (src,trace)=>{offset=120;blocked=false;if(!src){image=null;const pending=draw();if(pending&&!(await pending))throw Error('manual producer stopped before clear');return;}const next=new Image();next.src=src;
      trace?.('BEGIN','image.decode',{image:{complete:next.complete,naturalWidth:next.naturalWidth,naturalHeight:next.naturalHeight}});
      await next.decode();
      trace?.('END','image.decode',{image:{complete:next.complete,naturalWidth:next.naturalWidth,naturalHeight:next.naturalHeight}});
-     image=next;draw();};
+     image=next;const pending=draw();if(pending&&!(await pending))throw Error('manual producer stopped before paint');};
     fixture.cover=value=>{blocked=value;draw();};
-    fixture.cleanup=()=>{fixture.captureTrace?.stop();clearInterval(timer);fixture.stopPerformance?.();for(const track of stream?.getTracks()||[])if(track.readyState!=='ended')track.stop();image=null;return (stream?.getTracks()||[]).every(track=>track.readyState==='ended');};
+    fixture.cleanup=()=>{fixture.captureTrace?.stop();producer?.stop();clearInterval(timer);fixture.stopPerformance?.();for(const track of stream?.getTracks()||[])if(track.readyState!=='ended')track.stop();image=null;return (stream?.getTracks()||[]).every(track=>track.readyState==='ended')&&(!producer||(!producer.evidence().running&&producer.evidence().pending===0&&producer.evidence().waiting===0));};
     // Observe actual translated paper pixels before the exposed original desk.
-    fixture.withdraw=async()=>{offset=65;draw();await new Promise(r=>setTimeout(r,330));offset=-420;draw();await new Promise(r=>setTimeout(r,140));image=null;draw();};
+    fixture.withdraw=async()=>{offset=65;const a=draw();if(a&&!(await a))throw Error('manual producer stopped');await new Promise(r=>setTimeout(r,330));offset=-420;const b=draw();if(b&&!(await b))throw Error('manual producer stopped');await new Promise(r=>setTimeout(r,140));image=null;const c=draw();if(c&&!(await c))throw Error('manual producer stopped');};
     Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{async getUserMedia(options){
      fixture.requests.push(options);
      if(!canvas.captureStream)throw Error('Synthetic captureStream unavailable');
      canvas.style.cssText='position:fixed;width:10px;height:15px;left:0;top:0;pointer-events:none';document.body.append(canvas);draw();
-     stream=canvas.captureStream(30);const track=stream.getVideoTracks()[0],stop=track.stop.bind(track);
+     stream=canvas.captureStream(manual?0:30);const track=stream.getVideoTracks()[0],stop=track.stop.bind(track);
      Object.defineProperties(track,{getCapabilities:{value:()=>({focusMode:['continuous']})},
-      applyConstraints:{value:async q=>fixture.constraints.push(q)},stop:{value:()=>{clearInterval(timer);stop();fixture.stopped++;}}});
-     timer=setInterval(draw,33);return stream;
+      applyConstraints:{value:async q=>fixture.constraints.push(q)},stop:{value:()=>{producer?.stop();clearInterval(timer);stop();fixture.stopped++;}}});
+     if(manual){producer=createManualFrameProducer(track,()=>{frameRequests++;paint();},requestAnimationFrame.bind(window),cancelAnimationFrame.bind(window));producer.start();}
+     else timer=setInterval(draw,33);return stream;
     }}});window.__scanFixture=fixture;
-   }));
+   };
+   await op('c.addInitScript:L96',()=>c.addInitScript({content:'('+installFixture.toString()+')('+JSON.stringify(name==='webkit')+',('+createManualFrameProducer.toString()+'));'}));
    return {browser,c};
  };
  const openHistoricalBaseline=async(name,c,label,isolated=false)=>{
    if(isolated)assert.equal(c.pages().length,0,'isolated baseline context must start without other pages');
    const before=await op("c.newPage:L155",()=>c.newPage());
    if(isolated)assert.equal(c.pages().length,1,'isolated baseline context must have exactly one page');
-   const baselineResource=watchdog.add(label+':baseline-page',async()=>{if(!before.isClosed()){const closed=await before.evaluate(()=>window.__scanFixture?.cleanup()??true);assert.equal(closed,true);if(isolated)report.isolatedBaseline.streamClosed=closed;await before.close();assert.equal(before.isClosed(),true);}});
+   const baselineResource=watchdog.add(label+':baseline-page',async()=>{if(!before.isClosed()){const result=await before.evaluate(()=>({closed:window.__scanFixture?.cleanup()??true,evidence:window.__scanFixture?.cleanupEvidence()}));assert.equal(result.closed,true);if(isolated){report.isolatedBaseline.streamClosed=result.closed;report.manualCleanup.historical=result.evidence;}await before.close();assert.equal(before.isClosed(),true);}});
    await op("before.goto:L157",()=>before.goto(origin+'/plataforma/__scan_visual_baseline'));
    const baselineTrace=report.baselineDiagnostics[name]=[];
    const onBaselineConsole=message=>{
@@ -282,12 +451,12 @@ report.baselineReference.fixtureSha256=await op('reference-fixture-hash',async()
     if(!text.startsWith(prefix))return;
     const item=JSON.parse(text.slice(prefix.length));
     baselineTrace.push(item);
-    event(item.state,'baseline:'+item.step,{snapshot:item.snapshot,...(item.image?{image:item.image}:{})});
+    event(item.state,'baseline:'+item.step,{snapshot:item.snapshot,...(item.image?{image:item.image}:{}),...(item.content?{content:item.content}:{}),...(item.scroll?{scroll:item.scroll}:{})});
    };
    before.on('console',onBaselineConsole);
    try{
     await op("before.evaluate:L158",()=>before.evaluate(prepareHistoricalBaseline,isolated?{src:origin+'/corretor/v2/scan-safe/validation/moderate-A.png',isolated:true}:origin+'/corretor/v2/scan-safe/validation/moderate-A.png'),30000);
-    assertBaselineTrace(baselineTrace);
+    assertBaselineTrace(baselineTrace,name);
     if(isolated){const evidence=await op('historical:stream-evidence',()=>before.evaluate(()=>({requests:window.__scanFixture.requests.length,tracks:document.querySelector('#video').srcObject.getVideoTracks().length})));assert.equal(evidence.requests,1);assert.equal(evidence.tracks,1);report.isolatedBaseline.cameraRequests=evidence.requests;report.isolatedBaseline.trackCount=evidence.tracks;}
    }catch(error){
     const failure={engine:name,pendingStep:pendingBaselineStep(baselineTrace),lastTrace:baselineTrace.at(-1)??null,error:String(error.message??error)};
@@ -336,7 +505,7 @@ report.baselineReference.fixtureSha256=await op('reference-fixture-hash',async()
    report.versions[name]=browser.version();
    if(name==='webkit'&&report.isolatedBaseline?.version)assert.equal(browser.version(),report.isolatedBaseline.version);
    const p=await op("c.newPage:L116",()=>c.newPage());p.on('pageerror',e=>report.errors.push(name+': '+e.message));
-   const pageResource=watchdog.add(name+':page-fixture',async()=>{if(!p.isClosed())assert.equal(await p.evaluate(()=>window.__scanFixture?.cleanup()??true),true);});
+   const pageResource=watchdog.add(name+':page-fixture',async()=>{if(!p.isClosed()){const result=await p.evaluate(()=>({closed:window.__scanFixture?.cleanup()??true,evidence:window.__scanFixture?.cleanupEvidence()}));assert.equal(result.closed,true);if(name==='webkit')report.manualCleanup.official=result.evidence;}});
    await op("p.goto:L118",()=>p.goto(url));await op("p.waitForFunction:L118",()=>p.waitForFunction(()=>document.body.classList.contains('salta-auth-ready')));
    await op("p.locator:L119",()=>p.locator('#teacherShellToggle').waitFor());
    // Complete the viewport movement before a real pointer click: WebKit's
