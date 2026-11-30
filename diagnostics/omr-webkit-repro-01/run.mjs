@@ -47,26 +47,16 @@ const origin='http://127.0.0.1:'+server.address().port;
 const {webkit}=await import(process.env.SALTA_PLAYWRIGHT_MODULE);
 const report={integrity,synthetic:true,physicalCamera:false,productionRequests:0,harnessSha256:sha(harness),fixtureInitSha256:sha(init),historicalSha256:sha(historic),officialSha256:sha(official),node:process.version,runner:{os:process.platform,arch:process.arch,image:process.env.ImageOS,imageVersion:process.env.ImageVersion},results:[],blocked:[],errors:[]};
 const save=()=>writeFileSync(out+'/report.json',JSON.stringify(report,null,2)+'\n');
-const cases=[
- {id:'H1',exp:'01/02',context:'historical',control:'historical'},
- {id:'M1',exp:'01',context:'minimal',control:'H1',variable:'document context'},
- {id:'S1',exp:'02',context:'official_stripped',control:'H1',variable:'document context (scripts stripped in both)'},
- {id:'O1',exp:'02',context:'official',control:'integrated positive',actual:true,variable:'real official lifecycle; composite control, not a one-factor attribution'},
- {id:'A1',exp:'03',context:'historical',control:'H1',order:'paint-attach-play',variable:'first scheduled paint before attach'},
- {id:'A2',exp:'03',context:'historical',control:'H1',order:'attach-paint-play',variable:'explicit play after first scheduled paint (autoplay unchanged)'},
- {id:'E1',exp:'04',context:'historical',control:'interaction pair',scroll:true,variable:'evaluate with same pre-scroll'},
- {id:'C1',exp:'04',context:'historical',control:'E1',scroll:true,click:true,variable:'trusted click instead of evaluate'},
- {id:'P1',exp:'05',context:'historical',control:'H1',canvasSize:true,variable:'producer CSS dimensions 100x150 instead of 10x15'},
- {id:'V1',exp:'05',context:'historical',control:'H1',fit:true,variable:'consumer object-fit contain instead of fill'},
- {id:'T1',exp:'06',context:'historical',control:'H1',trackOnly:true,variable:'independent track sink; no attached live video'},
- {id:'N1',exp:'control',context:'minimal',control:'M1',negative:true,variable:'stop track before attach (negative delivery control)'},
- {id:'H2',exp:'repeat',context:'historical',control:'H1',variable:'unchanged repeat to assess intermitttence'},
- {id:'O2',exp:'repeat',context:'official',actual:true,control:'O1',variable:'unchanged positive lifecycle repeat'}
-];
-// Resume the interrupted matrix only; retain the three completed controls in the first artifact.
-const priorCompleted=['H1','M1','S1'];
-const remaining=cases.filter(c=>!priorCompleted.includes(c.id));
-report.matrix=cases;report.continuation={priorRun:46327663684,priorArtifact:15336806298,priorSha256:'73b8618e355cc08b2a12c207ab2cda01f405fd84b7e2ff2788f0a96773ad60af',completed:priorCompleted,remaining:remaining.map(c=>c.id),reason:'HTTP file read after writeHead caused ERR_HTTP_HEADERS_SENT; no media parameters changed'};save();
+// REPRO-02: predeclared interleaved blocks, every condition once per block.
+const factors={K:{scrollY:0,raf:0},A:{scrollY:0,raf:2},B:{scrollY:78,raf:0},C:{scrollY:78,raf:2}};
+const orders=[['K','A','C','B'],['B','C','A','K'],['A','B','K','C']];
+const cases=[{id:'O-start',context:'official',actual:true,control:'positive composite lifecycle'},
+ ...orders.flatMap((order,i)=>order.map(key=>({id:key+(i+1),block:i+1,condition:key,context:'historical',factors:factors[key]}))),
+ {id:'N-stop',context:'historical',negative:true,factors:factors.K,control:'stopped track'},
+ {id:'O-end',context:'official',actual:true,control:'positive composite lifecycle'}];
+assert.equal(cases.length,15);
+report.mission='OMR-WEBKIT-REPRO-02';report.matrix=cases;report.blocks=orders;report.prior={head:'e4ef8c3576ae0d13a3f9e04172321c1421f495cf',runs:[46327663684,46328046670]};
+save();
 // Runs in the page. Consumer reads native video pixels, not producer pixels.
 function installProbe(config){
  const fixture=window.__scanFixture, v=document.getElementById('video'), records=[];
@@ -143,6 +133,21 @@ function installProbe(config){
   if(config.fit)v.style.objectFit='contain';
   emit('prepared');
  };
+ const prepareFactors=async()=>{
+  const f=config.factors;if(!f)throw Error('factor condition required');
+  const begin=performance.now(),before=scrollY,cycles=[];
+  // Use the same single evaluate and same instant scroll API in all four cells.
+  window.scrollTo({left:0,top:f.scrollY,behavior:'instant'});
+  const afterScroll=performance.now(),positionAfterScroll=scrollY;
+  for(let i=0;i<f.raf;i++)await new Promise(resolve=>requestAnimationFrame(t=>{cycles.push({callbackTime:t,observedTime:performance.now(),scrollY});resolve();}));
+  const atStart=scrollY;
+  emit('factor-preparation',{factor:{requested:f,before,positionAfterScroll,atStart,begin,afterScroll,end:performance.now(),cycles}});
+  if(positionAfterScroll!==f.scrollY||atStart!==f.scrollY||cycles.some(c=>c.scrollY!==f.scrollY)){
+   result={status:'INCONCLUSIVE',reason:'requested scroll position not attained',expected:f.scrollY,observed:atStart};settled=true;return;
+  }
+  // Do not introduce a separate evaluate between explicit rAFs and attach/play.
+  await start();
+ };
  let last=0,first=null;
  const sample=()=>{
   if(settled)return result;
@@ -153,7 +158,7 @@ function installProbe(config){
   }return null;
  };
  timer=setInterval(()=>{if(!settled){emit('sample');sample();}},500);
- window.__diag={prepare,start,sample,result:()=>result,records,cleanup:async()=>{
+ window.__diag={prepare,start,prepareFactors,sample,result:()=>result,records,cleanup:async()=>{
   active=false;clearInterval(timer);if(handle!==null)v.cancelVideoFrameCallback?.(handle);
   if(reader)void reader.cancel().catch(()=>{});
   if(recorder?.state==='recording')recorder.stop();
@@ -188,16 +193,18 @@ async function trial(config){
   await p.goto(url);
   if(config.actual){await p.waitForFunction(()=>document.body.classList.contains('salta-auth-ready'));await p.locator('[data-view="corrigir"]').evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await p.locator('[data-view="corrigir"]').click();}
   await p.evaluate(installProbe,config);await p.evaluate(()=>window.__diag.prepare());
-  if(config.scroll||config.actual){await p.locator('#camera').evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));}
-  if(config.click)await p.evaluate(()=>{document.getElementById('camera').onclick=()=>{void window.__diag.start();};});
+  if(config.actual){await p.locator('#camera').evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));}
+  // Factor cells use identical evaluate initiation, no trusted click differential.
   const started=performance.now();
-  if(config.click||config.actual)await p.locator('#camera').click();else await p.evaluate(()=>{void window.__diag.start();});
+  if(config.actual)await p.locator('#camera').click();else await p.evaluate(()=>{void window.__diag.prepareFactors().catch(e=>console.error('factor-start: '+String(e)));});
   while(performance.now()-started<30000){
    const q=await bounded(p.evaluate(()=>window.__diag.sample()||window.__diag.result()),3000);
    if(q){result.outcome=q;break;}await new Promise(r=>setTimeout(r,250));
   }
   if(!result.outcome){const nativeMax=Math.max(0,...result.events.map(e=>e.video?.count??0));result.outcome={status:config.trackOnly?'INCONCLUSIVE':nativeMax>0?'NO_VERIFIED_PROGRESSION':'NO_NATIVE_FRAME',nativeMax,reason:'30s window ended without verified native progression'};}
   result.elapsedMs=Math.round(performance.now()-started);
+  if(config.factors){const prep=result.events.find(e=>e.event==='factor-preparation');if(!prep||prep.factor.atStart!==config.factors.scrollY||prep.factor.cycles.length!==config.factors.raf)result.outcome={status:'INCONCLUSIVE',reason:'factor preparation not verified',prior:result.outcome};}
+  if(result.console.some(x=>x.startsWith('factor-start:')))result.outcome={status:'ERROR',reason:result.console.find(x=>x.startsWith('factor-start:'))};
  }catch(e){result.outcome={status:'ERROR',reason:String(e.stack||e)};}
  finally{
   try{if(p&&!p.isClosed())result.cleanup=await bounded(p.evaluate(()=>window.__diag?.cleanup()),5000);}catch(e){result.cleanupError=String(e);}
@@ -209,11 +216,13 @@ async function trial(config){
  }
 }
 try{
- for(const config of remaining)await trial(config);
+ for(const config of cases)await trial(config);
 }finally{
  server.closeAllConnections?.();await new Promise(r=>server.close(r));report.serverClosed=!server.listening;report.finalIntegrity=guard();save();
 }
-assert.equal(report.results.length,remaining.length);assert.ok(report.results.every(x=>x.version==='27.2'&&x.browserClosed&&!x.cleanupError&&!x.closeError&&!x.unexpectedDisconnect&&x.cleanup?.closed&&x.cleanup.attached===false&&x.cleanup.fixture?.tracks?.every(t=>t==='ended')),'incomplete experiment or cleanup');
+assert.equal(report.results.length,cases.length);assert.ok(report.results.every(x=>x.version==='27.2'&&x.browserClosed&&!x.cleanupError&&!x.closeError&&!x.unexpectedDisconnect&&x.cleanup?.closed&&x.cleanup.attached===false&&x.cleanup.fixture?.tracks?.every(t=>t==='ended')),'incomplete experiment or cleanup');
 assert.ok(report.results.every(x=>x.outcome.status!=='ERROR'),'experiment infrastructure error');
-assert.notEqual(report.results.find(x=>x.id==='N1').outcome.status,'VIDEO_FRAMES','negative control must not pass');
+assert.notEqual(report.results.find(x=>x.id==='N-stop').outcome.status,'VIDEO_FRAMES','negative control must not pass');
+const summary=Object.fromEntries(Object.keys(factors).map(key=>{const rows=report.results.filter(x=>x.condition===key);return [key,{total:rows.length,positive:rows.filter(x=>x.outcome.status==='VIDEO_FRAMES').length,zero:rows.filter(x=>x.outcome.status==='NO_NATIVE_FRAME').length,stalled:rows.filter(x=>x.outcome.status==='NO_VERIFIED_PROGRESSION').length,inconclusive:rows.filter(x=>x.outcome.status==='INCONCLUSIVE').length}];}));
+report.factorSummary=summary;save();console.log('FACTOR SUMMARY '+JSON.stringify(summary));
 console.log('DIAGNOSTIC MATRIX COMPLETE — not an OMR approval');

@@ -1,4 +1,4 @@
-name: SALTA isolated OMR WebKit reproduction 01
+name: SALTA isolated OMR WebKit reproduction 02
 on:
   push:
     branches: ['diag/omr-webkit-repro-01']
@@ -46,6 +46,30 @@ jobs:
         run: |
           set -euo pipefail
           { cat /etc/os-release; uname -a; node -v; printf 'ImageOS=%s ImageVersion=%s\n' "${ImageOS:-}" "${ImageVersion:-}"; dpkg-query -W 'libgstreamer*' 'gstreamer1.0-*' 'libwebkit*' 2>/dev/null || true; node "$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/cli.js" --version; } > tmp/omr-webkit-repro-01/environment.txt
+      - name: Non-invasive native observability inventory (no media execution)
+        run: |
+          set -euo pipefail
+          {
+            printf '%s\n' '=== Available tools ==='
+            for tool in gst-inspect-1.0 gst-launch-1.0 gdb perf strace nm readelf; do command -v "$tool" || true; done
+            if command -v gst-inspect-1.0 >/dev/null; then
+              gst-inspect-1.0 --version || true
+              for feature in coretracers latency stats rusage log appsink appsrc; do
+                printf '\n=== %s ===\n' "$feature"
+                timeout 10s gst-inspect-1.0 "$feature" || true
+              done
+            else echo 'gst-inspect unavailable; no packages installed for inventory'; fi
+            printf '\n=== Native libraries ===\n'
+            ldconfig -p | grep -Ei 'gstreamer|gstapp|gstvideo|wpe|webkit|gstbase' || true
+            printf '\n=== Browser distribution binaries and libraries ===\n'
+            find "$HOME/.cache/ms-playwright/webkit-2388" -type f \( -name '*WebKit*' -o -name '*WPE*' -o -name '*gstreamer*' -o -name '*gst*so*' -o -name '*MiniBrowser*' \) | sort
+            printf '\n=== GStreamer tracer/pad-probe ABI symbols (availability only) ===\n'
+            if command -v nm >/dev/null; then
+              lib="$(ldconfig -p | awk '/libgstreamer-1.0.so.0 / && !found {print $NF; found=1}')"
+              if test -n "$lib"; then nm -D "$lib" | grep -E 'gst_pad_add_probe|gst_pad_get_peer|gst_buffer_get_size|gst_tracing_register_hook|gst_tracer_register' || true; fi
+            fi
+            echo 'No tracer enabled, no attachment to browser process, no independent media consumer, no buffer-boundary proof.'
+          } > tmp/omr-webkit-repro-01/native-inventory.txt 2>&1
       - name: Run bounded native experiment matrix (not OMR approval)
         env:
           SALTA_PLAYWRIGHT_MODULE: ${{ runner.temp }}/salta-camera-browser/node_modules/playwright/index.mjs
