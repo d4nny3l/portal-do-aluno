@@ -376,7 +376,15 @@ function bindGradeInputs(){
   const selector=event.target.closest('[data-grade-precision]');if(!selector||!gradeContextCurrent(gradeContext))return;
   const itemId=Number(selector.dataset.gradePrecision),p=Number(selector.value);
   if(selector.value===''||!gradeMath.validPrecision(p))return;
+  if(gradeP(itemId)===p)return;
+  const active=document.activeElement;
+  // Changing precision is a configuration action, never a note save.
+  // A readonly cell may already have focus (Tab or assistive technology).
+  // Cancel any previous draft in this column and initialize the new edit
+  // against its confirmed score without requiring another focus event.
+  for(const input of host.querySelectorAll('input[type=text][data-item="'+itemId+'"]'))gradeEdits.delete(input);
   gradePrecisions.set(gradeKey(itemId),p);refreshGradeColumn(itemId);
+  if(active?.matches('input[type=text][data-item="'+itemId+'"]')&&host.contains(active))openGradeEdit(active);
  });
  host.addEventListener('focusin',event=>{const input=gradeInput(event);if(input)openGradeEdit(input);});
  host.addEventListener('beforeinput',event=>{

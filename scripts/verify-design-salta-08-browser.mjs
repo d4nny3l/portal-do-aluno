@@ -110,7 +110,11 @@ const grade=p.locator('.gradebook input[data-student="1"][data-item="10"]');cons
  await p.locator('#entryPeriodTabs [data-period="1"]').click();await p.waitForFunction(()=>document.querySelector('.gradebook input[data-student="1"][data-item="10"]')?.value==='4,25');assert.equal(await sel(10).inputValue(),'2');
  assert.equal(await legacy.inputValue(),'2,345678');
  await sel(11).selectOption('0');await type('20',cell(1,11));assert.equal(await cell(1,11).inputValue(),'20');await cell(1,11).press('1');assert.equal(await cell(1,11).inputValue(),'20');await confirm(20,cell(1,11));
- await sel(13).selectOption('2');await type('255',cell(1,13));assert.equal(await cell(1,13).inputValue(),'2,55');await cell(1,13).press('6');assert.equal(await cell(1,13).inputValue(),'2,55');await confirm(2.55,cell(1,13));
+ const fractional=cell(1,13),beforePrecision=writeCount();
+ await fractional.focus();assert.equal(await fractional.evaluate(e=>document.activeElement===e&&e.readOnly),true);
+ await sel(13).selectOption('2');assert.equal(await fractional.evaluate(e=>document.activeElement===e&&!e.readOnly),true);assert.equal(writeCount(),beforePrecision);
+ await fractional.pressSequentially('255');assert.equal(await cell(1,13).inputValue(),'2,55');await cell(1,13).press('6');assert.equal(await cell(1,13).inputValue(),'2,55');await confirm(2.55,cell(1,13));
+ const beforeChange=writeCount();await type('125',fractional);assert.equal(await fractional.inputValue(),'1,25');await sel(13).selectOption('1');assert.equal(await fractional.inputValue(),'2,55');assert.equal(writeCount(),beforeChange);await fractional.press('Escape');assert.equal(writeCount(),beforeChange);
  check('D03 explicit p0/p1/p2, legacy, silent block, selection, paste, alternate input, no-op, cancellation, receipts and context isolation');
  await shot('grades-d03',true);
 }
