@@ -51,32 +51,62 @@ const fileHash=f=>sha(readFileSync(f));
 // then translate the relative-positioned stage rigidly to an integer CSS pixel
 // origin. No resize, style overrides of descendants, tolerance, or pixel masking.
 const settle=async p=>p.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+// All four resolved offsets must account exactly for the measured translation.
+// Only then restore the stage offsets for the intra-case comparison. The
+// baseline/candidate comparison still compares every original offset.
+const offsets=styles=>Object.fromEntries(['left','right','top','bottom'].map(k=>[k,styles[k]]));
+const px=value=>{assert.match(value,/^-?(?:\d+(?:\.\d+)?|\.\d+)px$/,'resolved pixel offset');return Number(value.slice(0,-2));};
+const verifyTranslation=(original,aligned,dx,dy)=>{
+ const a=original[0],b=aligned[0];assert.equal(a.id,'cameraStage');assert.equal(b.id,a.id);
+ assert.deepEqual(b.rawRect,[a.rawRect[0]+dx,a.rawRect[1]+dy,a.rawRect[2],a.rawRect[3]],'exact stage displacement');
+ const before=offsets(a.styles),after=offsets(b.styles),expected={left:dx,right:-dx,top:dy,bottom:-dy};
+ for(const k of Object.keys(expected))assert.equal(px(after[k])-px(before[k]),expected[k]||0,'resolved '+k+' displacement');
+ const rigid=comparableGeometry(aligned);rigid[0].styles={...rigid[0].styles,...before};
+ assert.deepEqual(rigid,comparableGeometry(original),'rigid fixture translation');
+ return {before,after,expected,displacement:[dx,dy]};
+};
+const translationCounterexamples=()=>{
+ const row={id:'cameraStage',hidden:false,rect:[0,0,254,150],rawRect:[33,417.59375,254,150],clientRects:[[0,0,254,150]],styles:{left:'0px',right:'0px',top:'0px',bottom:'0px',position:'relative'}};
+ const child={...row,id:'child',rect:[2,3,0,0],rawRect:[35,420.59375,0,0],clientRects:[[2,3,0,0]]};
+ const aligned={...row,rawRect:[33,418,254,150],styles:{...row.styles,top:'0.40625px',bottom:'-0.40625px'}};
+ const moved={...child,rawRect:[35,421,0,0]};
+ verifyTranslation([row,child],[aligned,moved],0,.40625);
+ for(const k of ['left','right','top','bottom'])assert.throws(()=>verifyTranslation([row,child],[{...aligned,styles:{...aligned.styles,[k]:'1px'}},moved],0,.40625));
+ assert.throws(()=>verifyTranslation([row,child],[{...aligned,rawRect:[33,419,254,150]},moved],0,.40625));
+ assert.throws(()=>verifyTranslation([row,child],[aligned,{...moved,hidden:true}],0,.40625));
+ assert.throws(()=>verifyTranslation([row,child],[aligned,{...moved,rect:[2,4,0,0],clientRects:[[2,4,0,0]]}],0,.40625));
+ assert.throws(()=>verifyTranslation([row,child],[aligned,{...moved,styles:{...moved.styles,left:'1px'}}],0,.40625));
+ return 9;
+};
+report.translationCounterexamples=translationCounterexamples();
 const opticalRaster=async(p,prefix,state,rec)=>{
  const stage=p.locator('#cameraStage');await stage.scrollIntoViewIfNeeded();await settle(p);
  const base=out+'/'+prefix+'-'+state,raw=base+'-raw.png',aligned=base+'-aligned.png',repeat=base+'-repeat.png';
  await stage.screenshot({path:raw,animations:'disabled'});
  const original=await geometry(p);
- const placement=await stage.evaluate(e=>{const r=e.getBoundingClientRect(),cs=getComputedStyle(e);return {x:r.x,y:r.y,w:r.width,h:r.height,position:cs.position,top:cs.top,left:cs.left,inline:e.getAttribute('style'),dpr:devicePixelRatio,scroll:[scrollX,scrollY]};});
+ const placement=await stage.evaluate(e=>{const r=e.getBoundingClientRect(),cs=getComputedStyle(e);return {x:r.x,y:r.y,w:r.width,h:r.height,position:cs.position,top:cs.top,left:cs.left,bottom:cs.bottom,right:cs.right,inline:e.getAttribute('style'),dpr:devicePixelRatio,scroll:[scrollX,scrollY]};});
  const entry={placement,rawHash:fileHash(raw)};rec.raster??={};rec.raster[state]=entry;
- assert.equal(placement.position,'relative');assert.equal(placement.top,'0px');assert.equal(placement.left,'0px');assert.equal(placement.dpr,1);
+ assert.equal(placement.position,'relative');assert.equal(placement.top,'0px');assert.equal(placement.left,'0px');assert.equal(placement.bottom,'0px');assert.equal(placement.right,'0px');assert.equal(placement.dpr,1);
  try{
-  await stage.evaluate((e,xy)=>{e.style.left=xy[0]+'px';e.style.top=xy[1]+'px';},[Math.round(placement.x)-placement.x,Math.round(placement.y)-placement.y]);
+  const dx=Math.round(placement.x)-placement.x,dy=Math.round(placement.y)-placement.y;entry.requestedDisplacement=[dx,dy];await stage.evaluate((e,xy)=>{e.style.left=xy[0]+'px';e.style.top=xy[1]+'px';},[dx,dy]);
   await settle(p);
   const alignedGeometry=await geometry(p);entry.alignedGeometry=alignedGeometry;
   const alignedRect=alignedGeometry[0].rawRect;entry.alignedRect=alignedRect;
   assert.equal(alignedRect[0]%1,0,'aligned x phase');assert.equal(alignedRect[1]%1,0,'aligned y phase');
-  // Only the stage's explicit test translation can change its own top/left;
-  // all relative bounding/client rects and all descendant styles must match.
-  const rigid=comparableGeometry(alignedGeometry);rigid[0].styles={...rigid[0].styles,top:placement.top,left:placement.left};
-  assert.deepEqual(rigid,comparableGeometry(original),'rigid fixture translation');
+  entry.resolvedOffsets={before:offsets(original[0].styles),after:offsets(alignedGeometry[0].styles)};
+  entry.translation=verifyTranslation(original,alignedGeometry,dx,dy);
   await stage.screenshot({path:aligned,animations:'disabled'});await settle(p);
   await stage.screenshot({path:repeat,animations:'disabled'});entry.alignedHash=fileHash(aligned);entry.repeatHash=fileHash(repeat);
   assert.equal(entry.alignedHash,entry.repeatHash,'same-case raster repeat');
   return entry.alignedHash;
- }finally{await stage.evaluate((e,inline)=>{if(inline===null)e.removeAttribute('style');else e.setAttribute('style',inline);},placement.inline);await settle(p);assert.deepEqual(comparableGeometry(await geometry(p)),comparableGeometry(original),'fixture restoration');}
+ }finally{await stage.evaluate((e,inline)=>{if(inline===null)e.removeAttribute('style');else e.setAttribute('style',inline);},placement.inline);await settle(p);const restored=await geometry(p);entry.restoredOffsets=offsets(restored[0].styles);assert.equal(await stage.getAttribute('style'),placement.inline,'inline restoration');assert.deepEqual(comparableGeometry(restored),comparableGeometry(original),'fixture restoration');assert.deepEqual(restored[0].rawRect,original[0].rawRect,'stage position restoration');}
 };
 const getDownload=async(p,id,file)=>{const [dl]=await Promise.all([p.waitForEvent('download',{timeout:30000}),p.locator(id).click()]);assert.equal(await dl.failure(),null);await dl.saveAs(file);return fileHash(file)};
-try{for(const engine of [chromium,webkit]){const browser=await engine.launch();try{for(const [width,height] of sizes){for(const variant of ['before','after']){
+// Run four real photo/native/canvas cases first, across both engines; then
+// collect the remaining evidence even if preflight fails (final gate stays red).
+const isPreflight=([w,h])=>w===390&&h===844;
+report.preflight=[];
+try{for(const phase of ['preflight','matrix']){for(const engine of [chromium,webkit]){const browser=await engine.launch();try{for(const [width,height] of sizes.filter(size=>isPreflight(size)===(phase==='preflight'))){for(const variant of ['before','after']){
  const prefix=engine.name()+'-'+width+'x'+height+'-'+variant,rec={engine:engine.name(),width,height,variant,states:[],errors:[],requests:[],proofs:{}};report.cases.push(rec);
  const c=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,locale:'pt-BR',reducedMotion:'reduce',serviceWorkers:'block',acceptDownloads:true});const inFlight=new Set();const handleRoute=async route=>{try{const req=route.request(),u=new URL(req.url());// Blob URLs resolve inside the browser, never through HTTP or a local file.
  if(u.protocol==='blob:'&&u.origin===origin)return await route.continue();if(u.protocol==='https:'&&u.origin===origin)return await route.fulfill(staticResponse(u,req.method()));if(u.origin==='https://salta-stats.dannyel-moises.workers.dev'){rec.requests.push({method:req.method(),path:u.pathname});const headers={'access-control-allow-origin':origin,'access-control-allow-credentials':'true','access-control-allow-methods':'GET,OPTIONS','access-control-allow-headers':'content-type'};if(req.method()==='OPTIONS')return await route.fulfill({status:204,headers});if(req.method()!=='GET'){rec.errors.push('unexpected write '+u.pathname);return await route.abort();}const data=u.pathname==='/auth/session'?{ok:true,authenticated:true,user:'synthetic-e1-only'}:u.pathname==='/assessments/v1/session'?{authenticated:true,principalId:'synthetic-e1-only',epoch:1,scoreFormatVersion:'salta-score-format-v1',embeddedLibraryVersion:'salta-embedded-library-v1',editorSnapshotVersion:'salta-editor-snapshot-v1',assessmentLifecycleVersion:'salta-assessment-lifecycle-v1'}:{grants:[]};return await route.fulfill({json:data,headers});}report.blockedExternalRequests++;rec.errors.push('external request '+u.origin);return await route.abort();}catch(e){rec.errors.push('interception failure: '+String(e.stack||e));try{await route.abort();}catch(abortError){rec.errors.push('interception abort failure: '+String(abortError));}}};await c.route('**/*',route=>{const task=handleRoute(route);inFlight.add(task);void task.finally(()=>inFlight.delete(task));return task;});
@@ -103,9 +133,13 @@ try{for(const engine of [chromium,webkit]){const browser=await engine.launch();t
    await tab('criar');const keyPanel=p.locator('#criar details').filter({has:p.locator('#answerKey')});assert.equal(await keyPanel.count(),1);const summary=keyPanel.locator('summary');assert.equal(await summary.innerText(),'Gabarito para correção manual');await summary.click();await vis('#answerKey');const key=model.template.questions.map(q=>q.number+' A').join('\n');await p.locator('#answerKey').fill(key);assert.equal(await p.locator('#answerKey').inputValue(),key);await shot('manual-key');await tab('corrigir');await p.waitForFunction(()=>document.querySelector('#captureHistory').textContent.includes('nota final'));assert.equal(await p.locator('#photoGrade').innerText(),'Nota 1,00');rec.proofs.photoGrade=await p.locator('#photoGrade').innerText();rec.proofs.scoreData=await p.locator('#scanScore').evaluate(e=>({...e.dataset}));await vis('#canvas');await shot('photo-result');
   }
   // Controlled presentation-only states, distinct from the independent actual OMR harness.
-  rec.proofs.native=await fixturePresentation(p,'video');rec.proofs.nativeRaster=await opticalRaster(p,prefix,'native',rec);rec.proofs.canvas=await fixturePresentation(p,'canvas');await p.locator('#cameraStage').screenshot({path:out+'/'+prefix+'-optical-presentation.png',animations:'disabled'});rec.proofs.canvasRaster=await opticalRaster(p,prefix,'canvas',rec);await p.evaluate(()=>{document.querySelector('#cameraStage').hidden=true;});
- }catch(e){report.failures.push(prefix+' '+e.stack);try{await p.screenshot({path:out+'/'+prefix+'-failure.png',fullPage:true})}catch{}}finally{try{await c.close();}catch(e){rec.errors.push('context cleanup '+String(e));}await Promise.allSettled([...inFlight]);if(rec.errors.length)report.failures.push(prefix+' errors '+rec.errors.join('; '));}
-}}}finally{await browser.close();}}}catch(e){report.failures.push('matrix execution '+String(e.stack||e));}
+  for(const [name,state] of [['native','video'],['canvas','canvas']]){
+   try{rec.proofs[name]=await fixturePresentation(p,state);if(name==='canvas')await p.locator('#cameraStage').screenshot({path:out+'/'+prefix+'-optical-presentation.png',animations:'disabled'});rec.proofs[name+'Raster']=await opticalRaster(p,prefix,name,rec);}
+   catch(e){report.failures.push(prefix+' '+name+' '+String(e.stack||e));try{await p.screenshot({path:out+'/'+prefix+'-'+name+'-failure.png',fullPage:true})}catch{}}
+  }
+  await p.evaluate(()=>{document.querySelector('#cameraStage').hidden=true;});
+ }catch(e){report.failures.push(prefix+' '+e.stack);try{await p.screenshot({path:out+'/'+prefix+'-failure.png',fullPage:true})}catch{}}finally{try{await c.close();}catch(e){rec.errors.push('context cleanup '+String(e));}await Promise.allSettled([...inFlight]);if(rec.errors.length)report.failures.push(prefix+' errors '+rec.errors.join('; '));if(phase==='preflight'){const pass=['native','canvas','nativeRaster','canvasRaster','photoGrade','scoreData'].every(n=>n in rec.proofs)&&rec.states.some(x=>x.name==='photo-result')&&!rec.errors.length&&!report.failures.some(x=>x.startsWith(prefix+' '));report.preflight.push({engine:engine.name(),variant,pass});console.log('E1 preflight',prefix,pass?'PASS':'FAIL');}}
+}}}finally{await browser.close();}}}}catch(e){report.failures.push('matrix execution '+String(e.stack||e));}
 const targets=s=>(s?.axe?.violations||[]).flatMap(v=>v.targets.map(t=>v.id+' '+JSON.stringify(t)));
 for(const a of report.cases.filter(x=>x.variant==='after')){
  const b=report.cases.find(x=>x.variant==='before'&&x.engine===a.engine&&x.width===a.width&&x.height===a.height),cmp={engine:a.engine,width:a.width,height:a.height,proofs:[],priorViolations:0,candidateViolations:0};report.comparisons.push(cmp);
@@ -120,4 +154,4 @@ for(const a of report.cases.filter(x=>x.variant==='after')){
  for(const name of ['svgDom','cameraHidden','native','canvas','photoGrade','scoreData','svg','json','png','jpg','pdfRaster','print','printRaster','nativeRaster','canvasRaster'])if(required.includes(name)||name in b.proofs||name in a.proofs){try{assert.ok(name in a.proofs&&name in b.proofs,'missing proof '+name);const geometryProof=['cameraHidden','native','canvas'].includes(name);assert.deepEqual(geometryProof?comparableGeometry(a.proofs[name]):a.proofs[name],geometryProof?comparableGeometry(b.proofs[name]):b.proofs[name],name);cmp.proofs.push(name);}catch(e){report.failures.push(a.engine+' '+a.width+'x'+a.height+' '+name+' mismatch '+String(e.message).slice(0,600));}}
  if(!required.every(n=>cmp.proofs.includes(n)))report.failures.push('missing optical/preview proof '+a.engine+' '+a.width+'x'+a.height);
 }
-writeFileSync(out+'/browser.json',JSON.stringify(report,null,2));console.log('COR-VIS-01 cases',report.cases.length,'pairs',report.comparisons.length,'failures',report.failures.length);assert.equal(report.cases.length,48);assert.equal(report.comparisons.length,24);assert.equal(report.productionRequests,0);assert.equal(report.blockedExternalRequests,0);assert.deepEqual(report.failures,[]);
+writeFileSync(out+'/browser.json',JSON.stringify(report,null,2));console.log('COR-VIS-01 cases',report.cases.length,'pairs',report.comparisons.length,'failures',report.failures.length);assert.equal(report.cases.length,48);assert.equal(report.comparisons.length,24);assert.equal(report.preflight.length,4);assert.ok(report.preflight.every(x=>x.pass),'preflight failed');assert.equal(report.cases.filter(x=>x.proofs.photoGrade==='Nota 1,00'&&x.states.some(y=>y.name==='photo-result')).length,8);assert.equal(report.productionRequests,0);assert.equal(report.blockedExternalRequests,0);assert.deepEqual(report.failures,[]);
