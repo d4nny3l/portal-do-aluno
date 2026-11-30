@@ -49,7 +49,6 @@ export function createPrivateAssessmentClient({enabled=false,baseUrl=null,fetchF
  }
  const id=()=>{const value=makeId();if(!isUUID(value))fail('UUID v4 inválido.');return value};
  const request=async(method,path,payload,{signal}={})=>{
-  if(method==='GET'&&retryNotBefore>now())throw rateError(retryNotBefore-now());
   if(!enabled||!base)throw new PrivateAssessmentError('Banco privado indisponível. Nenhum dado foi salvo.',{status:503,code:'disabled'});
   if(!path.startsWith('/')||path.startsWith('//')||path.includes('://'))fail('Caminho da API inválido.');
   const url=new URL(base.href+path);
@@ -66,7 +65,6 @@ export function createPrivateAssessmentClient({enabled=false,baseUrl=null,fetchF
   }
   if(signal?.aborted)throw canceled();
   const retryAfterMs=response.status===429?retryAfter(response):null;
-  if(retryAfterMs!==null)retryNotBefore=Math.max(retryNotBefore,now()+retryAfterMs);
   let body=null;try{body=await response.json()}catch{
    if([401,403,404,410,429].includes(response.status))body={};
    else throw new PrivateAssessmentError('Resposta do servidor inválida, operação sem confirmação.',{status:503,code:'invalid_response',retryable:false});
@@ -88,6 +86,8 @@ export function createPrivateAssessmentClient({enabled=false,baseUrl=null,fetchF
   if(!retry)return (await request('GET',path,undefined,{signal})).data;
   for(let attempt=0;attempt<2;attempt++){
    if(signal?.aborted)throw canceled();
+   // Cooldown applies to resilient reads only: independent authorization and receipt GETs retain the original protocol.
+   if(retryNotBefore>now())throw rateError(retryNotBefore-now());
    const abort=new AbortController();let timedOut=false,timer,abortListener;
    let err;
    try{
@@ -101,6 +101,7 @@ export function createPrivateAssessmentClient({enabled=false,baseUrl=null,fetchF
     return result.data;
    }catch(error){err=signal?.aborted?canceled():timedOut?new PrivateAssessmentError('Tempo de consulta esgotado.',{code:'timeout',retryable:true}):error;}
    finally{clearTimeout(timer);signal?.removeEventListener('abort',abortListener);}
+   if(err?.status===429&&err.retryAfterMs!==null)retryNotBefore=Math.max(retryNotBefore,now()+err.retryAfterMs);
    if(attempt||!transientLibraryRead(err))throw err;
    const delay=Math.max(retryDelayMs,err.retryAfterMs??0,retryNotBefore-now());
    if(delay>maxRetryWaitMs)throw err; // manual retry remains subject to cooldown

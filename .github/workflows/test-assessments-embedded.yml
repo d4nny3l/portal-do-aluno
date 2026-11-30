@@ -150,7 +150,7 @@ jobs:
           SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-browser/node_modules/playwright/index.mjs" node assessments-service/tests/embedded-browser.mjs
           SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-browser/node_modules/playwright/index.mjs" node assessments-service/tests/editor-frontend-browser.mjs
           SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-browser/node_modules/playwright/index.mjs" node assessments-service/tests/lifecycle-browser.mjs
-          if [ "${{ github.event.pull_request.head.ref }}" = "feat/bib-acesso-172" ]; then
+          if [ "$GITHUB_HEAD_REF" = "feat/bib-acesso-172" ]; then
             node --input-type=module -e "import {verifyBibAccessScope} from './scripts/verify-correction-local-scope.mjs'; verifyBibAccessScope()"
             SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-browser/node_modules/playwright/index.mjs" node assessments-service/tests/correction-local-browser.mjs
           elif node scripts/verify-correction-local-scope.mjs; then

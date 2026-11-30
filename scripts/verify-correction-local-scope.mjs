@@ -92,7 +92,7 @@ const bibE1='63f31d7e5691fe29cdebdef55b88be8c84210b3a';
 const bibPins=Object.freeze({
  "assessments-service/worker.mjs": "b577143d3cfccc631bd13a00b500d027f92db7db",
  "assessments-service/dependencies.json": "724f1a69ff7c3950f92e76cfec5eabbc00934099",
- "corretor/v2/assessments/private-client.mjs": "be5f598489253c85765195be4c298a4c6e048f78",
+ "corretor/v2/assessments/private-client.mjs": "bf24f6d7f7a1a1a5897d3a079e26fb49dc539eaa",
  "corretor/v2/assessments/private-library.mjs": "2dfa9a23ef292fae4a070c6a6e41a5bc2da961ec",
  "plataforma/catalogo-avaliacoes.mjs": "63a84eee52201055f5102d13f0e803495726cd0b",
  "plataforma/avaliacoes-biblioteca.mjs": "2e6e5110939be9ea937638dc7808843b2ca89d93",
@@ -104,9 +104,11 @@ const bibPins=Object.freeze({
  "corretor/v2/scan-safe/tests/protected-sources.test.mjs": "5eb72c20c8276c1edce5c4d9cdb057aedaa0c041",
  "corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs": "ea400ff7bb115cff855ae7f1e058b4bc57eb1cd9",
  "plataforma/tests/design-salta-09.test.mjs": "ee2f49797a0cac693e7ee3c8b0b8541d2b0799aa",
- ".github/workflows/test-design-salta-09.yml": "1aa26b1287b241cbc74c9733e73ce94ec9481833",
- ".github/workflows/test-assessments-embedded.yml": "461c09aca2b559b481f4815162b5f3d98ea26088",
- "docs/avaliacoes/BIB_ACESSO_172.md": "c25e77115bf6a0992337d83867f876bea8dd1883"
+ ".github/workflows/test-design-salta-09.yml": "6d8a25350e6a007d781dca81564428a679db8802",
+ ".github/workflows/test-assessments-embedded.yml": "588cafee84d3a04273e268fe983388111e6b319a",
+ "docs/avaliacoes/BIB_ACESSO_172.md": "d27dffb9fbaaffa1e33c377a095a6bea7e1fa6ea",
+ "plataforma/tests/piloto-avaliacoes-isolado.test.mjs": "a215020dfb8af2420d9b647d6723ba83fb616efe",
+ ".github/workflows/test-pilot-pages-isolated.yml": "1f8549344d0692554814efaab3acc3a976085a68"
 });
 const bibGuard='scripts/verify-correction-local-scope.mjs';
 export const bibAccessPaths=Object.freeze([...Object.keys(bibPins),bibGuard]);
