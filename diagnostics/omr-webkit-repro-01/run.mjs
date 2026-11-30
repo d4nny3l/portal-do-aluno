@@ -39,8 +39,9 @@ const server=createServer((req,res)=>{try{
  const p=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
  if(p in pages){res.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});return res.end(pages[p]);}
  const f=path.resolve(root,'.'+p);assert.ok(f.startsWith(root+path.sep));
- res.writeHead(200,{'content-type':types[path.extname(f)]||'application/octet-stream','cache-control':'no-store'});res.end(readFileSync(f));
- }catch{res.writeHead(404);res.end();}});
+ const body=readFileSync(f); // Read before committing HTTP headers; directories/missing assets return 404.
+ res.writeHead(200,{'content-type':types[path.extname(f)]||'application/octet-stream','cache-control':'no-store'});res.end(body);
+ }catch{if(!res.headersSent){res.writeHead(404);res.end();}else res.destroy();}});
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
 const origin='http://127.0.0.1:'+server.address().port;
 const {webkit}=await import(process.env.SALTA_PLAYWRIGHT_MODULE);
@@ -62,7 +63,10 @@ const cases=[
  {id:'H2',exp:'repeat',context:'historical',control:'H1',variable:'unchanged repeat to assess intermitttence'},
  {id:'O2',exp:'repeat',context:'official',actual:true,control:'O1',variable:'unchanged positive lifecycle repeat'}
 ];
-report.matrix=cases;save();
+// Resume the interrupted matrix only; retain the three completed controls in the first artifact.
+const priorCompleted=['H1','M1','S1'];
+const remaining=cases.filter(c=>!priorCompleted.includes(c.id));
+report.matrix=cases;report.continuation={priorRun:46327663684,priorArtifact:15336806298,priorSha256:'73b8618e355cc08b2a12c207ab2cda01f405fd84b7e2ff2788f0a96773ad60af',completed:priorCompleted,remaining:remaining.map(c=>c.id),reason:'HTTP file read after writeHead caused ERR_HTTP_HEADERS_SENT; no media parameters changed'};save();
 // Runs in the page. Consumer reads native video pixels, not producer pixels.
 function installProbe(config){
  const fixture=window.__scanFixture, v=document.getElementById('video'), records=[];
@@ -192,7 +196,7 @@ async function trial(config){
    const q=await bounded(p.evaluate(()=>window.__diag.sample()||window.__diag.result()),3000);
    if(q){result.outcome=q;break;}await new Promise(r=>setTimeout(r,250));
   }
-  if(!result.outcome)result.outcome={status:config.trackOnly?'INCONCLUSIVE':'NO_VIDEO_DELIVERY',reason:'30s window ended without verified native progression'};
+  if(!result.outcome){const nativeMax=Math.max(0,...result.events.map(e=>e.video?.count??0));result.outcome={status:config.trackOnly?'INCONCLUSIVE':nativeMax>0?'NO_VERIFIED_PROGRESSION':'NO_NATIVE_FRAME',nativeMax,reason:'30s window ended without verified native progression'};}
   result.elapsedMs=Math.round(performance.now()-started);
  }catch(e){result.outcome={status:'ERROR',reason:String(e.stack||e)};}
  finally{
@@ -205,11 +209,11 @@ async function trial(config){
  }
 }
 try{
- for(const config of cases)await trial(config);
+ for(const config of remaining)await trial(config);
 }finally{
  server.closeAllConnections?.();await new Promise(r=>server.close(r));report.serverClosed=!server.listening;report.finalIntegrity=guard();save();
 }
-assert.equal(report.results.length,cases.length);assert.ok(report.results.every(x=>x.version==='27.2'&&x.browserClosed&&!x.cleanupError&&!x.closeError&&!x.unexpectedDisconnect&&x.cleanup?.closed&&x.cleanup.attached===false&&x.cleanup.fixture?.tracks?.every(t=>t==='ended')),'incomplete experiment or cleanup');
+assert.equal(report.results.length,remaining.length);assert.ok(report.results.every(x=>x.version==='27.2'&&x.browserClosed&&!x.cleanupError&&!x.closeError&&!x.unexpectedDisconnect&&x.cleanup?.closed&&x.cleanup.attached===false&&x.cleanup.fixture?.tracks?.every(t=>t==='ended')),'incomplete experiment or cleanup');
 assert.ok(report.results.every(x=>x.outcome.status!=='ERROR'),'experiment infrastructure error');
 assert.notEqual(report.results.find(x=>x.id==='N1').outcome.status,'VIDEO_FRAMES','negative control must not pass');
 console.log('DIAGNOSTIC MATRIX COMPLETE — not an OMR approval');
