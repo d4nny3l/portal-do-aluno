@@ -1,0 +1,69 @@
+name: SALTA isolated OMR WebKit reproduction 01
+on:
+  push:
+    branches: ['diag/omr-webkit-repro-01']
+    paths:
+      - 'diagnostics/omr-webkit-repro-01/**'
+      - '.github/workflows/diag-omr-webkit-repro-01.yml'
+permissions:
+  contents: read
+jobs:
+  experimental-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Confirm reference and exact new paths
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor c0bfbcbe1de81a6e70b37800aca3da67e2c11c23 HEAD
+          node --check diagnostics/omr-webkit-repro-01/run.mjs
+          python3 - <<'PY'
+          import subprocess
+          base='c0bfbcbe1de81a6e70b37800aca3da67e2c11c23'
+          def tree(ref):
+              return {x.split(b'\t',1)[1]:x.split(b'\t',1)[0] for x in subprocess.check_output(['git','ls-tree','-rz',ref]).split(b'\0') if x}
+          a,b=tree(base),tree('HEAD')
+          assert len(a)==470 and len(b)==473 and all(b.get(k)==v for k,v in a.items())
+          assert set(b)-set(a)=={b'diagnostics/omr-webkit-repro-01/run.mjs',b'diagnostics/omr-webkit-repro-01/README.md',b'.github/workflows/diag-omr-webkit-repro-01.yml'}
+          print('470 frozen entries preserved; exactly 3 diagnostic additions')
+          PY
+      - name: Install exact official browser dependencies
+        run: |
+          set -Eeuo pipefail
+          mkdir -p tmp/omr-webkit-repro-01
+          timeout --signal=TERM --kill-after=5s 595s npm install --prefix "$RUNNER_TEMP/salta-camera-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.65.1 2>&1 | tee tmp/omr-webkit-repro-01/install.log
+          timeout --signal=TERM --kill-after=5s 595s node "$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/cli.js" install --with-deps webkit 2>&1 | tee -a tmp/omr-webkit-repro-01/install.log
+      - name: Record effective environment
+        run: |
+          set -euo pipefail
+          { cat /etc/os-release; uname -a; node -v; printf 'ImageOS=%s ImageVersion=%s\n' "${ImageOS:-}" "${ImageVersion:-}"; dpkg-query -W 'libgstreamer*' 'gstreamer1.0-*' 'libwebkit*' 2>/dev/null || true; node "$RUNNER_TEMP/salta-camera-browser/node_modules/playwright/cli.js" --version; } > tmp/omr-webkit-repro-01/environment.txt
+      - name: Run bounded native experiment matrix (not OMR approval)
+        env:
+          SALTA_PLAYWRIGHT_MODULE: ${{ runner.temp }}/salta-camera-browser/node_modules/playwright/index.mjs
+          DEBUG: pw:browser
+        run: |
+          set -Eeuo pipefail
+          timeout --signal=TERM --kill-after=5s 600s node diagnostics/omr-webkit-repro-01/run.mjs 2>&1 | tee tmp/omr-webkit-repro-01/browser.log
+      - name: Manifest and scope
+        if: always()
+        run: |
+          set -euo pipefail
+          git diff --check c0bfbcbe1de81a6e70b37800aca3da67e2c11c23 HEAD
+          test -z "$(git status --porcelain --untracked-files=no)"
+          cd tmp/omr-webkit-repro-01
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: omr-webkit-repro-01-evidence
+          path: tmp/omr-webkit-repro-01/
+          retention-days: 30
