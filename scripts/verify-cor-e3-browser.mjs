@@ -48,7 +48,7 @@ for(const engine of [chromium,webkit]){
      const headers={'access-control-allow-origin':origin,'access-control-allow-credentials':'true','access-control-allow-methods':'GET,OPTIONS','access-control-allow-headers':'content-type'};
      if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
      if(req.method()!=='GET'){rec.errors.push('unexpected write '+u.pathname);return route.abort();}
-     const data=u.pathname==='/auth/session'?{ok:true,authenticated:true,user:'synthetic-e3-only'}:u.pathname==='/assessments/v1/session'?{authenticated:true,principalId:'synthetic-e3-only',epoch:1,scoreFormatVersion:'salta-score-format-v1',embeddedLibraryVersion:'salta-embedded-library-v1',editorSnapshotVersion:'salta-editor-snapshot-v1',assessmentLifecycleVersion:'salta-assessment-lifecycle-v1'}:{grants:[]};
+     const data=u.pathname==='/auth/session'?{ok:true,authenticated:true,user:'synthetic-e3-only'}:u.pathname==='/assessments/v1/session'?{authenticated:true,principalId:'synthetic-e3-only',epoch:1,scoreFormatVersion:'salta-score-format-v1',embeddedLibraryVersion:'salta-embedded-library-v1',editorSnapshotVersion:'salta-editor-snapshot-v1',assessmentLifecycleVersion:'salta-assessment-lifecycle-v1'}:u.pathname==='/assessments/v1/grants'?{grants:[{institutionId:'synthetic-e3-school',classId:'synthetic-e3-class',periodId:'synthetic-e3-period'}]}:{assessments:[],nextCursor:null};
      return route.fulfill({json:data,headers});
     }
     report.blockedExternalRequests++;rec.errors.push('external '+u.origin);return route.abort();
@@ -72,11 +72,12 @@ for(const engine of [chromium,webkit]){
      return post.apply(this,args);
     };
    });
-   const p=await c.newPage();p.setDefaultTimeout(20000);p.on('pageerror',e=>rec.errors.push(e.message));
+   const p=await c.newPage();p.setDefaultTimeout(12000);p.on('pageerror',e=>rec.errors.push(e.message));
    p.on('dialog',d=>d.dismiss());
    await p.goto(origin+'/after/plataforma/corretor-v2.html');
    await p.waitForFunction(()=>document.body.classList.contains('salta-auth-ready'));
    await p.locator('#savedAssessments').waitFor();
+   await p.waitForFunction(()=>Array.from(document.querySelectorAll('#savedAssessments button')).some(b=>b.textContent==='Salvar avaliação'&&!b.disabled));
    const click=sel=>p.locator(sel).click(),btn=name=>p.getByRole('button',{name,exact:true}),label=name=>p.getByLabel(name,{exact:true});
    await p.locator('#assessmentTitle').fill('Avaliação sintética E3');
    await p.locator('#assessmentSubject').fill('Matemática');await p.locator('#assessmentClass').fill('Turma sintética');
@@ -84,8 +85,9 @@ for(const engine of [chromium,webkit]){
    await p.locator('#count').fill('3');await p.locator('#sectionLabel').fill('Bloco sintético');await click('#add');
    await p.locator('#preview svg').waitFor({state:'attached'});
    const before=await p.locator('#preview').innerHTML();
+   rec.proofs.legacySaveEnabledBeforeLocal=await btn('Salvar avaliação').isEnabled();assert.equal(rec.proofs.legacySaveEnabledBeforeLocal,true);
    await click('#savedAssessments details.library-answers summary');
-   for(const [n,a] of [[1,'A'],[2,'B'],[3,'C']])await label('Gabarito da questão '+n).selectOption(a);
+   for(const [n,a] of [[1,'A'],[2,'B'],[3,'C']])await p.locator('select[aria-label="Gabarito da questão '+n+'"]').selectOption(a);
    const name=label('Nome do gabarito'),editor=label('Gabarito em edição');
    await name.fill('B');await btn('Duplicar gabarito').click();
    await label('Pontuação do gabarito').selectOption('custom');await label('Valor Bloco sintético').fill('6');
@@ -143,7 +145,7 @@ for(const engine of [chromium,webkit]){
    await p.screenshot({path:prefix+'-scan.png',fullPage:true});
    rec.proofs={printedSvgUnchanged:true,manifest:sha(readFileSync(manifestPath)),first,second,streamStarts:1,requestsPerCard:0,partialSaveBlocked:true,focusAndChoice:true};
    assert.deepEqual(rec.errors,[]);
-  }catch(e){report.failures.push({engine:rec.engine,width,height,error:String(e.stack||e)});}
+  }catch(e){report.failures.push({engine:rec.engine,width,height,error:String(e.stack||e)});const p=c.pages()[0];if(p){try{await p.screenshot({path:prefix+'-failure.png',fullPage:true,timeout:4000});rec.failureDom=await p.evaluate(()=>({library:document.querySelector('#savedAssessments')?.innerText,selects:[...document.querySelectorAll('#savedAssessments select')].map(x=>({label:x.getAttribute('aria-label'),value:x.value,options:[...x.options].map(o=>o.textContent)})),status:document.querySelector('#status')?.textContent,build:document.querySelector('#buildStatus')?.textContent}));}catch(diag){rec.errors.push('diagnostics: '+diag.message)}}}
   finally{await c.close();}
  }}finally{await browser.close();}
 }

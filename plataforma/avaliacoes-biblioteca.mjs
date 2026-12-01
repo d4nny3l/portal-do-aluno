@@ -273,12 +273,13 @@ export function mountAssessmentLibrary({
    flagUnnoticedEdit(openAttempt);
    throw new Error('A avaliação foi editada durante a abertura. Suas alterações foram preservadas; abra novamente se desejar.');
   }
-  if(localActive())localKeys.dispose();
-  privateEditorLoaded=true; // Also covers partially restored private editor on failure.
-  const restored=editorFromPrivateRecord(record);legacyEditorActive=restored.legacy;
+  const restored=editorFromPrivateRecord(record);
   if(restored.manifest.mode==='embedded'&&!hasEmbeddedLibrary())throw new Error(embeddedUnavailable);
    if(Object.hasOwn(restored.plan,'scoreDecimals')&&!hasScoreFormat())
     throw new Error('Não foi possível recuperar o formato da nota desta avaliação. Confira antes de continuar.');
+   if(localActive())localKeys.dispose();
+   privateEditorLoaded=true; // Also covers partially restored private editor on failure.
+   legacyEditorActive=restored.legacy;
    resetScoreFormat();
    scoreFormatExplicit=Object.hasOwn(restored.plan,'scoreDecimals');
    selectedScoreDecimals=assertScoreDecimals(restored.plan.scoreDecimals);

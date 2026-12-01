@@ -121,14 +121,14 @@ const e3Audit='76d46e70972f235245d7d5f79e2d564b16c12b6c',e3Tree='98fece05f160f1d
 const e3Foundation='e3bf5f6d9a9387affc3e1883266a7c597880af32',e3FoundationTree='e390bcd01f9069dc3ebf04f9ce37a8c90f647fee';
 const e3Branch='feat/cor-e3-01-foundation',e3Guard='scripts/verify-correction-local-scope.mjs';
 const e3Pins=Object.freeze({
- "plataforma/corretor-v2.html": "e02cf3ac78affd53f85fe9af629c0c1b98b8fbfd",
- "plataforma/avaliacoes-biblioteca.mjs": "9df156cfe7cf4dd365c80dd8856d0de892b4f81a",
+ "plataforma/corretor-v2.html": "04a70d6d2cf05fb292e42d31d63c13a60c6b5f93",
+ "plataforma/avaliacoes-biblioteca.mjs": "6e59cd964f436e1cc74bb06ac12ee443f138586c",
  "plataforma/salta-visual/corretor.css": "197014e002f67ee6b388bfb7c2423b4cf2aa85a7",
  "plataforma/corretor-gabaritos.mjs": "23603bc666d6c7b1690fb6b749752c7b8be95cb1",
  "plataforma/tests/corretor-gabaritos.test.mjs": "d0ee97354ee56eb685901c8473543bd30e0e0d54",
- "scripts/verify-cor-e3-browser.mjs": "15f85894829802ff4ed502bec26af788a114350a",
+ "scripts/verify-cor-e3-browser.mjs": "d7db0ef751831c9d3b2123eacb25ce8b8fe156d2",
  "docs/avaliacoes/COR_E3_KEY_SET.md": "a7364bab3af0314967dd4f4ee474d7884757179f",
- "plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs": "8aeb837517a485d418a2f79a2863f3298de4cfdc",
+ "plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs": "278cf12ea7b448f9008c5ac4fdba859a3fd91870",
  "plataforma/tests/design-salta-09.test.mjs": "44e3ee1ee0b4354b9a715bda39a57874a5b4cc0a",
  "corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs": "66da29ea3a554ca09e62f0adf58564d734237ee9",
  ".github/workflows/test-design-salta-09.yml": "fa9a9dde29dcac04576759d20db19f0c31b83404",

@@ -1223,7 +1223,7 @@ function realReaderCallbacks(scanHistory=[]){
  };
  let privateMode=false;
  const code=[
-  "let privateSelection=null,privateModelLoaded=false,template=null,activeManifest=null,activeSvg='',exactScanModel=false;",
+  "let privateSelection=null,privateModelLoaded=false,template=null,activeManifest=null,activeSvg='',exactScanModel=false,editorPhysicalModel=null;",
   html.slice(startActivate,endClear),html.slice(startApply,endApply),
   "({activatePrivateCorrection,applyAssessmentModel,clearPrivateCorrection,setSelection:x=>{privateSelection=x;},",
   "state:()=>({privateSelection,privateModelLoaded,template,activeManifest,activeSvg,exactScanModel})})"
@@ -1231,7 +1231,7 @@ function realReaderCallbacks(scanHistory=[]){
  const reader=runInNewContext(code,{
   importCardManifest,renderTemplateSvg:()=>'<svg id="private-model"></svg>',
   $:node,clearAssessmentReview:()=>{scanHistory.length=0},scanHistory,renderHistory:()=>{},
-  setPrivateCorrectionUi:mode=>{privateMode=mode;},setExportAvailability:()=>{},syncScanInputs:()=>{},
+  setPrivateCorrectionUi:mode=>{privateMode=mode;},setExportAvailability:()=>{},syncScanInputs:()=>{},renderE3Scan:()=>{},
   keyTextForPlan:()=> '1 A\n2 B',formatScore:()=> '10,00',POINT_SCALE
  });
  return {reader,node,privateMode:()=>privateMode};
