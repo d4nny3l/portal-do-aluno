@@ -203,6 +203,11 @@ test('E2.01 exact published successor, no rollback to COR-VIS-02, no BIB-172',()
  for(const k of ['headBlobs','worktreeBlobs'])rejects(e=>e[k]['plataforma/corretor-v2.html']=e.e2.htmlBlob,/module changed or rolled back/);
  rejects(e=>e.e2.delta.push('plataforma/avaliacoes-biblioteca.mjs'),/Unauthorized E2 delta/);
  rejects(e=>e.e2.delta.pop(),/Unauthorized E2 delta/);
+ rejects(e=>e.e2.delta=e.e2.delta.filter(p=>p!=='plataforma/tests/admin-shell.test.mjs'),/Unauthorized E2 delta/);
+ for(const k of ['adminTestHead','adminTestIndex','adminTestWorktree']){
+  rejects(e=>e.e2[k]='875f267a5b67aff6d297e882b96e20578ad7d356',/E2 admin-shell assertion pin changed or rolled back/);
+  rejects(e=>e.e2[k]='0'.repeat(40),/E2 admin-shell assertion pin changed or rolled back/);
+ }
  rejects(e=>e.e2.modes[0]='100755',/E2 modes/);
  for(const k of ['dirty','staged','untracked'])rejects(e=>e.e2[k].push('plataforma/corretor-v2.html'),/E2 uncommitted/);
 });
@@ -210,5 +215,6 @@ test('E2.01 has its own exact classifier, distinct from #141/E1/COR-VIS-02',()=>
  const e={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{head:{ref:'feat/cor-editor-e2-01'},base:{ref:'main',sha:E2_BASE}}};
  assert.doesNotThrow(()=>assertE2Context(e));assert.throws(()=>assertCorVis02Context(e),/Unauthorized COR-VIS-02 context/);assert.throws(()=>assertCorVis01Context(e),/Unauthorized COR-VIS-01 context/);assert.throws(()=>assertHistoricalCorrectionContext(e),/Unauthorized #141 context/);
  for(const mutate of [x=>x.repository.full_name='other/repo',x=>x.pull_request.head.ref='feat/bib-acesso-172',x=>x.pull_request.base.ref='other',x=>x.pull_request.base.sha='0'.repeat(40)]){const c=structuredClone(e);mutate(c);assert.throws(()=>assertE2Context(c),/Unauthorized E2 context/);}
+ assert.equal(e2Paths.length,9);assert.ok(e2Paths.includes('plataforma/tests/admin-shell.test.mjs'));
  assert.doesNotThrow(()=>assertE2Delta(e2Paths));for(const bad of [e2Paths.slice(1),[...e2Paths,'plataforma/avaliacoes-biblioteca.mjs'],[...e2Paths.slice(1),e2Paths[1]]])assert.throws(()=>assertE2Delta(bad),/Unauthorized E2 delta/);
 });

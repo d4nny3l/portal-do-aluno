@@ -10,6 +10,7 @@ on:
       - 'scripts/verify-cor-vis-02-browser.mjs'
       - 'scripts/verify-cor-editor-e2-browser.mjs'
       - 'plataforma/tests/corretor-interface.test.mjs'
+      - 'plataforma/tests/admin-shell.test.mjs'
       - 'corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs'
       - 'scripts/verify-correction-local-scope.mjs'
       - '.github/workflows/test-design-salta-09.yml'
@@ -111,13 +112,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Exact eight paths, successor guard and syntax
+      - name: Exact nine paths, successor guard and syntax
         run: |
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
           node --check scripts/verify-correction-local-scope.mjs
           node --check scripts/verify-cor-editor-e2-browser.mjs
           node scripts/verify-correction-local-scope.mjs
           git diff --check d57fda7cb48719ad39a27ff6a9d8a635cb2282b5 HEAD
+          # Repository-wide literal audit on the real checkout; historical evidence stays intact.
+          git grep -n -F 'Exportações técnicas avançadas' d57fda7cb48719ad39a27ff6a9d8a635cb2282b5 -- || test "$?" = 1
+          git grep -n -F 'Exportações técnicas avançadas' HEAD -- || test "$?" = 1
+          git grep -n -E 'e2Paths|e2HtmlPin|e2AdminTestPin|verifyE2Scope|assertE2Delta|exact eight-path|Exact eight paths' HEAD -- || test "$?" = 1
+          node --test plataforma/tests/admin-shell.test.mjs plataforma/tests/corretor-interface.test.mjs
       - name: Candidate regressions and permanent guard
         run: |
           node --test corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs

@@ -52,7 +52,7 @@ test("formulário do Corretor esconde controles que não se aplicam ao modo esco
   assert.equal((source.match(/id="printBatch"/g) || []).length, 1);
   assert.match(source, /id="printCard"[^>]*class="button-primary"/);
   assert.doesNotMatch(source, /data-view="(?:minhas|revisoes|modelos|cabecalhos|analise)"/);
-  assert.match(source, /aria-label="Exportações técnicas avançadas"/);
+  assert.match(source, /<summary aria-label="Arquivos técnicos">Arquivos técnicos<\/summary>/);
 });
 
 
