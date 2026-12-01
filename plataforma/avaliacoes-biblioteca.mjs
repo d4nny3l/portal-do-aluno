@@ -180,6 +180,7 @@ export function mountAssessmentLibrary({
  const summary=el(document,'p','',{'aria-live':'polite'});
  const scoreBox=el(document,'div','',{class:'library-scoring'});
  const choicesBox=el(document,'div','',{class:'library-choices'});
+ const pasteDrafts=new Map();
  const paste=el(document,'textarea','',{placeholder:'1 A\n2 C\n3 D',rows:'4',spellcheck:'false'});
  const actions=el(document,'div','',{class:'omr-actions library-actions'});
  let operationBusy=false,deletionConfirmed=false,deletionFocusPending=false;
@@ -490,7 +491,7 @@ export function mountAssessmentLibrary({
   }
  },'recover');
  const apply=btn('Aplicar gabarito',()=>{
-  if(localActive()){localKeys.paste(paste.value);markEdited();paste.value='';renderScoring();status.textContent='Gabarito preenchido. Confira as alternativas.';return;}
+  if(localActive()){const id=localKeys.editorId();pasteDrafts.set(id,paste.value);localKeys.paste(paste.value);pasteDrafts.delete(id);markEdited();paste.value='';renderScoring();status.textContent='Gabarito preenchido. Confira as alternativas.';return;}
   answers={...applyKeyPaste(paste.value,getSections(),answers)};
   markEdited();paste.value='';
   renderScoring();
@@ -607,6 +608,11 @@ export function mountAssessmentLibrary({
  const renameKey=localAction('Renomear gabarito',()=>{if(!name())throw Error('Informe o novo nome.');ensureLocal();localKeys.rename(name());keyName.value='';markEdited();});
  const removeKey=localAction('Excluir gabarito',()=>{const k=localKeys.edited();if(window.confirm('Excluir definitivamente o gabarito local '+k.name+'?')){localKeys.remove(true);markEdited();}});
  const useLocal=localAction('Usar na correção',()=>{ensureLocal();localKeys.select(localKeys.edited().keyId,getModel());markEdited();});
+ const discardPending=localAction('Descartar edições pendentes',()=>{
+  for(const p of localKeys.pendingEdits())if(p.field==='answers')pasteDrafts.delete(p.keyId);
+  localKeys.discardPendingEdits(true);
+  (paste.disabled?keySelect:paste).focus();
+ });
  const keepSingle=localAction('Voltar ao gabarito único',()=>{
   if(!localKeys.compatible(getModel()))throw Error('O modelo mudou. Descarte os gabaritos locais explicitamente antes de continuar.');
   const k=localKeys.edited(),single=localKeys.singleDraft();
@@ -618,10 +624,11 @@ export function mountAssessmentLibrary({
  if(localKeys){
   keyMode.append(option(document,'shared','Compartilhada'),option(document,'custom','Personalizada'));
   for(const n of [0,1,2])keyPrecision.append(option(document,String(n),formatScore(10n,1n,n)));
-  keySelect.onchange=()=>{if(!localActive()||!keySelect.value)return;localKeys.edit(keySelect.value);renderScoring();};
-  keyMode.onchange=()=>{try{localKeys.scoring(keyMode.value);markEdited();renderScoring();render();}catch(e){status.textContent=e.message;}};
-  keyPrecision.onchange=()=>{try{localKeys.changeScoring({scoreDecimals:Number(keyPrecision.value)});markEdited();renderScoring();render();}catch(e){status.textContent=e.message;}};
-  localActions.append(newKey,copyKey,renameKey,removeKey,useLocal,keepSingle,discardLocal);
+  paste.oninput=()=>{if(localActive())pasteDrafts.set(localKeys.editorId(),paste.value);};
+  keySelect.onchange=()=>{if(!localActive()||!keySelect.value)return;pasteDrafts.set(localKeys.editorId(),paste.value);localKeys.edit(keySelect.value);renderScoring();};
+  keyMode.onchange=()=>{try{localKeys.scoring(keyMode.value);markEdited();renderScoring();render();}catch(e){status.textContent=e.message;renderLocalControls();}};
+  keyPrecision.onchange=()=>{try{localKeys.changeScoring({scoreDecimals:Number(keyPrecision.value)});markEdited();renderScoring();render();}catch(e){status.textContent=e.message;renderLocalControls();}};
+  localActions.append(newKey,copyKey,renameKey,removeKey,useLocal,discardPending,keepSingle,discardLocal);
   keyControls.append(field(document,'Gabarito em edição',keySelect),field(document,'Nome para criar, duplicar ou renomear',keyName),localActions,keyNotice);
   scoring.append(keyControls);
  }
@@ -629,20 +636,23 @@ export function mountAssessmentLibrary({
  function renderLocalControls(){
   if(!localKeys)return;
   const active=localActive(),state=localKeys.current(),id=localKeys.editorId(),k=state?.keys.find(k=>k.keyId===id),locked=operationBusy||Boolean(controller.view().pending);
-  const compatible=localKeys.compatible(getModel()),allowed=active||mayStartLocal();
+  const pending=localKeys.pendingEdits(),compatible=localKeys.compatible(getModel()),allowed=active||mayStartLocal();
   if(active)paste.disabled=apply.disabled=!k||locked;
   fillOptions(keySelect,active?[{value:'',label:'Selecione um gabarito'},...state.keys.map(k=>({value:k.keyId,label:localKeys.label(k)}))]:[{value:'',label:'Gabarito único'}]);
   keySelect.value=id??'';keySelect.disabled=!active||locked;
   keyName.disabled=!allowed||locked;newKey.disabled=!allowed||locked;
   copyKey.disabled=renameKey.disabled=!allowed||locked||(active&&!k);
   removeKey.disabled=!active||!k||locked;
-  useLocal.disabled=!allowed||locked||(active&&(!compatible||!k?.status.valid));
-  keepSingle.hidden=discardLocal.hidden=!active;keepSingle.disabled=locked||!compatible||!k?.status.valid;discardLocal.disabled=locked;
+  useLocal.disabled=pending.length>0||!allowed||locked||(active&&(!compatible||!k?.status.valid));
+  discardPending.hidden=!active||pending.length===0;discardPending.disabled=locked;
+  keepSingle.hidden=discardLocal.hidden=!active;keepSingle.disabled=pending.length>0||locked||!compatible||!k?.status.valid;discardLocal.disabled=locked;
   keyNotice.textContent=active?LOCAL_ONLY_MESSAGE+(compatible?'':' Modelo alterado: versões preservadas, captura e salvamento bloqueados.'):(controller.view().record?'Avaliação privada: gabarito único no contrato vigente.':'Para corrigir sem salvar, use o gabarito local. Crie outras versões quando necessário.');
+  if(active&&pending.length)keyNotice.textContent+=' Edição acadêmica pendente ('+[...new Set(pending.map(p=>p.keyName))].join(', ')+'): corrija e aplique a entrada ou descarte explicitamente as edições pendentes. Novas capturas bloqueadas.';
  }
  function renderLocalGrid(){
   const state=localKeys.current(),id=localKeys.editorId(),k=state.keys.find(k=>k.keyId===id);
   scoreBox.replaceChildren();choicesBox.replaceChildren();choicesBox.classList.add('e3-key-grid');
+  paste.value=pasteDrafts.get(id)??localKeys.pendingEdits().find(p=>p.keyId===id&&p.field==='answers')?.input??'';
   renderLocalControls();paste.disabled=apply.disabled=!k||operationBusy||Boolean(controller.view().pending);
   if(!k){updateSummary();return;}
   const cfg=k.scoringMode==='shared'?state.sharedScoring:k.customScoring;
@@ -650,7 +660,7 @@ export function mountAssessmentLibrary({
   scoreBox.append(field(document,'Pontuação',keyMode),field(document,'Formato da nota',keyPrecision));
   for(const b of state.sections){
    const val=el(document,'input','',{type:'text',value:cfg.values[b.sectionId],inputmode:'decimal','aria-label':'Valor '+b.label});
-   val.oninput=()=>{try{localKeys.amount(b.sectionId,String(val.value));markEdited();updateSummary();renderLocalControls();}catch(e){status.textContent=e.message;}};
+   val.oninput=()=>{try{localKeys.amount(b.sectionId,String(val.value));markEdited();updateSummary();renderLocalControls();}catch(e){status.textContent=e.message;renderLocalControls();}};
    scoreBox.append(field(document,b.label+' · '+b.questions.length+' questão(ões)',val));
    for(const q of b.questions){
     const row=el(document,'div','',{class:'e3-key-question',role:'group','aria-label':'Questão '+q.number});
@@ -704,7 +714,7 @@ export function mountAssessmentLibrary({
   const sections=getSections();
   lastScoringSections=JSON.stringify(sections.map(s=>({id:s.sectionId,items:s.items.map(q=>({id:q.questionId,n:q.number,t:q.type})),label:s.label})));
   if(localActive()){renderLocalGrid();return;}
-  if(localKeys){choicesBox.classList.remove('e3-key-grid');paste.disabled=apply.disabled=false;renderLocalControls();}
+  if(localKeys){pasteDrafts.clear();choicesBox.classList.remove('e3-key-grid');paste.disabled=apply.disabled=false;renderLocalControls();}
   const existing=new Set(sections.flatMap(s=>s.items.map(q=>q.questionId)));
   for(const id of Object.keys(answers))if(!existing.has(id))delete answers[id];
   scoreBox.replaceChildren();choicesBox.replaceChildren();

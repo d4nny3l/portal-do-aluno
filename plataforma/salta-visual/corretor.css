@@ -110,7 +110,8 @@ body.salta9-corretor .module-nav .e2-secondary[aria-pressed=true]{border-color:#
 .salta9-corretor .e3-key-question{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;padding:4px;border:1px solid #D5DFE8;border-radius:8px}
 .salta9-corretor .e3-key-question>span{font-weight:700;min-width:24px;text-align:center}
 .salta9-corretor .e3-key-question button{min-width:36px;min-height:44px;padding:4px;flex:1 1 36px}
-.salta9-corretor .e3-key-question button[aria-pressed=true],.salta9-corretor .e3-scan-list button[aria-pressed=true]{background:#E5EFF8!important;color:#17324D!important;border-color:#166AA6!important}
+body.salta9-corretor #criar .e3-key-question button[aria-pressed=true]{background:#17324D!important;color:#FFF!important;border-color:#17324D!important}
+.salta9-corretor .e3-scan-list button[aria-pressed=true]{background:#E5EFF8!important;color:#17324D!important;border-color:#166AA6!important}
 .salta9-corretor .e3-scan-keys{margin:0 0 10px}
 .salta9-corretor .e3-scan-keys summary{min-height:44px;padding:10px 4px;box-sizing:border-box;cursor:pointer;overflow-wrap:anywhere;font-weight:650}
 .salta9-corretor .e3-scan-list{display:grid;gap:6px}

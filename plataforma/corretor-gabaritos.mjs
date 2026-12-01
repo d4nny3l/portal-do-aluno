@@ -8,8 +8,10 @@ const need=(ok,message)=>{if(!ok)throw Error(message)};
 const sameToken=(a,b)=>Boolean(a&&b&&['sessionId','captureId','templateId','templateRevision','contentHash','page'].every(k=>a[k]===b[k]));
 const sameModel=(a,b)=>Boolean(a&&b&&['sessionId','templateId','templateRevision','contentHash','page'].every(k=>a[k]===b[k]));
 const scoringInput=({values,display,scoreDecimals})=>({values,display,scoreDecimals});
+export const PENDING_EDIT_MESSAGE='Edição acadêmica pendente: corrija e aplique ou descarte explicitamente no editor.';
 export const LOCAL_ONLY_MESSAGE='Gabaritos locais: todas as versões ficam somente nesta sessão. O salvamento de múltiplos gabaritos ainda não está disponível.';
 export function createLocalKeyBridge({idFactory=()=>crypto.randomUUID(),onChange=()=>{}}={}){
+ const pending=new Map();
  let core=null,state=null,model=null,readerTemplate=null,editorId=null,capture=null,open=false;
  const requireCore=()=>need(core,'Ative os gabaritos locais.');
  const key=id=>state?.keys.find(k=>k.keyId===id);
@@ -20,8 +22,26 @@ export function createLocalKeyBridge({idFactory=()=>crypto.randomUUID(),onChange
  // Object identity is intentional: a new physical model must not silently
  // inherit versions. Full manifest/template comparison is also done by key-set.
  const compatible=manifest=>active()&&manifest===model;
- const canCapture=manifest=>compatible(manifest)&&!open&&key(state.selectedKeyId)?.status.valid===true;
- const assertCanCapture=manifest=>need(canCapture(manifest),'Selecione um gabarito completo e compatível; feche a lista antes da captura.');
+ const canCapture=manifest=>compatible(manifest)&&pending.size===0&&!open&&key(state.selectedKeyId)?.status.valid===true;
+ const assertCanCapture=manifest=>{
+  need(pending.size===0,PENDING_EDIT_MESSAGE);
+  need(canCapture(manifest),'Selecione um gabarito completo e compatível; feche a lista antes da captura.');
+ };
+ const pendingEdits=()=>Object.freeze([...pending.values()].map(p=>Object.freeze({...p,keyName:key(p.keyId)?.name??p.keyName})));
+ // Rejected submissions are distinct from the core's applied (possibly incomplete)
+ // drafts. Never mutate the applied key or invalidate a photograph already in flight.
+ function submit(fields,action,input){
+  const k=edited(),ids=fields.map(field=>k.keyId+':'+field);
+  try{action();}
+  catch(error){
+   fields.forEach((field,i)=>pending.set(ids[i],Object.freeze({keyId:k.keyId,keyName:k.name,field,message:error.message,...(typeof input==='string'?{input}:{})})));
+   onChange();throw error;
+  }
+  for(const id of ids)pending.delete(id);return update();
+ }
+ const scoringFields=patch=>Object.keys(patch??{}).flatMap(field=>field==='values'&&patch.values&&typeof patch.values==='object'?Object.keys(patch.values).map(id=>'value:'+id):[field]);
+ function discardPendingEdits(confirm){requireCore();need(confirm===true,'Confirme o descarte da edição pendente.');pending.clear();onChange();}
+
  function start({manifest,template,metadata,values,answers,scoreDecimals=2}){
   need(!core,'Já existe uma avaliação local.');const next=createKeySet({draftId:idFactory(),manifest,metadata,sharedScoring:{values,display:'both',scoreDecimals}});
   const canonical=next.view().template;
@@ -35,16 +55,16 @@ export function createLocalKeyBridge({idFactory=()=>crypto.randomUUID(),onChange
  function duplicate(name){const k=edited(),next=core.duplicate(k.keyId,{keyId:idFactory(),name});editorId=next.keyId;return update();}
  function rename(name){core.rename(edited().keyId,name);return update();}
  function remove(confirm){const id=edited().keyId;core.remove(id,{confirm});editorId=null;return update();}
- function toggle(id,choice){core.toggleAnswer(edited().keyId,id,choice);return update();}
- function paste(raw){core.paste(edited().keyId,raw);return update();}
- function scoring(mode){core.setKeyScoring(edited().keyId,mode);return update();}
- function changeScoring(patch){
+ function toggle(id,choice){return submit(['answer:'+id],()=>core.toggleAnswer(edited().keyId,id,choice));}
+ function paste(raw){return submit(['answers'],()=>core.paste(edited().keyId,raw),raw);}
+ function scoring(mode){return submit(['scoringMode'],()=>core.setKeyScoring(edited().keyId,mode));}
+ function changeScoring(patch){return applyScoring(patch,scoringFields(patch));}
+ function applyScoring(patch,fields){
   const k=edited(),prior=k.scoringMode==='shared'?state.sharedScoring:k.customScoring;
   const next={...scoringInput(prior),...patch};
-  if(k.scoringMode==='shared')core.setSharedScoring(next);else core.setKeyScoring(k.keyId,'custom',next);
-  return update();
+  return submit(fields,()=>{if(k.scoringMode==='shared')core.setSharedScoring(next);else core.setKeyScoring(k.keyId,'custom',next);});
  }
- function amount(id,value){const k=edited(),prior=k.scoringMode==='shared'?state.sharedScoring:k.customScoring;return changeScoring({values:{...prior.values,[id]:value}});}
+ function amount(id,value){const k=edited(),prior=k.scoringMode==='shared'?state.sharedScoring:k.customScoring;return applyScoring({values:{...prior.values,[id]:value}},['value:'+id]);}
  function select(id,manifest){requireCore();need(compatible(manifest)&&key(id)?.status.valid,'Gabarito incompleto ou estrutura incompatível.');core.select(id);open=false;return update();}
  function expand(value){open=Boolean(value);}
  function begin(token,manifest,template){
@@ -66,10 +86,11 @@ export function createLocalKeyBridge({idFactory=()=>crypto.randomUUID(),onChange
  }
  function invalidate(){capture=null;open=false;}
  function blockModel(){if(core){model=null;invalidate();onChange();}}
- function dispose(){core?.dispose();core=null;state=null;model=null;readerTemplate=null;editorId=null;capture=null;open=false;onChange();}
+ function dispose(){pending.clear();core?.dispose();core=null;state=null;model=null;readerTemplate=null;editorId=null;capture=null;open=false;onChange();}
  // Explicit conversion only, after user consent. Never call this to serialize
  // a multi-key save or to change an authorized private record.
  function singleDraft(){
+  need(pending.size===0,'Corrija ou descarte a edição pendente antes de converter.');
   const k=edited(),s=k.scoringMode==='shared'?state.sharedScoring:k.customScoring;
   need(k.status.valid,'Complete o gabarito escolhido antes de voltar ao salvamento único.');
   return {answers:{...k.answers},values:{...s.values},scoreDecimals:s.scoreDecimals};
@@ -79,5 +100,5 @@ export function createLocalKeyBridge({idFactory=()=>crypto.randomUUID(),onChange
   const max=k.status.totalUnits===null?'valor inválido':formatScore(BigInt(k.status.totalUnits),POINT_SCALE,s.scoreDecimals)+' pts';
   return k.name+' · '+k.status.filled+'/'+k.status.count+' · '+max;
  }
- return Object.freeze({active,current,editorId:()=>editorId,edited,compatible,canCapture,assertCanCapture,start,edit,create,duplicate,rename,remove,toggle,paste,scoring,changeScoring,amount,select,expand,begin,realign,score,invalidate,blockModel,dispose,singleDraft,label});
+ return Object.freeze({active,current,pendingEdits,discardPendingEdits,editorId:()=>editorId,edited,compatible,canCapture,assertCanCapture,start,edit,create,duplicate,rename,remove,toggle,paste,scoring,changeScoring,amount,select,expand,begin,realign,score,invalidate,blockModel,dispose,singleDraft,label});
 }

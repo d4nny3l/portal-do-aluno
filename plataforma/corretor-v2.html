@@ -31,7 +31,7 @@ let cameraStream;
 import { installAssessmentBank } from '../corretor/v2/assessments/editor.mjs?v=20261115assess2';
 import {EDITOR_FIELD_IDS} from '../corretor/v2/assessments/editor-snapshot.mjs?v=20261124snap120';
 import {mountAssessmentLibrary} from './avaliacoes-biblioteca.mjs?v=20261201e302';
-import {createLocalKeyBridge} from './corretor-gabaritos.mjs?v=20261201e302';
+import {createLocalKeyBridge,PENDING_EDIT_MESSAGE} from './corretor-gabaritos.mjs?v=20261201e302';
 import {scoreIntegratedPlan,keyTextForPlan,scoreInputUnits,POINT_SCALE} from '../corretor/v2/assessments/block-scoring.mjs?v=20261121ux79c-84-87';
 import {formatScore} from '../corretor/v2/assessments/score-format.mjs?v=20261121ux79c-84-87';
 import { createTemplate } from '../corretor/v2/omr/template.mjs?v=20261115assess2';
@@ -451,6 +451,7 @@ function renderE3Scan(){
  const chosen=local?state.keys.find(k=>k.keyId===state.selectedKeyId):null,compatible=!local||localKeys.compatible(activeManifest);
  const privateLabel=bound?'Gabarito original · '+count+' questões · '+formatScore(BigInt(bound.plan.totalUnits),POINT_SCALE,bound.plan.scoreDecimals)+' pts':'';
  summary.textContent=local?(chosen?localKeys.label(chosen):'Selecionar gabarito')+(!compatible?' · modelo incompatível':chosen&&!chosen.status.valid?' · incompleto ou inválido':''):privateLabel;
+ if(local&&localKeys.pendingEdits().length)summary.textContent+=' · edição pendente: corrija ou descarte no editor';
  const rows=local?state.keys.map(k=>({id:k.keyId,label:localKeys.label(k),valid:compatible&&k.status.valid,selected:k.keyId===state.selectedKeyId})): [{id:'legacy',label:privateLabel,valid:Boolean(privateLibrary?.localCorrectionBinding(bound)),selected:true}];
  list.replaceChildren(...rows.map(k=>{
   const b=document.createElement('button');b.type='button';b.textContent=k.label+(k.valid?' · compatível':' · indisponível');b.disabled=!k.valid;b.setAttribute('aria-pressed',String(k.selected));
@@ -461,6 +462,7 @@ function renderE3Scan(){
 }
 function onLocalKeysChanged(){
  const active=localKeys.active();
+ if(active&&!localKeys.pendingEdits().length&&$('status').textContent===PENDING_EDIT_MESSAGE)$('status').textContent='';
  if(active!==e3WasActive){e3WasActive=active;invalidateScan();}
  if(active){
   for(const control of document.querySelectorAll('#criar fieldset input,#criar fieldset select,#criar fieldset textarea,#criar fieldset button,#e2CardSettings input,#e2CardSettings select,#e2CardSettings textarea,#e2CardSettings button')){

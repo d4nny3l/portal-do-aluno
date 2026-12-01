@@ -64,8 +64,9 @@ for(const engine of [chromium,webkit]){
     window.__e3Media=media;
     // Delay dispatch, not results. The real worker still processes the marked image.
     const post=Worker.prototype.postMessage;
-    window.__e3Hold=false;window.__e3Held=null;
+    window.__e3Hold=false;window.__e3Held=null;window.__e3Dispatches=0;
     Worker.prototype.postMessage=function(...args){
+     if(args[0]?.op==='process')window.__e3Dispatches++;
      if(window.__e3Hold&&args[0]?.op==='process'){
       window.__e3Hold=false;window.__e3Held=()=>{window.__e3Held=null;post.apply(this,args);};return;
      }
@@ -118,7 +119,43 @@ for(const engine of [chromium,webkit]){
    assert.equal(await p.locator('#savedAssessments .e3-key-question').count(),3);
    assert.equal(await p.locator('#preview').innerHTML(),before,'key changes altered printed card');
    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'editor overflow');
-   await p.screenshot({path:prefix+'-editor.png',fullPage:true});
+   const grid=()=>p.locator('.e3-key-question button').evaluateAll(bs=>bs.map(b=>({question:b.dataset.e3Answer,choice:b.dataset.e3Choice,pressed:b.getAttribute('aria-pressed'),background:getComputedStyle(b).backgroundColor,color:getComputedStyle(b).color,border:getComputedStyle(b).borderColor})));
+   const initialGrid=await grid();
+   const selected=initialGrid.filter(b=>b.pressed==='true');
+   assert.deepEqual(selected.map(b=>b.choice),['A','B','C']);
+   assert.ok(selected.every(b=>b.background==='rgb(23, 50, 77)'&&b.color==='rgb(255, 255, 255)'&&b.border==='rgb(23, 50, 77)'));
+   assert.ok(initialGrid.filter(b=>b.pressed==='false').every(b=>b.background==='rgb(255, 255, 255)'));
+   const contrast=await p.evaluate(()=>{
+    const luminance=rgb=>rgb.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
+    return (1+.05)/(luminance([23,50,77])+.05);
+   });assert.ok(contrast>=4.5);
+   const answer=(n,a)=>p.getByRole('button',{name:'Questão '+n+' alternativa '+a,exact:true});
+   await answer(1,'A').focus();await p.keyboard.press('Tab');
+   let focusKey='Tab';
+   if(await answer(1,'B').evaluate(e=>e!==document.activeElement)){
+    // WebKit on macOS uses Option+Tab for full keyboard button traversal.
+    // Exercise native traversal, not forced focus on the expected destination.
+    await answer(1,'A').focus();await p.keyboard.press('Alt+Tab');focusKey='Alt+Tab';
+   }
+   const focus=await p.evaluate(()=>({label:document.activeElement.getAttribute('aria-label'),style:getComputedStyle(document.activeElement).outlineStyle,width:getComputedStyle(document.activeElement).outlineWidth}));focus.key=focusKey;
+   assert.equal(focus.label,'Questão 1 alternativa B');assert.equal(focus.style,'solid');assert.ok(parseFloat(focus.width)>=2);
+   await answer(1,'B').click();assert.equal(await answer(1,'A').getAttribute('aria-pressed'),'false');assert.equal(await answer(1,'B').getAttribute('aria-pressed'),'true');
+   await answer(1,'B').click();assert.equal(await p.getByRole('group',{name:'Questão 1',exact:true}).locator('[aria-pressed=true]').count(),0);
+   await answer(1,'A').click();assert.deepEqual(await grid(),initialGrid);
+   await editor.selectOption(value('B'));assert.deepEqual((await grid()).filter(b=>b.pressed==='true').map(b=>b.choice),['C','C','C']);
+   await editor.selectOption(value('Gabarito A'));assert.deepEqual(await grid(),initialGrid);
+   const pendingNotice=p.locator('#savedAssessments .e3-key-notice'),discard=btn('Descartar edições pendentes');
+   await paste.fill('C C Z');await btn('Aplicar gabarito').click();
+   assert.match(await pendingNotice.innerText(),/pendente/);assert.deepEqual(await grid(),initialGrid);
+   await editor.selectOption(value('B'));await name.fill('Campo não relacionado');
+   assert.match(await pendingNotice.innerText(),/pendente/);assert.equal(await btn('Usar na correção').isDisabled(),true);
+   await editor.selectOption(value('Gabarito A'));assert.equal(await paste.inputValue(),'C C Z');
+   await p.evaluate(()=>window.scrollTo(0,0));await p.screenshot({path:prefix+'-editor-pending.png',fullPage:true});
+   await paste.fill('A B C');assert.equal(await discard.isVisible(),true,'typing a correction is not applying it');await btn('Aplicar gabarito').click();assert.equal(await discard.isHidden(),true);assert.deepEqual(await grid(),initialGrid);
+   await paste.fill('C C Z');await btn('Aplicar gabarito').click();await discard.click();
+   assert.equal(await discard.isHidden(),true);assert.equal(await paste.inputValue(),'');assert.deepEqual(await grid(),initialGrid);
+   rec.fix02={initialGrid,contrast,focus,pendingSurvivesKeySwitch:true,validApplyRecovery:true,explicitDiscardRecovery:true};
+   await p.evaluate(()=>window.scrollTo(0,0));await p.screenshot({path:prefix+'-editor.png',fullPage:true});
    // Export the real manifest; add marks to the real preview SVG, then rasterize in browser.
    await click('[data-view="cartoes"]');
    const json=p.locator('#downloadJson');await json.evaluate(e=>{for(let n=e.parentElement;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true;});
@@ -136,6 +173,21 @@ for(const engine of [chromium,webkit]){
     const img=new Image();img.onload=()=>{const canvas=document.createElement('canvas');canvas.width=1488;canvas.height=2105;const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL('image/png').split(',')[1]);};img.onerror=reject;img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg));
    }),{questions:manifest.questions});
    const marked=Buffer.from(image,'base64');writeFileSync(prefix+'-marked.png',marked);
+   // Relevant rejected scoring contract in each browser engine, using the real
+   // bridge/core and the exported synthetic model, not a permissive scoring stub.
+   rec.fix02.scoring=await p.evaluate(async exported=>{
+    const {createLocalKeyBridge}=await import('/after/plataforma/corretor-gabaritos.mjs');
+    const {importCardManifest}=await import('/after/corretor/v2/omr/manifest.mjs');
+    const {manifest,template}=importCardManifest(exported),keys=createLocalKeyBridge();
+    keys.start({manifest,template,metadata:{title:'Sintética',subject:'Teste',kind:'Prova'},values:Object.fromEntries(template.sections.map(s=>[s.sectionId,'10'])),answers:Object.fromEntries(template.questions.map((q,i)=>[q.questionId,['A','B','C'][i]]))});
+    keys.select(keys.editorId(),manifest);const before=JSON.stringify(keys.current());let rejected=false;
+    try{keys.changeScoring({scoreDecimals:{invalid:true}})}catch{rejected=true}
+    const unchanged=JSON.stringify(keys.current())===before,blocked=!keys.canCapture(manifest);
+    keys.amount(template.sections[0].sectionId,'10');const unrelatedStillBlocked=!keys.canCapture(manifest);
+    keys.changeScoring({scoreDecimals:2});const recovered=keys.canCapture(manifest);keys.dispose();
+    return {rejected,unchanged,blocked,unrelatedStillBlocked,recovered};
+   },exported);assert.ok(Object.values(rec.fix02.scoring).every(Boolean));
+
    await click('[data-view="corrigir"]');await click('#camera');
    await p.waitForFunction(()=>window.__e3Media.starts===1&&document.querySelector('video').srcObject===window.__e3Media.stream&&window.__e3Media.stream.getVideoTracks()[0].readyState==='live');
    const requests=rec.requests.length;
@@ -145,6 +197,12 @@ for(const engine of [chromium,webkit]){
    await p.evaluate(()=>{window.__e3Hold=true;});
    await p.locator('#file').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:marked});
    await p.waitForFunction(()=>typeof window.__e3Held==='function');
+   // Race injection through the mounted editor's real DOM handlers while its
+   // pane is hidden. Do not navigate/restart the stream or fabricate key state.
+   await paste.evaluate(e=>{e.value='C C Z';e.dispatchEvent(new Event('input',{bubbles:true}));});
+   await p.locator('#savedAssessments button[data-action-icon=key]').evaluate(e=>e.click());
+   assert.match(await p.locator('#e3ScanSummary').innerText(),/pendente/);
+   assert.equal(await p.evaluate(()=>window.__e3Dispatches),1);
    await click('#e3ScanSummary');
    const choice=p.locator('#e3ScanList button').filter({hasText:/^B ·/});
    if(width<600)await choice.tap();else await choice.click();
@@ -154,15 +212,33 @@ for(const engine of [chromium,webkit]){
    const first=await p.locator('#e3LastGrade').innerText();assert.match(first,/10[,.]00/);
    assert.match(await p.locator('#e3ScanSummary').innerText(),/^B ·/);
    assert.equal(await p.evaluate(()=>window.__e3Media.starts===1&&document.querySelector('video').srcObject===window.__e3Media.stream&&window.__e3Media.stream.getVideoTracks()[0].readyState==='live'),true);
+   assert.match(await p.locator('#e3ScanSummary').innerText(),/pendente/);
+   await p.locator('#file').setInputFiles({name:'synthetic-blocked.png',mimeType:'image/png',buffer:marked});
+   await p.waitForFunction(()=>document.querySelector('#status').textContent.includes('pendente'));
+   assert.equal(await p.evaluate(()=>window.__e3Dispatches),1,'pending edit dispatched another optical reading');
+   assert.equal(await p.locator('#captureHistory li').count(),1);assert.equal(await p.locator('#e3LastGrade').innerText(),first);
+   rec.fix02.pendingImport={dispatches:await p.evaluate(()=>window.__e3Dispatches),history:await p.locator('#captureHistory li').count(),last:first,message:await p.locator('#status').innerText()};
+   await p.evaluate(()=>window.scrollTo(0,0));await p.screenshot({path:prefix+'-scan-pending.png',fullPage:true});
+   await paste.evaluate(e=>{e.value='A B C';e.dispatchEvent(new Event('input',{bubbles:true}));});
+   await p.locator('#savedAssessments button[data-action-icon=key]').evaluate(e=>e.click());
+   assert.doesNotMatch(await p.locator('#e3ScanSummary').innerText(),/pendente/);
+   assert.doesNotMatch(await p.locator('#status').innerText(),/Edição acadêmica pendente/);
+   await click('#e3ScanSummary');
+   rec.fix02.expanded=await p.locator('#e3ScanList button').evaluateAll(bs=>bs.map(b=>({label:b.textContent,pressed:b.getAttribute('aria-pressed'),disabled:b.disabled,background:getComputedStyle(b).backgroundColor,color:getComputedStyle(b).color})));
+   await p.evaluate(()=>window.scrollTo(0,0));await p.screenshot({path:prefix+'-scan-expanded.png',fullPage:true});
+   assert.equal(await p.locator('#e3LastGrade').innerText(),first);assert.match(await p.locator('#e3ScanSummary').innerText(),/^B ·/);
+   await p.locator('#e3ScanSummary').press('Escape');
+   assert.equal(await p.evaluate(()=>window.__e3Media.starts===1&&window.__e3Media.stream.getVideoTracks()[0].readyState==='live'),true);
+   rec.fix02.inFlightSnapshotPreserved=true;rec.fix02.pendingImportBlockedWithoutDispatch=true;rec.fix02.streamPreserved=true;
    await p.locator('#file').setInputFiles({name:'synthetic-next.png',mimeType:'image/png',buffer:marked});
    await p.waitForFunction(()=>document.querySelector('#e3LastGrade').textContent.endsWith(' · B'));
    const second=await p.locator('#e3LastGrade').innerText();assert.match(second,/2[,.]00/);
    assert.equal(rec.requests.length,requests,'card correction caused API request');
    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'scan overflow');
-   await p.screenshot({path:prefix+'-scan.png',fullPage:true});
+   await p.evaluate(()=>window.scrollTo(0,0));await p.screenshot({path:prefix+'-scan.png',fullPage:true});
    rec.proofs={...rec.proofs,printedSvgUnchanged:true,manifest:sha(readFileSync(manifestPath)),first,second,streamStarts:1,requestsPerCard:0,partialSaveBlocked:true,focusAndChoice:true};
    assert.deepEqual(rec.errors,[]);
-  }catch(e){report.failures.push({engine:rec.engine,width,height,error:String(e.stack||e)});const p=c.pages()[0];if(p){try{await p.screenshot({path:prefix+'-failure.png',fullPage:true,timeout:4000});rec.failureDom=await p.evaluate(()=>({library:document.querySelector('#savedAssessments')?.innerText,selects:[...document.querySelectorAll('#savedAssessments select')].map(x=>({label:x.getAttribute('aria-label'),value:x.value,options:[...x.options].map(o=>o.textContent)})),status:document.querySelector('#status')?.textContent,build:document.querySelector('#buildStatus')?.textContent}));}catch(diag){rec.errors.push('diagnostics: '+diag.message)}}}
+  }catch(e){writeFileSync(prefix+'-failure.json',JSON.stringify({error:String(e.stack||e)},null,2));report.failures.push({engine:rec.engine,width,height,error:String(e.stack||e)});const p=c.pages()[0];if(p){try{await p.evaluate(()=>window.scrollTo(0,0));await p.screenshot({path:prefix+'-failure.png',fullPage:true,timeout:4000});rec.failureDom=await p.evaluate(()=>({library:document.querySelector('#savedAssessments')?.innerText,selects:[...document.querySelectorAll('#savedAssessments select')].map(x=>({label:x.getAttribute('aria-label'),value:x.value,options:[...x.options].map(o=>o.textContent)})),status:document.querySelector('#status')?.textContent,build:document.querySelector('#buildStatus')?.textContent}));}catch(diag){rec.errors.push('diagnostics: '+diag.message)}}}
   finally{await c.close();}
  }}finally{await browser.close();}
 }

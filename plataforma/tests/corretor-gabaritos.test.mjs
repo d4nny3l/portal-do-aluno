@@ -47,3 +47,57 @@ test('E3-02 invalid draft scoring, foreign model and revoked/disposed context ar
  keys.blockModel();assert.equal(keys.canCapture(manifest),false);assert.throws(()=>f.score(token),/indisponível/);
  assert.equal(keys.current().keys.length,1);keys.dispose();assert.equal(keys.active(),false);assert.throws(()=>f.score(token));
 });
+
+
+test('FIX02 F01 rejected paste preserves applied key/revision but blocks all new captures, not the original photograph',()=>{
+ const f=fixture(),{keys,A,manifest,template}=f;keys.select(A,manifest);
+ const token=f.begin(),before=keys.current();
+ assert.throws(()=>keys.paste('C C Z'));
+ assert.deepEqual(keys.current(),before);
+ assert.equal(keys.canCapture(manifest),false);
+ assert.throws(()=>keys.assertCanCapture(manifest),/pendente/);
+ assert.throws(()=>keys.begin({...token,captureId:token.captureId+1},manifest,template),/pendente/);
+ assert.equal(f.score(token).score.total,'9,00');
+ const aligned=f.session.begin(template,manifest,1);keys.realign(token,aligned,manifest);
+ assert.equal(f.score(aligned).score.total,'9,00');
+ assert.equal(keys.pendingEdits()[0].keyId,A);
+ keys.paste('A B C');assert.equal(keys.pendingEdits().length,0);assert.equal(keys.canCapture(manifest),true);
+});
+test('FIX02 F01 pending submissions belong to their key/field and survive unrelated edits, selection, render notifications and capture invalidation',()=>{
+ const f=fixture(),{keys,A,manifest}=f;keys.select(A,manifest);keys.duplicate('B');const B=keys.editorId();keys.edit(A);
+ assert.throws(()=>keys.paste('C C Z'));keys.edit(B);keys.select(B,manifest);keys.rename('Outra versão');keys.amount('s1','9');
+ keys.expand(true);keys.expand(false);keys.invalidate();
+ assert.equal(keys.canCapture(manifest),false);assert.equal(keys.pendingEdits()[0].keyId,A);
+ keys.paste('A B C');assert.equal(keys.canCapture(manifest),false,'editing B cannot clear A');
+ keys.edit(A);keys.paste('A B C');assert.equal(keys.canCapture(manifest),true);
+});
+test('FIX02 F01 explicit discard preserves valid keys, answers, revisions and in-flight score; closing context drops pending state',()=>{
+ const f=fixture(),{keys,A,manifest}=f;keys.select(A,manifest);const token=f.begin(),before=keys.current();
+ assert.throws(()=>keys.paste('C C Z'));assert.throws(()=>keys.discardPendingEdits(),/Confirme/);
+ keys.discardPendingEdits(true);assert.deepEqual(keys.current(),before);assert.equal(keys.canCapture(manifest),true);
+ assert.equal(f.score(token).score.total,'9,00');assert.equal(keys.pendingEdits().length,0);
+ assert.throws(()=>keys.paste('C C Z'));keys.dispose();assert.equal(keys.pendingEdits().length,0);
+ keys.start({manifest,template:f.template,metadata:before.metadata,values:{s1:'9'},answers:{q1:'A',q2:'B',q3:'C'}});
+ keys.select(keys.editorId(),manifest);assert.equal(keys.canCapture(manifest),true);
+});
+test('FIX02 F01 rejected scoring input is atomic, field-specific and recoverable without discarding the answer key',()=>{
+ const f=fixture(),{keys,A,manifest}=f;keys.select(A,manifest);const before=keys.current();
+ assert.throws(()=>keys.changeScoring({scoreDecimals:{invalid:true}}));
+ assert.deepEqual(keys.current(),before);assert.equal(keys.canCapture(manifest),false);
+ keys.amount('s1','9');keys.paste('A B C');assert.equal(keys.canCapture(manifest),false,'unrelated fields cannot clear rejected precision');
+ keys.changeScoring({scoreDecimals:2});assert.equal(keys.canCapture(manifest),true);
+ const valid=keys.current();assert.throws(()=>keys.changeScoring({values:{s1:{invalid:true}}}));
+ assert.deepEqual(keys.current(),valid);assert.equal(keys.canCapture(manifest),false);
+ keys.amount('s1','9');assert.equal(keys.canCapture(manifest),true);
+ keys.amount('s1','');assert.equal(keys.pendingEdits().length,0,'an applied incomplete value is not a rejected submission');
+ assert.equal(keys.canCapture(manifest),false);keys.amount('s1','9');assert.equal(keys.canCapture(manifest),true);
+});
+
+test('FIX02 F01 two rejected keys/fields recover independently; deleting a key is not silent discard of its pending submission',()=>{
+ const f=fixture(),{keys,A,manifest}=f;keys.select(A,manifest);assert.throws(()=>keys.paste('C C Z'));
+ keys.duplicate('B');const B=keys.editorId();assert.throws(()=>keys.scoring('invalid'));
+ assert.equal(keys.pendingEdits().length,2);assert.ok(Object.isFrozen(keys.pendingEdits()));assert.ok(Object.isFrozen(keys.pendingEdits()[0]));
+ keys.scoring('shared');assert.equal(keys.pendingEdits().length,1);assert.equal(keys.pendingEdits()[0].keyId,A);
+ keys.edit(A);keys.remove(true);keys.select(B,manifest);assert.equal(keys.canCapture(manifest),false);
+ keys.discardPendingEdits(true);assert.equal(keys.canCapture(manifest),true);assert.equal(keys.current().keys.length,1);
+});

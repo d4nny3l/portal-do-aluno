@@ -121,13 +121,13 @@ const e3Audit='76d46e70972f235245d7d5f79e2d564b16c12b6c',e3Tree='98fece05f160f1d
 const e3Foundation='e3bf5f6d9a9387affc3e1883266a7c597880af32',e3FoundationTree='e390bcd01f9069dc3ebf04f9ce37a8c90f647fee';
 const e3Branch='feat/cor-e3-01-foundation',e3Guard='scripts/verify-correction-local-scope.mjs';
 const e3Pins=Object.freeze({
- "plataforma/corretor-v2.html": "04a70d6d2cf05fb292e42d31d63c13a60c6b5f93",
- "plataforma/avaliacoes-biblioteca.mjs": "b48266e028c6a888e5b707e6da48889f84e23d96",
- "plataforma/salta-visual/corretor.css": "197014e002f67ee6b388bfb7c2423b4cf2aa85a7",
- "plataforma/corretor-gabaritos.mjs": "23603bc666d6c7b1690fb6b749752c7b8be95cb1",
- "plataforma/tests/corretor-gabaritos.test.mjs": "d0ee97354ee56eb685901c8473543bd30e0e0d54",
- "scripts/verify-cor-e3-browser.mjs": "58cbe762e14439580a7e3db677b2d976f5995760",
- "docs/avaliacoes/COR_E3_KEY_SET.md": "8a06d1e69cebc383e5958536b39b1c51aecb9c21",
+ "plataforma/corretor-v2.html": "971177a4b4299c8ec2036a040dee549ac251807a",
+ "plataforma/avaliacoes-biblioteca.mjs": "e4c2e5a8e54bfbbae71fe8646d52afb56c968f7c",
+ "plataforma/salta-visual/corretor.css": "05ea4eaec0abb58fc40f15f91955da560bdcc4c7",
+ "plataforma/corretor-gabaritos.mjs": "372d0879432bd335c08185a83b767b6f387e66dc",
+ "plataforma/tests/corretor-gabaritos.test.mjs": "8f4d9a9501cf376a3c0ded1a1b093c3364d5bf08",
+ "scripts/verify-cor-e3-browser.mjs": "510eba072c7242a26658f634bb51fbc53fe956b4",
+ "docs/avaliacoes/COR_E3_KEY_SET.md": "4492656971881b4675d2de3580c09b8dee9fbd5b",
  "plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs": "278cf12ea7b448f9008c5ac4fdba859a3fd91870",
  "plataforma/tests/design-salta-09.test.mjs": "44e3ee1ee0b4354b9a715bda39a57874a5b4cc0a",
  "corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs": "7cbb58faa1a0c7c830e00ced13b6cba04c786f0e",
