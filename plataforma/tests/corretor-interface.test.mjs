@@ -34,3 +34,24 @@ test("Corretor: retira mensagens decorativas sem apagar status operacional", () 
   assert.match(html, /readNormalized\(result\.reading/);
   assert.match(html, /id="printCard"/);
 });
+
+test("Corretor E2: nomes acessíveis preservam os rótulos visíveis dos controles", () => {
+  const controls = [
+    [/<button class="tab" data-view="criar"[^>]*>([^<]+)<\/button>/g, "Criar avaliação"],
+    [/<button class="tab" data-view="corrigir"[^>]*>([^<]+)<\/button>/g, "Corrigir cartões"],
+    [/<button class="e2-secondary" data-view="cartoes"[^>]*>([^<]+)<\/button>/g, "Ampliar prévia"],
+    [/<button class="e2-secondary" id="e2LibraryAccess"[^>]*>([^<]+)<\/button>/g, "Minhas avaliações"],
+    [/<details id="e2Academic"[^>]*>(<summary[^>]*>Acadêmico<\/summary>)/g, "Acadêmico"],
+    [/<details id="e2CardSettings"[^>]*>(<summary[^>]*>Cartão-resposta<\/summary>)/g, "Cartão-resposta"],
+    [/<summary aria-label="Arquivos técnicos">(Arquivos técnicos)<\/summary>/g, "Arquivos técnicos"],
+  ];
+  for (const [pattern, label] of controls) {
+    const matches = [...html.matchAll(pattern)];
+    assert.equal(matches.length, 1, label);
+    assert.equal(matches[0][1].replace(/<[^>]+>/g, ""), label);
+    const override = matches[0][0].match(/aria-label="([^"]+)"/);
+    if (override) assert.ok(override[1].includes(label), label);
+    assert.doesNotMatch(matches[0][0], /aria-labelledby=/, label);
+  }
+  assert.doesNotMatch(html, /aria-label="Exportações técnicas avançadas"/);
+});
