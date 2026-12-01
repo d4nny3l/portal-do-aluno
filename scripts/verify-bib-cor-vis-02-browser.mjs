@@ -4,17 +4,17 @@ import {readFileSync,writeFileSync,mkdirSync,statSync,realpathSync} from 'node:f
 import {resolve,extname,relative,sep} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
-import {verifyBibAccessScope,BIB_ACCESS_BASE} from './verify-correction-local-scope.mjs';
-const base='6733f90d471e3db55695bf319946fec454a40295';
+import {verifyBibAccessScope,BIB_RECONCILED_BASE} from './verify-correction-local-scope.mjs';
+const base=BIB_RECONCILED_BASE;
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8',maxBuffer:32*1024*1024});
 const head=git('rev-parse','HEAD').trim(),event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
-verifyBibAccessScope();assert.equal(head,event.pull_request.head.sha);assert.equal(event.pull_request.base.sha,BIB_ACCESS_BASE);
+verifyBibAccessScope();assert.equal(head,event.pull_request.head.sha);assert.equal(event.pull_request.base.sha,BIB_RECONCILED_BASE);
 const tree=ref=>new Map(git('ls-tree','-r','-z',ref).split('\0').filter(Boolean).map(v=>{const i=v.indexOf('\t');return [v.slice(i+1),v.slice(0,i)];}));
 const b=tree(base),a=tree(head),delta=[...new Set([...b.keys(),...a.keys()])].filter(p=>b.get(p)!==a.get(p));
 for(const p of delta){assert.match(a.get(p),/^100644 blob /);if(b.has(p))assert.match(b.get(p),/^100644 blob /);}
 assert.equal(git('diff','--name-only','HEAD','--').trim(),'');
 const out='bib-cor-vis-02-evidence';mkdirSync(out,{recursive:true});
-const report={head,base,integrationBase:BIB_ACCESS_BASE,proof:'BIB-172-integrated-candidate',delta,baselineFiles:b.size,candidateFiles:a.size,preserved:[...b].filter(([p,v])=>a.get(p)===v).length,synthetic:true,productionRequests:0,blockedExternalRequests:0,cases:[],comparisons:[],failures:[]};
+const report={head,base,integrationBase:BIB_RECONCILED_BASE,proof:'BIB-172-integrated-candidate',delta,baselineFiles:b.size,candidateFiles:a.size,preserved:[...b].filter(([p,v])=>a.get(p)===v).length,synthetic:true,productionRequests:0,blockedExternalRequests:0,cases:[],comparisons:[],failures:[]};
 const roots={before:resolve(process.env.COR_VIS_02_BASE_DIR),after:process.cwd()},allowed={before:new Set(b.keys()),after:new Set(a.keys())};
 const mime={'.html':'text/html','.css':'text/css','.mjs':'text/javascript','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.json':'application/json'};
 const canonicalRoots=Object.fromEntries(Object.entries(roots).map(([v,root])=>[v,realpathSync(root)]));
@@ -47,7 +47,7 @@ const equalGeometry=s=>{const copy=structuredClone(s);delete copy.overlay.backgr
 const settle=async p=>p.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
 const cssColor=(rec,s,hover=false)=>{
  assert.equal(s.overlay.backgroundImage,'none','overlay background image');assert.equal(s.overlay.opacity,'1','overlay opacity');
- const expected=rec.variant==='after'?'rgba(23, 50, 77, 0.24)':hover&&s.hover?'rgb(77, 77, 194)':'rgb(91, 91, 214)';
+ const expected='rgba(23, 50, 77, 0.24)';
  assert.equal(s.overlay.backgroundColor,expected,'computed overlay color');
 };
 try{for(const engine of [chromium,webkit]){
@@ -62,7 +62,7 @@ try{for(const engine of [chromium,webkit]){
   const state=async name=>{await settle(p);const v=await snapshot(p);rec.states[name]=v;return v;};
   const closed=async(name,focus=false)=>{await overlay.waitFor({state:'hidden'});const v=await state(name);assert.equal(v.open,false);assert.equal(v.expanded,'false');assert.equal(v.inert,mobile);assert.equal(v.ariaHidden,String(mobile));if(focus)assert.equal(v.focus,'teacherShellToggle');return v;};
   const opened=async name=>{await toggle.click();await overlay.waitFor({state:'visible'});const v=await state(name);assert.equal(v.open,true);assert.equal(v.expanded,'true');assert.equal(v.inert,false);assert.equal(v.ariaHidden,'false');assert.deepEqual(v.overlay.rect,[0,62,width,height-62]);assert.equal(v.overlay.position,'fixed');assert.equal(v.overlay.zIndex,'1040');assert.equal(v.sidebar.zIndex,'1050');assert.equal(v.sidebar.rect[0],0);assert.equal(v.sidebar.rect[2],252);cssColor(rec,v);return v;};
-  const ready=async()=>{await p.waitForFunction(()=>document.body.classList.contains('salta-auth-ready'));await p.locator('#assessmentTitle').waitFor({state:'visible'});await p.locator('#savedAssessments').waitFor({state:'visible'});await sidebar.waitFor({state:'attached'});await settle(p);assert.equal(await p.locator('link[href*="salta-visual/corretor.css"]').getAttribute('href'),'./salta-visual/corretor.css?v='+(variant==='before'?'20261130e1':'20261130corvis02'));};
+  const ready=async()=>{await p.waitForFunction(()=>document.body.classList.contains('salta-auth-ready'));await p.locator('#assessmentTitle').waitFor({state:'visible'});await p.locator('#savedAssessments').waitFor({state:'visible'});await sidebar.waitFor({state:'attached'});await settle(p);assert.equal(await p.locator('link[href*="salta-visual/corretor.css"]').getAttribute('href'),'./salta-visual/corretor.css?v='+'20261130e201');};
   try{
    await p.goto(origin+'/'+variant+'/plataforma/corretor-v2.html');await ready();
    const initial=await closed('initial');assert.equal(initial.links.length,8);assert.equal(initial.links.filter(x=>x[2]==='page').length,1);assert.match(initial.links.find(x=>x[2]==='page')[0],/corretor-v2\.html/);
@@ -99,7 +99,18 @@ try{for(const engine of [chromium,webkit]){
     await p.waitForFunction(()=>document.querySelector('#savedAssessments select[aria-label="Minhas avaliações"]').options.length===14);
     const all=await options();assert.deepEqual(all.slice(1),rows.map(x=>x.title+' - '+x.subject+' - '+x.className));
     assert.equal(gets().length,7);assert.equal(gets().at(-1).after,rows[9].id);assert.ok(gets().every(x=>!x.path.includes('/revisions/')));
-    assert.ok(rec.assets.some(x=>x.endsWith('/avaliacoes-biblioteca.mjs?v=20261130bib01')),'BIB cache loaded');assert.ok(rec.assets.some(x=>x.endsWith('/salta-visual/corretor.css?v=20261130corvis02')),'COR-VIS-02 cache loaded');
+    assert.ok(rec.assets.some(x=>x.endsWith('/avaliacoes-biblioteca.mjs?v=20261130bib01')),'BIB cache loaded');assert.ok(rec.assets.some(x=>x.endsWith('/salta-visual/corretor.css?v=20261130e201')),'COR-VIS-02 cache loaded');
+    // Exercise the preserved E2 editor/preview and keyboard navigation with the loaded BIB catalog.
+    const beforeNavigationGets=gets().length;
+    await p.locator('[data-view="cartoes"]').click();
+    assert.equal(await p.locator('#previewTitle').evaluate(e=>document.activeElement===e),true);
+    await p.locator('#e2LibraryAccess').evaluate(e=>e.click());
+    assert.equal(await p.locator('#savedAssessments').evaluate(e=>document.activeElement===e),true);
+    assert.equal(await p.locator('#e2Academic').getAttribute('open'),'');
+    await p.keyboard.press('Tab');assert.equal(await catalog.evaluate(e=>document.activeElement===e),true);
+    assert.equal(gets().length,beforeNavigationGets,'E2 navigation does not refetch the catalog');
+    assert.equal(await catalog.locator('option').count(),14);
+    rec.editor={previewFocus:true,libraryFocus:true,keyboard:true,navigationGets:0};
     rec.library={first:10,total:13,initialGets:3,additionalPageGets:1,enrichmentGets:0,cacheVerified:true};
     await p.screenshot({path:out+'/'+prefix+'-library.png',fullPage:true,animations:'disabled'});
    }
