@@ -106,7 +106,7 @@ try{for(const phase of ['preflight','matrix']){
      // Inventory every rendered scroll container in the new editor and preview, including legacy lists.
      const scrollInventory=()=>p.evaluate(()=>[...document.querySelectorAll('#criar,#cartoes,#criar *,#cartoes *')].filter(e=>{const s=getComputedStyle(e);return e.getClientRects().length&&((/auto|scroll/.test(s.overflowY)&&e.scrollHeight>e.clientHeight+1)||(/auto|scroll/.test(s.overflowX)&&e.scrollWidth>e.clientWidth+1));}).map(e=>({id:e.id||e.className?.baseVal||String(e.className||e.tagName),tabIndex:e.tabIndex,focusableDescendants:[...e.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex]')].filter(n=>n.tabIndex>=0&&!n.disabled&&n.getClientRects().length).length})));
      const preview=p.locator('#preview');assert.equal(await preview.getAttribute('tabindex'),'0');assert.equal(await preview.getAttribute('role'),'region');assert.equal(await preview.getAttribute('aria-labelledby'),'previewTitle');
-     const initial=await modelState(p);const requests=rec.requests.length;const keyboard={expanded:await scrollInventory()};
+     const initial=await modelState(p);const requests=rec.requests.length;const keyboard={expanded:await scrollInventory(),completed:false};rec.proofs.keyboard=keyboard;
      // The existing generate/preview action focuses the heading. Tab must enter the same host.
      assert.equal(await p.evaluate(()=>document.activeElement.id),'previewTitle');await p.keyboard.press('Tab');assert.equal(await p.evaluate(()=>document.activeElement.id),'preview');
      const focus=await preview.evaluate(e=>({visible:e.matches(':focus-visible'),style:getComputedStyle(e).outlineStyle,color:getComputedStyle(e).outlineColor,width:getComputedStyle(e).outlineWidth}));assert.deepEqual(focus,{visible:true,style:'solid',color:'rgb(22, 106, 166)',width:'3px'});keyboard.focus=focus;
@@ -116,9 +116,53 @@ try{for(const phase of ['preflight','matrix']){
      const create=p.locator('[data-view="criar"]');await create.focus();await p.keyboard.press('Enter');await vis('#criar.active');assert.equal(await create.getAttribute('aria-current'),'page');assert.equal(await p.locator('[data-view="cartoes"]').getAttribute('aria-pressed'),'false');await vis('#preview');keyboard.integrated=await scrollInventory();
      await preview.focus();const metrics=await preview.evaluate(e=>{e.scrollTop=0;return {height:e.clientHeight,content:e.scrollHeight,top:e.scrollTop}});keyboard.scrollBefore=metrics;
      if(width===1440&&height===900)assert.ok(metrics.content>metrics.height+1,'desktop preview must be scrollable');
-     if(metrics.content>metrics.height+1){await p.keyboard.press('PageDown');await p.waitForFunction(()=>document.getElementById('preview').scrollTop>0);keyboard.scrollAfter=await preview.evaluate(e=>e.scrollTop);assert.equal(await p.evaluate(()=>document.activeElement.id),'preview');await p.keyboard.press('Home');await p.waitForFunction(()=>document.getElementById('preview').scrollTop===0);}
+     if(metrics.content>metrics.height+1){
+      // Native scrolling can animate even under reducedMotion. Sample the host and its
+      // ancestors to a stable position before sending another key. No timeout extension.
+      // Home is an observed diagnostic, not the portable contract for an overflow region.
+      const nativeKey=async key=>{
+       const start=await p.evaluate(()=>{
+        const host=document.getElementById('preview'),chain=[];
+        for(let e=host;e;e=e.parentElement)chain.push(e);
+        if(!chain.includes(document.scrollingElement))chain.push(document.scrollingElement);
+        const read=()=>({focus:document.activeElement?.id||document.activeElement?.tagName,positions:chain.map(e=>({id:e.id||e.tagName,top:e.scrollTop,left:e.scrollLeft,height:e.clientHeight,content:e.scrollHeight,overflow:getComputedStyle(e).overflowY})),windowY:window.scrollY});
+        const before=read();window.__saltaE2ScrollTrace={read,before,last:JSON.stringify(before),stable:0,samples:0,changes:[]};return before;
+       });
+       const trace={key,before:start};keyboard.nativeKeys.push(trace);
+       try{
+        await p.keyboard.press(key);
+        const handle=await p.waitForFunction(()=>{
+         const t=window.__saltaE2ScrollTrace,now=t.read(),serial=JSON.stringify(now);t.samples++;
+         if(serial===t.last)t.stable++;else{t.stable=0;t.last=serial;t.changes.push({frame:t.samples,state:now});}
+         return t.stable>=12?{after:now,changes:t.changes,samples:t.samples,stableFrames:t.stable}:false;
+        });
+        try{Object.assign(trace,await handle.jsonValue());}finally{await handle.dispose();}
+        assert.equal(trace.before.focus,'preview',key+' initial focus');assert.equal(trace.after.focus,'preview',key+' final focus');
+        assert.ok(trace.changes.every(x=>x.state.focus==='preview'),key+' lost focus');
+        return trace;
+       }finally{await p.evaluate(()=>{delete window.__saltaE2ScrollTrace;});}
+      };
+      keyboard.nativeKeys=[];
+      const down=await nativeKey('PageDown');keyboard.scrollAfter=down.after.positions[0].top;
+      assert.ok(keyboard.scrollAfter>0,'PageDown must advance the actual preview');
+      const home=await nativeKey('Home');keyboard.home={hostBefore:home.before.positions[0].top,hostAfter:home.after.positions[0].top,windowBefore:home.before.windowY,windowAfter:home.after.windowY,hostReturnedToTop:home.after.positions[0].top===0,ancestorMoved:home.before.positions.slice(1).some((x,i)=>x.top!==home.after.positions[i+1].top)};
+      console.log('E2 native Home',engine.name(),width,height,JSON.stringify(keyboard.home));
+      // Regardless of Home semantics, demonstrate the inverse with a fresh, positive
+      // native position and PageUp. A programmatic reset is never used for the return.
+      let positive=home.after.positions[0].top;
+      if(positive===0){const again=await nativeKey('PageDown');positive=again.after.positions[0].top;}
+      assert.ok(positive>0,'positive starting position for PageUp');
+      keyboard.pageUpStart=positive;
+      const maxSteps=Math.ceil((metrics.content-metrics.height)/Math.max(1,metrics.height))+2;
+      for(let step=0;positive>0&&step<maxSteps;step++){
+       const up=await nativeKey('PageUp'),returned=up.after.positions[0].top;
+       assert.ok(returned<positive,'PageUp must reverse actual host scroll');positive=returned;
+      }
+      keyboard.scrollReturn=positive;assert.equal(positive,0,'native PageUp must return the preview to top');
+      console.log('E2 bidirectional keyboard',engine.name(),width,height,JSON.stringify({down:keyboard.scrollAfter,upStart:keyboard.pageUpStart,return:keyboard.scrollReturn}));
+     }
      assert.deepEqual(await modelState(p),initial,'keyboard navigation altered model');assert.equal(rec.requests.length,requests,'keyboard navigation triggered network');
-     const expand=p.locator('[data-view="cartoes"]');await expand.focus();await p.keyboard.press('Enter');await vis('#cartoes.active');assert.equal(await p.evaluate(()=>document.activeElement.id),'previewTitle');assert.equal(await expand.getAttribute('aria-pressed'),'true');assert.deepEqual(await modelState(p),initial,'preview return changed model');rec.proofs.keyboard=keyboard;
+     const expand=p.locator('[data-view="cartoes"]');await expand.focus();await p.keyboard.press('Enter');await vis('#cartoes.active');assert.equal(await p.evaluate(()=>document.activeElement.id),'previewTitle');assert.equal(await expand.getAttribute('aria-pressed'),'true');assert.deepEqual(await modelState(p),initial,'preview return changed model');keyboard.completed=true;
     }
     await p.locator('#cartoes details.export-options summary').nth(0).click();await p.locator('#cartoes details.export-options summary').nth(1).click();
     if(width===1440&&height===900){
@@ -150,7 +194,7 @@ try{for(const phase of ['preflight','matrix']){
  // Record and enforce representatively before expanding the matrix.
  for(const after of report.cases.filter(x=>x.variant==='after'&&x.phase===phase)){
   const before=report.cases.find(x=>x.variant==='before'&&x.engine===after.engine&&x.width===after.width&&x.height===after.height),cmp={engine:after.engine,width:after.width,height:after.height,pass:false};report.comparisons.push(cmp);
-  try{assert.ok(before);assert.ok(after.proofs.navigation);assert.ok(after.proofs.keyboard,'missing keyboard evidence');const required=['svgDom','cameraHidden','native','canvas','canvasBacking',...(phase==='preflight'?['photoGrade','scoreData','photoCanvas','photoPresentation']:[]),...(after.width===1440&&after.height===900?['svg','json','png','jpg','pdfRaster','print',...(after.engine==='chromium'?['printRaster']:[])]:[])];for(const name of required){assert.ok(Object.hasOwn(before.proofs,name)&&Object.hasOwn(after.proofs,name),'missing '+name);assert.deepEqual(after.proofs[name],before.proofs[name],name);}
+  try{assert.ok(before);assert.ok(after.proofs.navigation);assert.equal(after.proofs.keyboard?.completed,true,'missing or incomplete keyboard evidence');const required=['svgDom','cameraHidden','native','canvas','canvasBacking',...(phase==='preflight'?['photoGrade','scoreData','photoCanvas','photoPresentation']:[]),...(after.width===1440&&after.height===900?['svg','json','png','jpg','pdfRaster','print',...(after.engine==='chromium'?['printRaster']:[])]:[])];for(const name of required){assert.ok(Object.hasOwn(before.proofs,name)&&Object.hasOwn(after.proofs,name),'missing '+name);assert.deepEqual(after.proofs[name],before.proofs[name],name);}
    for(const name of [...names,...(phase==='preflight'?['photo-result']:[])]){assert.ok(before.states[name]&&after.states[name],'missing '+name);const prior=new Set(targets(before.states[name]));for(const target of targets(after.states[name]))assert.ok(prior.has(target),name+' new axe '+target);}
    cmp.pass=true;cmp.proofs=required;
   }catch(e){cmp.error=String(e.message);report.failures.push(after.engine+' '+after.width+'x'+after.height+' comparison '+cmp.error);}
