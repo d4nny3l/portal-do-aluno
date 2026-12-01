@@ -228,3 +228,18 @@ test('E3 nominal context, exact approved foundation and immutable pins',()=>{
  assert.ok(baseline.e3);assert.equal(assertE3Evidence(baseline.e3),true);
  for(const change of [x=>x.ancestor=false,x=>x.baseTree='0'.repeat(40),x=>x.auditTree='0'.repeat(40),x=>x.foundationTree='0'.repeat(40),x=>x.delta.pop(),x=>x.delta.push('corretor/v2/scan-safe/camera.mjs'),x=>x.foundationDelta.pop(),x=>x.dirty.push('plataforma/corretor-v2.html'),x=>x.staged.push('plataforma/corretor-v2.html'),x=>x.untracked.push('plataforma/extra.mjs'),x=>x.head['corretor/v2/assessments/key-set.mjs']='100644 blob '+'0'.repeat(40),x=>x.index['plataforma/corretor-v2.html']='100755 '+'0'.repeat(40)+' 0',x=>x.worktree['plataforma/corretor-v2.html']='100644 blob '+'0'.repeat(40)]){const c=structuredClone(baseline.e3);change(c);assert.throws(()=>assertE3Evidence(c),/E3/);}
 });
+
+// FIX01 adds only the six nominally authorized consumers; every literal pin
+// remains mandatory, including the historical negative tests inside each file.
+test('E3 FIX01 six consumer pins cannot be omitted or replaced',()=>{
+ const paths=['plataforma/tests/corretor-camera-progress-p1.test.mjs','plataforma/tests/corretor-camera-torch-ui.test.mjs','plataforma/tests/corretor-omr-camera-cross-integration.test.mjs','plataforma/tests/corretor-stale-grade-audit-p1.test.mjs','plataforma/tests/corretor-visual-flow.test.mjs','assessments-lab/tests/pr38-revisions.test.mjs'];
+ for(const p of paths){
+  assert.ok(baseline.e3.delta.includes(p));
+  const missing=structuredClone(baseline.e3);missing.delta=missing.delta.filter(x=>x!==p);
+  assert.throws(()=>assertE3Evidence(missing),/E3 exact delta/);
+  for(const slot of ['head','index','worktree']){
+   const changed=structuredClone(baseline.e3);changed[slot][p]=changed[slot][p].replace(/[0-9a-f]{40}/,'0'.repeat(40));
+   assert.throws(()=>assertE3Evidence(changed),/E3 blob/);
+  }
+ }
+});

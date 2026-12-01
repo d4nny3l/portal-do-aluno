@@ -187,6 +187,7 @@ export function mountAssessmentLibrary({
  const btn=(label,callback,icon='action')=>{
   const item=el(document,'button',label,{type:'button'});
   item.setAttribute('data-action-icon',icon);
+  item.setAttribute('aria-label',label); // Decorative CSS content must not change the action name.
   item.addEventListener('click',async()=>{
    if(item.disabled||operationBusy)return;
    operationBusy=true;item.disabled=true;
@@ -629,6 +630,7 @@ export function mountAssessmentLibrary({
   if(!localKeys)return;
   const active=localActive(),state=localKeys.current(),id=localKeys.editorId(),k=state?.keys.find(k=>k.keyId===id),locked=operationBusy||Boolean(controller.view().pending);
   const compatible=localKeys.compatible(getModel()),allowed=active||mayStartLocal();
+  if(active)paste.disabled=apply.disabled=!k||locked;
   fillOptions(keySelect,active?[{value:'',label:'Selecione um gabarito'},...state.keys.map(k=>({value:k.keyId,label:localKeys.label(k)}))]:[{value:'',label:'Gabarito único'}]);
   keySelect.value=id??'';keySelect.disabled=!active||locked;
   keyName.disabled=!allowed||locked;newKey.disabled=!allowed||locked;
@@ -782,6 +784,7 @@ export function mountAssessmentLibrary({
   open.disabled=operationBusy||!ready||!catalog.value||Boolean(s.pending);
   duplicate.disabled=localActive()||operationBusy||!ready||!opened||current.id!==catalog.value||Boolean(s.pending);
   refresh.textContent=catalogLoadError?'Tentar novamente':'Atualizar';
+  refresh.setAttribute('aria-label',refresh.textContent);
   refresh.hidden=!(ready&&catalogLoadError&&!catalogBusy&&!operationBusy&&!s.pending);
   refresh.disabled=operationBusy||!ready||!catalogLoadError||catalogBusy||Boolean(s.pending);
   prev.disabled=operationBusy||!ready||!s.hasPrevious||Boolean(s.pending);

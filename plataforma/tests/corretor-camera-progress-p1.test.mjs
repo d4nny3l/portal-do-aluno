@@ -1,3 +1,4 @@
+import {createLocalKeyBridge} from '../corretor-gabaritos.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -43,7 +44,8 @@ function setup() {
   const worker = {cancel() {}, process(payload) {return new Promise((resolve, reject) => jobs.push({payload, resolve, reject}));}};
   const template = {templateId: 'synthetic', revision: 8, pageCount: 1, identity: {mode: 'manual'}};
   const manifest = {templateId: template.templateId, revision: 8, contentHash: 'synthetic-hash'};
-  const state = {$, template, activeManifest: manifest, assessmentBank: null, cameraStream: null,
+  const state = {
+    localKeys: createLocalKeyBridge(), privateSelection: null, privateLibrary: null, privateModelLoaded: false,$, template, activeManifest: manifest, assessmentBank: null, cameraStream: null,
     document: {createElement: () => $(), createElementNS: () => $()},
     createCaptureSession, createScanWorker: () => worker,
     // Only acquisition is omitted here: invoke the CURRENT HTML callbacks with

@@ -73,7 +73,8 @@ for(const engine of [chromium,webkit]){
     };
    });
    const p=await c.newPage();p.setDefaultTimeout(12000);p.on('pageerror',e=>rec.errors.push(e.message));
-   p.on('dialog',d=>d.dismiss());
+   let acceptNextDialog=false;
+   p.on('dialog',d=>acceptNextDialog?(acceptNextDialog=false,d.accept()):d.dismiss());
    await p.goto(origin+'/after/plataforma/corretor-v2.html');
    await p.waitForFunction(()=>document.body.classList.contains('salta-auth-ready'));
    await p.locator('#savedAssessments').waitFor();
@@ -92,12 +93,27 @@ for(const engine of [chromium,webkit]){
    await name.fill('B');await btn('Duplicar gabarito').click();
    await label('Pontuação do gabarito').selectOption('custom');await label('Valor Bloco sintético').fill('6');
    const paste=p.locator('#savedAssessments .library-answers textarea');await paste.fill('C C C');await btn('Aplicar gabarito').click();
+   assert.equal(await paste.isEnabled(),true,'paste must unlock after applying');
+   await paste.fill('C C C');await btn('Aplicar gabarito').click();
+   assert.equal(await paste.isEnabled(),true);assert.equal(await paste.inputValue(),'');
+   rec.proofs.repeatedPasteUnlocked=true;
    await name.fill('C');await btn('Novo gabarito').click();
+   assert.equal(await btn('Usar na correção').isDisabled(),true,'incomplete key cannot be selected');
+   await name.fill('C renomeado');await btn('Renomear gabarito').click();
+   assert.match(await editor.locator('option:checked').innerText(),/^C renomeado · 0\/3/);
+   acceptNextDialog=true;await btn('Excluir gabarito').click();
+   assert.equal(await editor.locator('option').filter({hasText:'C renomeado'}).count(),0);
+   await name.fill('C');await btn('Novo gabarito').click();
+   rec.proofs.keyCrudAndIncomplete=true;
    const options=await editor.locator('option').evaluateAll(es=>es.map(e=>({value:e.value,text:e.textContent})));
    const value=prefix=>options.find(o=>o.text.startsWith(prefix+' ·'))?.value;
    assert.ok(value('Gabarito A')&&value('B')&&value('C'));
    assert.equal(await btn('Salvar avaliação').isDisabled(),true);
    assert.equal(await btn('Duplicar avaliação').isDisabled(),true);
+   await editor.selectOption(value('B'));
+   await label('Valor Bloco sintético').fill('');
+   assert.equal(await btn('Usar na correção').isDisabled(),true,'invalid points cannot be selected');
+   await label('Valor Bloco sintético').fill('6');
    await editor.selectOption(value('Gabarito A'));await btn('Usar na correção').click();
    assert.equal(await p.locator('#savedAssessments .e3-key-question').count(),3);
    assert.equal(await p.locator('#preview').innerHTML(),before,'key changes altered printed card');
@@ -125,6 +141,7 @@ for(const engine of [chromium,webkit]){
    const requests=rec.requests.length;
    await click('#e3ScanSummary');assert.equal(await p.locator('#e3ScanList button').filter({hasText:/^C ·/}).isDisabled(),true);
    await p.locator('#e3ScanSummary').press('Escape');assert.equal(await p.locator('#e3ScanChoices').evaluate(e=>e.open),false);
+   assert.equal(await p.locator('#e3ScanSummary').evaluate(e=>e===document.activeElement),true);
    await p.evaluate(()=>{window.__e3Hold=true;});
    await p.locator('#file').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:marked});
    await p.waitForFunction(()=>typeof window.__e3Held==='function');
@@ -143,7 +160,7 @@ for(const engine of [chromium,webkit]){
    assert.equal(rec.requests.length,requests,'card correction caused API request');
    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'scan overflow');
    await p.screenshot({path:prefix+'-scan.png',fullPage:true});
-   rec.proofs={printedSvgUnchanged:true,manifest:sha(readFileSync(manifestPath)),first,second,streamStarts:1,requestsPerCard:0,partialSaveBlocked:true,focusAndChoice:true};
+   rec.proofs={...rec.proofs,printedSvgUnchanged:true,manifest:sha(readFileSync(manifestPath)),first,second,streamStarts:1,requestsPerCard:0,partialSaveBlocked:true,focusAndChoice:true};
    assert.deepEqual(rec.errors,[]);
   }catch(e){report.failures.push({engine:rec.engine,width,height,error:String(e.stack||e)});const p=c.pages()[0];if(p){try{await p.screenshot({path:prefix+'-failure.png',fullPage:true,timeout:4000});rec.failureDom=await p.evaluate(()=>({library:document.querySelector('#savedAssessments')?.innerText,selects:[...document.querySelectorAll('#savedAssessments select')].map(x=>({label:x.getAttribute('aria-label'),value:x.value,options:[...x.options].map(o=>o.textContent)})),status:document.querySelector('#status')?.textContent,build:document.querySelector('#buildStatus')?.textContent}));}catch(diag){rec.errors.push('diagnostics: '+diag.message)}}}
   finally{await c.close();}

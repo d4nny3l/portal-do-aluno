@@ -29,3 +29,26 @@ Candidato `salta-assessment-definition-v4` / capability autenticada independente
 A integração utiliza a grade da biblioteca como única superfície de edição. Avaliações privadas e o salvamento único mantêm o contrato atual. Em composição avulsa válida, "Novo gabarito", "Duplicar gabarito" ou "Usar na correção" transfere respostas e valores ao núcleo local. A seleção editorial é distinta da captura; nomes, respostas, pontuação comum/custom e precisão são editados no núcleo. Modo local não envia save/duplicate; saída para gabarito único exige confirmação explícita de qual chave fica e de que as demais versões e nomes serão descartados. A composição física fica bloqueada enquanto há versões locais; tentativa de alterar invalida captura e exportação, preserva versões para decisão. Importar outro modelo exige encerrar o modo local. Saída de página usa confirmação nativa quando disponível; RAM não é armazenamento durável.
 
 Acima da câmera, detalhes inline suspendem novas capturas, escolha válida fecha a lista, não reinicia stream nem reconstrói cartão. Captura avulsa fixa plano no token existente antes de dispatch; alinhamento manual conserva o snapshot da fotografia e revalida sessão/modelo/página do novo token óptico. Resultado local usa scoreCapture e a prévia provisória vigente, sem I/O ou fórmula nova. Seleção privada única mantém o binding de correction-context e o plano imutável do fluxo autorizado; verifica vínculo atual no retorno. Última nota é exibida separadamente da próxima chave, sem recontagem na seleção. Manual legado de texto mantém o comportamento vigente. Não há persistência multigabarito, alteração de backend, identificação automática de versão, rearm, histórico novo ou homologação física nesta etapa.
+
+## COR-E3-02-FIX01 — contraprovado localmente em 01/12/2026
+
+Partida exata 01630bf3b5417267db729baa1033b4b944ac5698, mesma branch/PR #177. O runner anterior falhou em 6/6: o botão estava visível/habilitado, mas o `::before` textual “✓” integrava seu nome acessível. O locator exato continua intacto; os botões da biblioteca recebem nome programático igual ao rótulo visível (incluindo a duplicação com ícone textual); Atualizar/Tentar novamente sincroniza também esse nome ao mudar de estado. Segundo defeito: `renderLocalGrid` bloqueava a colagem durante `operationBusy`, porém o finally só desbloqueava o botão. Agora o estado dos dois controles locais deriva do mesmo lock a cada render, inclusive após erro; nenhuma tolerância no teste.
+
+Os seis consumidores autorizados recebem o bridge real inativo para o fluxo legado e as dependências DOM atuais. Os dois fixtures privados usam `createCorrectionContext.bind/binding` reais (referência estável), sem fabricar autorização. As negativas de chave ausente/hash estrangeiro passam a comprovar recusa **antes** do dispatch, sem histórico/nota; permanecem as contraprovas de retorno tardio, identidade, revisão, página, torch, sessão, I/O e PR38. A apresentação E3 é comprovada no navegador completo, não pelo fixture legado que permanece antes da montagem de UI (`e3UiReady=false`).
+
+### Matriz dos oito grupos de aceite
+
+| Grupo | Prova executável |
+| --- | --- |
+| 1. Editor real e acessibilidade | Runner Chromium/WebKit em 320×568, 390×844 e 1440×900; rótulo exato, toque, Escape/foco, sem overflow. |
+| 2. A/B/C e CRUD/colagem | Criar vazio, duplicar, renomear, excluir com confirmação, colar repetidamente sem lock residual; bridge testa independência por ID. |
+| 3. Pontuação e incompletude | Pontuação personalizada B=6, A=10; valor inválido e C incompleto impedem seleção; testes do scorer mantêm 0/1/2 casas e pesos. |
+| 4. Câmera e captura em voo | Stream sintético vivo único; Worker real processa raster marcado; troca para B durante dispatch retido conclui A=10,00 e só a próxima captura usa B=2,00. |
+| 5. Nota e isolamento temporal | Troca não reconta nota; histórico mantém chave efetiva; sessão/token/modelo/hash/binding estrangeiros e revogação bloqueiam derivados. |
+| 6. Legado, importação e manual | Seis consumidores preservam câmera/torch, provisória/review, entrada manual/importada, alinhamento e persistência PR38; biblioteca mantém testes v2/v3 e ACL. |
+| 7. Segurança e impressão | Save/duplicate remotos bloqueados no multigabarito; zero requisições por cartão e zero acesso externo; SVG idêntico antes/depois e exportação sem chaves locais. |
+| 8. Fundação e sucessão | Blobs E3-01 congelados; modos, delta de 20 caminhos, HEAD/index/worktree limpos e pins literais; novas contraprovas para os seis consumidores sem ampliar gates históricos. |
+
+Execução local anterior ao commit: 53/53 nos seis consumidores, 14/14 no laboratório, 6/6 navegador; suíte Corretor/plataforma/Stats 452/453, única recusa esperada do guard por worktree ainda não commitado. O guard e a suíte completa devem ser repetidos na árvore consolidada limpa; a CI definitiva e seu HEAD são registrados no PR, sem chamar a execução local de aprovação nominal da CI.
+
+Limites: MediaStream e avaliações sintéticos; sem homologação de câmera física. Múltiplos gabaritos permanecem somente em RAM, não persistidos (E3-03 não implementado). Sem alterações em backend, Auth, D1, OMR, Magic Scan ou política da câmera. Não há merge, deploy ou publicação. Reversão do FIX01: reverter seu commit; nenhuma mudança persistente a desfazer.

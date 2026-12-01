@@ -1,3 +1,5 @@
+import {createCorrectionContext} from '../../corretor/v2/assessments/correction-context.mjs';
+import {createLocalKeyBridge} from '../corretor-gabaritos.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -50,11 +52,18 @@ function integrationHarness({privatePlan=false,validateSelection=false,places=2}
  const template=createTemplate(sections,{identityMode:'seven-digit-code'}),manifest=createCardManifest(template);
  const plan=createIntegratedPlan({metadata:{title:'Sintética',subject:'Teste',kind:'Prova'},sections,
   values:{s:'10'},answers:{q1:'A'},model:manifest,scoreDecimals:places});
- const selection=privatePlan?{plan,manifestHash:manifest.contentHash,template}:null;
+ const scope={institutionId:'synthetic-school',classId:'synthetic-class',periodId:'synthetic-period'};
+ const selection=privatePlan?{assessmentId:'synthetic',revision:1,selectionId:'synthetic-selection',scope,plan,manifestHash:manifest.contentHash,template}:null;
  $('scanMaxScore').value='10';$('scanPage').value='1';$('read').disabled=true;$('cameraStage').hidden=true;
  let key=new Map([['q1','A']]),keyValid=true,identity='read',answer='A',state='read',recognition='partial';
  let verifyResolve;
- const privateLibrary={localCorrectionBinding:()=>({assessmentId:'synthetic',revision:1}),requiresSelectionValidation:()=>validateSelection,
+ // Bind the exact confirmed selection through the production RAM-only authorizer.
+ const correction=createCorrectionContext({client:{request(){throw Error('Unexpected network')}},
+  view:()=>({generation:1,session:{principalId:'synthetic-teacher',epoch:1},scope,selection,
+   record:selection?{id:'synthetic',revision:1,manifestHash:manifest.contentHash,status:'issued',archived:false}:null}),
+  revoke(){throw Error('Unexpected revocation')},invalidate(){throw Error('Unexpected invalidation')}});
+ if(selection)correction.bind(selection);
+ const privateLibrary={localCorrectionBinding:correction.binding,requiresSelectionValidation:()=>validateSelection,
   verifySelection:()=>{throw Error('Score must not request network')}};
  const reading=(t=template,options={manifest,page:1})=>({templateId:t.templateId,templateRevision:t.revision,
   contentHash:options.manifest.contentHash,page:options.page,pageCount:t.pageCount,needsReview:identity==='review'||state==='review',
@@ -71,10 +80,12 @@ function integrationHarness({privatePlan=false,validateSelection=false,places=2}
  const scanWorker={cancel(){},async process(payload){workerCalls.push(payload);return processCapture(payload,dependencies)}};
  const handlers=['setScanMessage','setCameraProgress','showCameraGrade','markLastReadingPending','invalidateScan',
   'scanPage','beginPhoto','processPhoto','loadPhoto','calculateScore','renderAnswers','renderHistory','readNormalized',
-  'clearPrivateCorrection','clearAssessmentReview','stopCamera'].map(production).join('\n');
+  'clearPrivateCorrection','clearAssessmentReview','stopCamera','renderE3Scan'].map(production).join('\n');
  const build=new Function('$','document','initialTemplate','initialManifest','initialSelection','privateLibrary','helpers',
   'parseKey','scanWorker','createSafeCamera','assessmentBank','createImageBitmap','ImageData',`
- const {scoreInputUnits,POINT_SCALE,formatScore,scoreIntegratedPlan,scorePlanPreview,scoreIntegratedPages,createCaptureSession}=helpers;
+ const {scoreInputUnits,POINT_SCALE,formatScore,scoreIntegratedPlan,scorePlanPreview,scoreIntegratedPages,createCaptureSession,createLocalKeyBridge}=helpers;
+ const localKeys=createLocalKeyBridge(); let privateCapture=null,e3Last=null,e3UiReady=false;
+
  let template=initialTemplate,activeManifest=initialManifest,privateSelection=initialSelection,privateModelLoaded=!!initialSelection;
  let activeSvg='',exactScanModel=true,activeObservations=[],activeHistoryEntry=null,rawRaster=null,normalizedRaster=null,currentDocument=null,currentReading=null;
  let manualMode=false,manualPoints=[],captureBusy=false,importBusy=false,scanHistory=[],scoreGeneration=0,modelLoadGeneration=0;
@@ -93,7 +104,7 @@ function integrationHarness({privatePlan=false,validateSelection=false,places=2}
   model:()=>template,setSource:source=>{rawRaster={source}}};
  `);
  const editor=build($,{createElement:tag=>new Element(tag)},template,manifest,selection,privateLibrary,
-  {scoreInputUnits,POINT_SCALE,formatScore,scoreIntegratedPlan,scorePlanPreview,scoreIntegratedPages,createCaptureSession},
+  {scoreInputUnits,POINT_SCALE,formatScore,scoreIntegratedPlan,scorePlanPreview,scoreIntegratedPages,createCaptureSession,createLocalKeyBridge},
   ()=>keyValid?{valid:true,answers:key}:{valid:false,error:'Gabarito incompleto'},scanWorker,
   callbacks=>({...callbacks,stop(){}}),{assertCurrentModel:m=>bankChecks.push(m)},
   async()=>({width:4,height:5,close(){bitmapCloses.push(true)}}),class {constructor(data,width,height){Object.assign(this,{data,width,height})}});

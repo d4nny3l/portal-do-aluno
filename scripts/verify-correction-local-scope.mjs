@@ -122,18 +122,24 @@ const e3Foundation='e3bf5f6d9a9387affc3e1883266a7c597880af32',e3FoundationTree='
 const e3Branch='feat/cor-e3-01-foundation',e3Guard='scripts/verify-correction-local-scope.mjs';
 const e3Pins=Object.freeze({
  "plataforma/corretor-v2.html": "04a70d6d2cf05fb292e42d31d63c13a60c6b5f93",
- "plataforma/avaliacoes-biblioteca.mjs": "6e59cd964f436e1cc74bb06ac12ee443f138586c",
+ "plataforma/avaliacoes-biblioteca.mjs": "b48266e028c6a888e5b707e6da48889f84e23d96",
  "plataforma/salta-visual/corretor.css": "197014e002f67ee6b388bfb7c2423b4cf2aa85a7",
  "plataforma/corretor-gabaritos.mjs": "23603bc666d6c7b1690fb6b749752c7b8be95cb1",
  "plataforma/tests/corretor-gabaritos.test.mjs": "d0ee97354ee56eb685901c8473543bd30e0e0d54",
- "scripts/verify-cor-e3-browser.mjs": "d7db0ef751831c9d3b2123eacb25ce8b8fe156d2",
- "docs/avaliacoes/COR_E3_KEY_SET.md": "a7364bab3af0314967dd4f4ee474d7884757179f",
+ "scripts/verify-cor-e3-browser.mjs": "58cbe762e14439580a7e3db677b2d976f5995760",
+ "docs/avaliacoes/COR_E3_KEY_SET.md": "7669213d9e93b3d3f6131108adc2cf5f1060f9e3",
  "plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs": "278cf12ea7b448f9008c5ac4fdba859a3fd91870",
  "plataforma/tests/design-salta-09.test.mjs": "44e3ee1ee0b4354b9a715bda39a57874a5b4cc0a",
- "corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs": "66da29ea3a554ca09e62f0adf58564d734237ee9",
- ".github/workflows/test-design-salta-09.yml": "fa9a9dde29dcac04576759d20db19f0c31b83404",
+ "corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs": "7cbb58faa1a0c7c830e00ced13b6cba04c786f0e",
+ ".github/workflows/test-design-salta-09.yml": "289005476d1fd56ad19c2c501a46d858d4d2d55c",
  "corretor/v2/assessments/key-set.mjs": "b3c6512f56db97b5477e2fb74ef9f2fc2a6264b2",
- "corretor/v2/tests/key-set.test.mjs": "d7bd4a9ec1aac348dc9bcaa1218b0a887ed0ecdd"
+ "corretor/v2/tests/key-set.test.mjs": "d7bd4a9ec1aac348dc9bcaa1218b0a887ed0ecdd",
+ "plataforma/tests/corretor-camera-progress-p1.test.mjs": "863823675fa5b9d90dd3fcf7d1ce6aa313d38b0d",
+ "plataforma/tests/corretor-camera-torch-ui.test.mjs": "e0f487e569a684b432b0068f722cc1c166eb3254",
+ "plataforma/tests/corretor-omr-camera-cross-integration.test.mjs": "4cdb6d1590fe495001cd10452d7206f5a5fef363",
+ "plataforma/tests/corretor-stale-grade-audit-p1.test.mjs": "99e94cd587c10680ef1942042c9efcb0ccb75b4b",
+ "plataforma/tests/corretor-visual-flow.test.mjs": "e0ac4501bff7dc2edb98278b9ad6e3f662d75ec8",
+ "assessments-lab/tests/pr38-revisions.test.mjs": "8a3ecb74ee766741c43cba4fc107b59fef16010e"
 });
 const e3Frozen=['corretor/v2/assessments/key-set.mjs','corretor/v2/tests/key-set.test.mjs'];
 const e3Paths=Object.freeze([...Object.keys(e3Pins),e3Guard]);

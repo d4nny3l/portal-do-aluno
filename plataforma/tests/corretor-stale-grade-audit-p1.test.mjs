@@ -1,3 +1,5 @@
+import {createCorrectionContext} from '../../corretor/v2/assessments/correction-context.mjs';
+import {createLocalKeyBridge} from '../corretor-gabaritos.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -42,7 +44,8 @@ function fixture({privatePlan=false,places=2,validateSelection=false}={}){
  const fields=Object.fromEntries(['answers','status','scanScore','cameraGrade','cameraGradeValue','photoGrade',
   'cameraProgress','cameraLiveBadge','cameraStableStatus','cameraCaptureStatus','cameraReadStatus','cameraGuideStatus',
   'scanFeedback','canvas','manualAlign','manualHelp','read','scanPage','captureHistory','video','cameraPreview',
-  'scanFlash'].map(id=>[id,new Node('div')]));
+  'scanFlash','e3ScanKeys','e3ScanChoices'].map(id=>[id,new Node('div')]));
+ for(const id of ['scanScore','cameraGrade','photoGrade'])fields[id].hidden=true;
  fields.scanMaxScore={value:'10'};fields.scanPage.value='1';
  const $=id=>{assert.ok(fields[id],id);return fields[id]};
  const sections=[{sectionId:'first',label:'Primeiro',type:'A-D',items:[1,2].map(number=>({questionId:'q'+number,number,type:'A-D'}))},
@@ -50,16 +53,25 @@ function fixture({privatePlan=false,places=2,validateSelection=false}={}){
  const template=createTemplate(sections,{identityMode:'seven-digit-code'}),manifest=createCardManifest(template);
  const plan=createIntegratedPlan({metadata:{title:'Sintética',subject:'Teste',kind:'Prova'},sections,
   values:{first:'1.2345',second:'8.7655'},answers:{q1:'A',q2:'A',q3:'A'},model:manifest,scoreDecimals:places});
- const selection=privatePlan?{plan,manifestHash:manifest.contentHash,template}:null;
+ const scope={institutionId:'synthetic-school',classId:'synthetic-class',periodId:'synthetic-period'};
+ const selection=privatePlan?{assessmentId:'synthetic',revision:1,selectionId:'synthetic-selection',scope,plan,manifestHash:manifest.contentHash,template}:null;
  let key=new Map([['q1','A'],['q2','A'],['q3','A']]),valid=true,cancelCount=0,verifyResolve;
  let workerProcess=async()=>{throw Error('Nenhum marcador localizado')};
- const privateLibrary={localCorrectionBinding:()=>({assessmentId:'synthetic',revision:1}),requiresSelectionValidation:()=>validateSelection,
+ // Bind the exact confirmed selection through the production RAM-only authorizer.
+ const correction=createCorrectionContext({client:{request(){throw Error('Unexpected network')}},
+  view:()=>({generation:1,session:{principalId:'synthetic-teacher',epoch:1},scope,selection,
+   record:selection?{id:'synthetic',revision:1,manifestHash:manifest.contentHash,status:'issued',archived:false}:null}),
+  revoke(){throw Error('Unexpected revocation')},invalidate(){throw Error('Unexpected invalidation')}});
+ if(selection)correction.bind(selection);
+ const privateLibrary={localCorrectionBinding:correction.binding,requiresSelectionValidation:()=>validateSelection,
   verifySelection:()=>{throw Error('Score must not request network')}};
  const handlers=['setScanMessage','setCameraProgress','showCameraGrade','markLastReadingPending','invalidateScan',
-  'scanPage','beginPhoto','processPhoto','loadPhoto','calculateScore','renderAnswers','renderHistory','readNormalized'].map(production).join('\n');
+  'scanPage','beginPhoto','processPhoto','loadPhoto','calculateScore','renderAnswers','renderHistory','readNormalized','renderE3Scan'].map(production).join('\n');
  const build=new Function('$','document','initialTemplate','initialManifest','initialSelection','privateLibrary','helpers',
   'parseKey','scanWorker','createSafeCamera',`
- const {scoreInputUnits,POINT_SCALE,formatScore,scoreIntegratedPlan,scorePlanPreview,scoreIntegratedPages,createCaptureSession}=helpers;
+ const {scoreInputUnits,POINT_SCALE,formatScore,scoreIntegratedPlan,scorePlanPreview,scoreIntegratedPages,createCaptureSession,createLocalKeyBridge}=helpers;
+ const localKeys=createLocalKeyBridge(); let privateCapture=null,e3Last=null,e3UiReady=false;
+
  let template=initialTemplate,activeManifest=initialManifest,privateSelection=initialSelection,privateModelLoaded=!!initialSelection;
  let activeObservations=[],activeHistoryEntry=null,rawRaster=null,normalizedRaster=null,currentDocument=null,currentReading=null;
  let manualMode=false,manualPoints=[],captureBusy=false,importBusy=false,scanHistory=[],scoreGeneration=0,modelLoadGeneration=0;
@@ -76,7 +88,7 @@ function fixture({privatePlan=false,places=2,validateSelection=false}={}){
   setManifest:manifest=>{activeManifest=manifest},setSelection:selection=>{privateSelection=selection}};
  `);
  const editor=build($,{createElement:tag=>new Node(tag)},template,manifest,selection,privateLibrary,
-  {scoreInputUnits,POINT_SCALE,formatScore,scoreIntegratedPlan,scorePlanPreview,scoreIntegratedPages,createCaptureSession},
+  {scoreInputUnits,POINT_SCALE,formatScore,scoreIntegratedPlan,scorePlanPreview,scoreIntegratedPages,createCaptureSession,createLocalKeyBridge},
   ()=>valid?{valid:true,answers:key}:{valid:false,error:'Gabarito incompleto'},
   {cancel(){cancelCount++},process:input=>workerProcess(input)},callbacks=>callbacks);
  const observations=(answers=['A','B','C'])=>answers.map((answer,index)=>({questionId:'q'+(index+1),number:index+1,
@@ -222,9 +234,8 @@ test('a Worker result finishing after a newer shutter is discarded before raster
 
 test('private hash mismatch blocks even a complete pending-identity response',()=>{
  const h=fixture({privatePlan:true});h.editor.setSelection({...h.selection,manifestHash:'other'});
- h.accept(h.page(undefined,'review'));
- assert.match(h.fields.scanScore.innerHTML,/Modelo incompatível/);assert.equal(h.fields.cameraGrade.hidden,true);
- assert.equal(h.editor.history()[0].grade,undefined);
+ assert.throws(()=>h.accept(h.page(undefined,'review')),/Reabra a avaliação autorizada/);
+ hiddenGrade(h.fields);assert.equal(h.editor.history().length,0);
 });
 
 
@@ -236,6 +247,6 @@ test('live camera capture finishes with local grade without calling remote selec
 });
 
 test('private model awaiting authorized key cannot fall back to a manual key',()=>{
- const h=fixture({privatePlan:true});h.editor.setSelection(null);h.accept(h.page(['A','A','A']));
- hiddenGrade(h.fields);assert.equal(h.editor.history()[0].grade,undefined);
+ const h=fixture({privatePlan:true});h.editor.setSelection(null);assert.throws(()=>h.accept(h.page(['A','A','A'])),/Selecione uma avaliação autorizada/);
+ hiddenGrade(h.fields);assert.equal(h.editor.history().length,0);
 });

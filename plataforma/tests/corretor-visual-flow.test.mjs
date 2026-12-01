@@ -1,3 +1,4 @@
+import {createLocalKeyBridge} from '../corretor-gabaritos.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -43,8 +44,8 @@ test('ordering: moves renumber continuously and restore original order',()=>{
  const draw=script.slice(script.indexOf('function drawSections()'),script.indexOf("$('add').onclick="));
  const original=script.match(/function originalQuestionOrder\(question\)[^\n]+/)[0],renumber=script.match(/function renumberEditableQuestions\(\)[^\n]+/)[0];
  const $=id=>{assert.equal(id,'sectionManager');return host};
- const init=new Function('sections','$','document','build','syncConditionalFields','layoutRevision','assessmentBank',`${original};${renumber};${draw};return {drawSections,originalQuestionOrder}`);
- const editor=init(sections,$,{createElement:tag=>new Element(tag)},()=>{builds++},()=>{},8,null),drawSections=editor.drawSections;drawSections();
+ const init=new Function('sections','$','document','build','syncConditionalFields','layoutRevision','assessmentBank','localKeys','privateLibrary',`${original};${renumber};${draw};return {drawSections,originalQuestionOrder}`);
+ const editor=init(sections,$,{createElement:tag=>new Element(tag)},()=>{builds++},()=>{},8,null,createLocalKeyBridge(),null),drawSections=editor.drawSections;drawSections();
  const click=label=>{const button=descendants(host).find(n=>n.attrs['aria-label']===label);assert.ok(button,label);button.onclick()};
  click('Mover seção 1 para baixo');assert.deepEqual(sections.map(s=>s.label),['Beta','Alpha']);assert.deepEqual(sections.flatMap(s=>s.items.map(q=>q.number)),[1,2,3]);
  click('Mover seção 2 para cima');assert.deepEqual(sections.map(s=>s.label),['Alpha','Beta']);
@@ -52,7 +53,7 @@ test('ordering: moves renumber continuously and restore original order',()=>{
  click('Mover questão 2 para cima');assert.deepEqual(sections[0].items.map(q=>q.questionId),['question-1','question-2']);
  click('Mover questão 1 para baixo');assert.deepEqual(sections[0].items.map(q=>q.questionId),['question-2','question-1']);
  const restore=handler('restoreArrangement').split(";$('generate')")[0];
- const run=new Function('sections','$','drawSections','build','layoutRevision','originalQuestionOrder',`return ${restore}`)(sections,()=>{throw Error('Restore touched unrelated control')},drawSections,()=>{builds++},8,editor.originalQuestionOrder);
+ const run=new Function('sections','$','drawSections','build','layoutRevision','originalQuestionOrder','privateLibrary','localKeys',`return ${restore}`)(sections,()=>{throw Error('Restore touched unrelated control')},drawSections,()=>{builds++},8,editor.originalQuestionOrder,null,createLocalKeyBridge());
  run();assert.deepEqual(sections.map(s=>s.label),['Alpha','Beta']);assert.deepEqual(sections[0].items.map(q=>q.questionId),['question-1','question-2']);assert.deepEqual(sections[0].items.map(q=>q.number),[1,2]);assert.equal(builds,6);
 });
 
@@ -91,7 +92,7 @@ test('scan defaults: editing a default resets only its model/review; exact impor
  const code=script.match(/function resetScanDefault\(\)[^\n]+/)[0];
  for(const exact of [false,true]){
   const fields={answers:new Element('div'),scanScore:{hidden:false},scanModelStatus:{textContent:''}};
-  const actual=new Function('$','exactScanModel','template','activeManifest','activeObservations','activeHistoryEntry','stopCamera','invalidateScan',`${code};return{run:resetScanDefault,state:()=>({template,activeManifest,activeObservations,activeHistoryEntry})}`)(id=>fields[id],exact,{old:true},{hash:'old'},[1],{old:true},()=>{},()=>{});
+  const actual=new Function('$','exactScanModel','template','activeManifest','activeObservations','activeHistoryEntry','stopCamera','invalidateScan','localKeys',`${code};return{run:resetScanDefault,state:()=>({template,activeManifest,activeObservations,activeHistoryEntry})}`)(id=>fields[id],exact,{old:true},{hash:'old'},[1],{old:true},()=>{},()=>{},createLocalKeyBridge());
   actual.run();assert.equal(fields.scanScore.hidden,!exact);
   assert.equal(actual.state().template===null,!exact);assert.equal(actual.state().activeObservations.length,exact?1:0);
  }
@@ -100,7 +101,7 @@ test('scan defaults: editing a default resets only its model/review; exact impor
 test('header-only edits before adding blocks keep preview without an irrelevant missing-section error',()=>{
  const code=script.match(/function build\(\)[^\n]+/)[0];const fields={preview:new Element('div'),sectionText:{textContent:'old'},buildStatus:{textContent:'old'}};
  let previewUpdates=0,enabled;
- const actual=new Function('$','sections','updateHeaderPreview','setExportAvailability','syncScanInputs','renderPreviews','template','activeManifest','activeSvg','exactScanModel','invalidateScan',`${code};return build`)(id=>fields[id],[],()=>previewUpdates++,value=>enabled=value,()=>{},()=>{throw Error('Unexpected generation without blocks')},null,null,'',true,()=>{});
+ const actual=new Function('$','sections','updateHeaderPreview','setExportAvailability','syncScanInputs','renderPreviews','template','activeManifest','activeSvg','exactScanModel','invalidateScan','localKeys',`${code};return build`)(id=>fields[id],[],()=>previewUpdates++,value=>enabled=value,()=>{},()=>{throw Error('Unexpected generation without blocks')},null,null,'',true,()=>{},createLocalKeyBridge());
  assert.equal(actual(),false);assert.equal(previewUpdates,1);assert.equal(enabled,false);assert.equal(fields.buildStatus.textContent,'');
 });
 
@@ -144,8 +145,8 @@ test('editor: deleting blocks renumbers questions without reusing stable IDs or 
   const sections=saved?structuredClone(saved.sections):[],host=new Element('div');
   const fields={sectionManager:host,count:{value:'20'},type:{value:'A-E'},sectionLabel:{value:''},buildStatus:{textContent:''}};
   const $=id=>fields[id];
-  const factory=new Function('sections','$','document','build','syncConditionalFields','layoutRevision','assessmentBank','nextQuestionNumber','nextSectionOrder',originalSource+';'+renumberSource+';'+sectionSource+';return {drawSections,add:'+addSource+',next:()=>nextQuestionNumber}');
-  const editor=factory(sections,$,{createElement:tag=>new Element(tag)},()=>{},()=>{},8,null,saved?.nextQuestionNumber??1,saved?.nextSectionOrder??0);
+  const factory=new Function('sections','$','document','build','syncConditionalFields','layoutRevision','assessmentBank','nextQuestionNumber','nextSectionOrder','localKeys','privateLibrary',originalSource+';'+renumberSource+';'+sectionSource+';return {drawSections,add:'+addSource+',next:()=>nextQuestionNumber}');
+  const editor=factory(sections,$,{createElement:tag=>new Element(tag)},()=>{},()=>{},8,null,saved?.nextQuestionNumber??1,saved?.nextSectionOrder??0,createLocalKeyBridge(),null);
   const remove=index=>{const button=descendants(host).find(n=>n.attrs['aria-label']==='Remover seção '+index);assert.ok(button);button.onclick()};
   return {...editor,sections,remove};
  };
