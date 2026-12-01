@@ -146,3 +146,56 @@ test('E3 private invalid record never becomes a draft fallback',()=>{
  const archived=legacyRecord();archived.archived=true;const c=projectLegacyKeySet(archived);c.select('legacy:'+A);
  assert.throws(()=>begin(c,1,{binding:{assessmentId:A,revision:2,manifestHash:archived.manifestHash,selectionId:B,principalId:'teacher',epoch:1,generation:1,scope}}),/Vínculo privado/);
 });
+
+test('E3 FIX01 special question IDs: full and partial paste, atomic errors, independent keys and pinned capture',()=>{
+ const ids=['__proto__','constructor','toString'];
+ const sections=makeSections([3],['A-E']);
+ sections[0].items.forEach((q,i)=>{q.questionId=ids[i];});
+ const template=createTemplate(sections,{templateId:'synthetic-e3-special-ids',revision:8,title:metadata.title,identityMode:'none'});
+ const manifest=createCardManifest(template);
+ const c=createKeySet({draftId:'special-ids',metadata,manifest,sharedScoring:scoring({s1:'9'})});
+ const answers=(...choices)=>Object.fromEntries(ids.slice(0,choices.length).map((id,i)=>[id,choices[i]]));
+ const key=id=>c.view().keys.find(k=>k.keyId===id);
+ assert.deepEqual(c.view().template.questions.map(q=>q.questionId),ids);
+ c.create({keyId:A,name:'A'});c.create({keyId:B,name:'B'});c.select(A);
+ assert.equal(c.status(A).filled,0);
+ c.paste(A,'A B C');
+ assert.equal(c.status(A).filled,3);
+ assert.deepEqual(key(A).answers,answers('A','B','C'));
+ for(const id of ids)assert.equal(Object.hasOwn(key(A).answers,id),true);
+ assert.equal(Object.getPrototypeOf(key(A).answers),Object.prototype);
+ assert.equal(c.status(A).valid,true);
+ const cap=begin(c,71);
+ const observed=reading(c,71,answers('A','B','C'));
+ const previous=c.scoreCapture(cap,observed);
+ assert.equal(previous.score.total,'9,00');
+ c.paste(A,'2 D');
+ assert.deepEqual(key(A).answers,answers('A','D','C'));
+ c.paste(B,'1 E');
+ assert.deepEqual(key(B).answers,answers('E'));
+ assert.equal(c.status(B).filled,1);
+ assert.equal(Object.hasOwn(key(B).answers,'constructor'),false);
+ assert.equal(Object.hasOwn(key(B).answers,'toString'),false);
+ c.paste(B,'3 D');
+ assert.deepEqual(key(B).answers,Object.fromEntries([['__proto__','E'],['toString','D']]));
+ assert.equal(c.status(B).filled,2);
+ assert.equal(Object.hasOwn(key(B).answers,'constructor'),false);
+ assert.deepEqual(key(A).answers,answers('A','D','C'));
+ c.paste(A,'1 E');
+ assert.deepEqual(key(A).answers,answers('E','D','C'));
+ for(const invalid of ['1 A\n99 B','1 A\n1 B','1 A\n2 Z','A B','']){
+  const before=c.view();
+  assert.throws(()=>c.paste(A,invalid));
+  assert.deepEqual(c.view(),before);
+ }
+ c.select(B);assert.throws(()=>begin(c,72),/Gabarito ausente/);
+ c.paste(B,'2 C');
+ assert.deepEqual(key(B).answers,answers('E','C','D'));
+ assert.deepEqual(key(A).answers,answers('E','D','C'));
+ assert.deepEqual(c.scoreCapture(cap,observed),previous);
+ assert.equal(cap.keyId,A);
+ assert.deepEqual(cap.plan.blocks[0].questions.map(q=>q.correct),['A','B','C']);
+ const next=begin(c,73);
+ assert.equal(next.keyId,B);
+ assert.equal(c.scoreCapture(next,reading(c,73,answers('E','C','D'))).score.total,'9,00');
+});

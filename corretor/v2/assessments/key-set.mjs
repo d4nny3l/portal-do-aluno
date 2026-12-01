@@ -148,7 +148,14 @@ function createCore({p,metadata,source,sharedScoring,legacyPlan=null,legacyKeyId
   const k=get(id);require(byQuestion.get(questionId)?.choices.includes(answer),'Alternativa incompatível.');
   return setAnswer(id,questionId,k.answers[questionId]===answer?null:answer);
  }
- function paste(id,raw){editable();const k=get(id);return replaceAnswers(id,applyKeyPaste(raw,p.blocks,k.answers));}
+ function paste(id,raw){
+  editable();const k=get(id);
+  // applyKeyPaste spreads current into a plain object before assigning by ID.
+  // Seed every valid ID as an own property, including __proto__; answersOf
+  // removes unfilled placeholders after the parser has validated the paste.
+  const current=Object.fromEntries(questions.map(q=>[q.questionId,Object.hasOwn(k.answers,q.questionId)?k.answers[q.questionId]:null]));
+  return replaceAnswers(id,applyKeyPaste(raw,p.blocks,current));
+ }
  function setSharedScoring(input){editable();const c=config(input,p.blocks,shared),n=next(sharedRevision),g=next(generation);shared=c;sharedRevision=n;generation=g;return c;}
  function setKeyScoring(id,mode,input){
   editable();const k=get(id);require(mode==='shared'||mode==='custom','Modo de pontuação inválido.');
