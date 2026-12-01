@@ -72,3 +72,19 @@ Partida exclusiva 9a619e1f11cb68652f4e1f43218ddcf51a493cc9, ordem #7321690647. R
 O navegador usa a UI real para colagem/rejeição/correção/descarte. Para a corrida assíncrona, dispara os handlers DOM reais do editor ainda montado enquanto sua seção está oculta e o Worker real está retido, sem navegar, fabricar estado acadêmico ou reiniciar vídeo. A primeira leitura termina A=10,00 apesar da pendência e da próxima chave B; nova importação é recusada com dispatches=1 e histórico=1. Após aplicação válida, B=2,00/6,00, streamStarts=1, zero I/O por cartão. O contrato de pontuação rejeitada é também executado em uma instância sintética real do bridge em cada engine. Não é ensaio físico de interação simultânea/câmera.
 
 Reversão: reverter apenas o commit FIX02 antes da publicação, preservando dados e contratos existentes; sem migração, persistência E3-03, merge/deploy, backend, Auth ou alteração em OMR/Magic Scan/câmera. CI e HEAD exatos ficam no comentário de entrega do PR #177; revisão independente limitada a F01/VIS01 e delta.
+
+## COR-E3-02-REC — coexistência com BIB-172 publicada (candidato a integrar)
+
+Ordem #7324682386; divisão #7324842555; REC-A autenticada e GO REC-B #7326171075. Ancestral `df4d3334b44ab2429654a482247107bc0ab519e5`; E3 APTO `6b3194e0085419e25391a4754b3b9c35842e282f`; nova base BIB publicada `4b31657779638d226e7993fad97adc5c502b13fc`. Integração futura exige dois pais exatos (E3 primeiro, BIB publicada segundo), delta nominal de 20 caminhos frente à nova base e preservação das duas árvores de origem. Não é autorização de merge na main.
+
+REC-A (blobs Git congelados):
+
+- `plataforma/avaliacoes-biblioteca.mjs`: `db982a60d5d93f2ce0a89ac528d6f7aa0418c93d`.
+- `plataforma/corretor-v2.html`: `90d0312c32067c512e7d07cf59811d69f94d4165`.
+- `plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs`: `b61c48612fc1ba70847409aa024f87744bfce318`.
+
+Cache da biblioteca composta `20261201e302rec`, transitivos BIB `20261130bib01`, CSS/bridge E3 `20261201e302`. A BIB carrega dez metadados na primeira página e três na segunda prova sintética, sem gabaritos/manifestos no catálogo; capability catalogProjectionVersion, retry e revogação permanecem do contrato publicado. A abertura/seleção é explícita e sob demanda. F01/VIS01/VIS02, snapshots por fotografia, bloqueio de gravação parcial, impressão e correção sem I/O por cartão permanecem requisitos obrigatórios. A prova candidata no runner E3 deve usar Chromium e WebKit nos três viewports já aprovados, acrescentando o fluxo progressivo e a seleção privada sob demanda, sem remover as provas anteriores.
+
+Evidências históricas, não resultados do candidato REC: BIB #15484121856 (run 46638662547, SHA-256 e4fe5da5c7bbe7687fbb1beaf16fa013bd8ff0cda72371686423f9f5f40a092e), E3 #15530638971 (run 46727691234, SHA-256 663c0b4a137c83e8e10ba2ad945dfc58a8f690ebe1f9756763292f8160e1c3fb). CI deve autenticar esses artefatos e manter E1/CV2/E2 separados; não repetir runner BIB histórico nem apresentar histórico como prova do candidato.
+
+REC-B prepara exclusivamente seis conteúdos e pins verificáveis; a validação em árvore limpa, CI e auditoria incremental pertencem à REC-C autorizada separadamente. Sem alteração no Worker, matriz ou bundle publicado (SHA-256 18f8516286f0e1a7f632559fe90fdebd07a6d914c02e200bd790b39ac73d67f2), D1, Auth, OMR, impressão ou contratos acadêmicos. Sem persistência E3-03, merge na main, deploy ou homologação física. Reversão antes da publicação: não mover a ref, ou, após integração autorizada, coordenar retorno ao candidato anterior sem alterar a main publicada.

@@ -8,6 +8,7 @@ on:
       - 'plataforma/tests/design-salta-09.test.mjs'
       - 'scripts/verify-design-salta-09*.mjs'
       - 'scripts/verify-cor-vis-02-browser.mjs'
+      - 'scripts/verify-bib-cor-vis-02-browser.mjs'
       - 'scripts/verify-cor-editor-e2-browser.mjs'
       - 'scripts/verify-cor-e3-browser.mjs'
       - 'plataforma/corretor-gabaritos.mjs'
@@ -62,8 +63,8 @@ jobs:
         with:
           name: design-salta-09-historical-e1-evidence
           path: design-salta-09-evidence/
-  cor-vis-02:
-    name: Historical COR-VIS-02 — authenticated audited evidence
+  cor-vis-02-historical:
+    name: Historical COR-VIS-02 — audited artifact, not candidate
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -74,7 +75,7 @@ jobs:
           ref: d3dc1cbc8d9b117d316c9d4f2d84f6b67f2cff03
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify exact historical tree, runner and original evidence
+      - name: Verify historical tree, runner and authentic evidence
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -95,62 +96,15 @@ jobs:
           assert r['head']=='d3dc1cbc8d9b117d316c9d4f2d84f6b67f2cff03' and r['base']=='6733f90d471e3db55695bf319946fec454a40295'
           assert len(r['cases'])==20 and len(r['comparisons'])==10 and all(x['pass'] for x in r['comparisons'])
           assert r['synthetic'] and r['productionRequests']==r['blockedExternalRequests']==0 and not r['failures']
-          print('Historical COR-VIS-02 artifact verified — no claim this is E2')
+          print('Historical COR-VIS-02 artifact verified — no claim this is the integrated candidate')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: cor-vis-02-historical-audited-evidence
           path: ${{ runner.temp }}/cor-vis-02-historical/
-  cor-editor-e2:
-    if: github.event.pull_request.number != 177
-    name: COR-EDITOR-E2-01 — exact candidate and integrated editor
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Exact nine paths, successor guard and syntax
-        run: |
-          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          node --check scripts/verify-correction-local-scope.mjs
-          node --check scripts/verify-cor-editor-e2-browser.mjs
-          node scripts/verify-correction-local-scope.mjs
-          git diff --check d57fda7cb48719ad39a27ff6a9d8a635cb2282b5 HEAD
-          # Repository-wide literal audit on the real checkout; historical evidence stays intact.
-          git grep -n -F 'Exportações técnicas avançadas' d57fda7cb48719ad39a27ff6a9d8a635cb2282b5 -- || test "$?" = 1
-          git grep -n -F 'Exportações técnicas avançadas' HEAD -- || test "$?" = 1
-          git grep -n -E 'e2Paths|e2HtmlPin|e2AdminTestPin|verifyE2Scope|assertE2Delta|exact eight-path|Exact eight paths' HEAD -- || test "$?" = 1
-          node --test plataforma/tests/admin-shell.test.mjs plataforma/tests/corretor-interface.test.mjs
-      - name: Candidate regressions and permanent guard
-        run: |
-          node --test corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs
-          node --test corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs
-      - name: Browser dependencies
-        run: |
-          npm install --no-save --no-package-lock playwright@1.65.1 axe-core
-          npx playwright install --with-deps chromium webkit
-          if ! command -v pdftoppm >/dev/null; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
-      - name: Real Corretor — two environments, integrated preview, exact protected proofs
-        run: |
-          mkdir -p "$RUNNER_TEMP/salta-e2-before"
-          git archive d57fda7cb48719ad39a27ff6a9d8a635cb2282b5 | tar -x -C "$RUNNER_TEMP/salta-e2-before"
-          E2_BASE_DIR="$RUNNER_TEMP/salta-e2-before" node scripts/verify-cor-editor-e2-browser.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: cor-editor-e2-01-candidate-evidence
-          path: tmp/cor-editor-e2-evidence/
-
-  cor-editor-e2-historical:
-    if: github.event.pull_request.number == 177
-    name: Historical E2 — authenticated approved tree and browser evidence
+  e2-historical:
+    name: Historical E2.01 — audited artifact, not candidate
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -161,37 +115,174 @@ jobs:
           ref: 76d46e70972f235245d7d5f79e2d564b16c12b6c
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify audited E2 tree and original artifact
+      - name: Verify historical tree, runner and authentic evidence
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(git rev-parse HEAD)" = "76d46e70972f235245d7d5f79e2d564b16c12b6c"
           test "$(git rev-parse HEAD^{tree})" = "98fece05f160f1d488e13552d155f9daf18591e6"
+          test "$(git rev-parse HEAD:scripts/verify-cor-editor-e2-browser.mjs)" = "19bd1ad6d4b6cf58b1984e1473dbac0ed006cb90"
           test "$(git rev-parse df4d3334b44ab2429654a482247107bc0ab519e5^{tree})" = "$(git rev-parse HEAD^{tree})"
           git merge-base --is-ancestor HEAD df4d3334b44ab2429654a482247107bc0ab519e5
           git merge-base --is-ancestor df4d3334b44ab2429654a482247107bc0ab519e5 "${{ github.event.pull_request.head.sha }}"
-          mkdir -p "$RUNNER_TEMP/cor-e2-historical"
-          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" "https://api.github.com/repos/d4nny3l/portal-do-aluno/actions/artifacts/15440848756/zip" --output "$RUNNER_TEMP/cor-e2-historical/original.zip"
-          echo "e6dccd5f17a70c51bf9b00e07829ad052820c56c86731bf8f8275f56f7d2794c  $RUNNER_TEMP/cor-e2-historical/original.zip" | sha256sum --check
-          unzip -t "$RUNNER_TEMP/cor-e2-historical/original.zip"
-          unzip -p "$RUNNER_TEMP/cor-e2-historical/original.zip" browser.json > "$RUNNER_TEMP/cor-e2-historical/browser.json"
-          python3 - "$RUNNER_TEMP/cor-e2-historical/browser.json" <<'PY'
+          mkdir -p "$RUNNER_TEMP/e2-historical"
+          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" "https://api.github.com/repos/d4nny3l/portal-do-aluno/actions/artifacts/15440848756/zip" --output "$RUNNER_TEMP/e2-historical/original.zip"
+          echo "e6dccd5f17a70c51bf9b00e07829ad052820c56c86731bf8f8275f56f7d2794c  $RUNNER_TEMP/e2-historical/original.zip" | sha256sum --check
+          unzip -t "$RUNNER_TEMP/e2-historical/original.zip"
+          unzip -p "$RUNNER_TEMP/e2-historical/original.zip" browser.json > "$RUNNER_TEMP/e2-historical/browser.json"
+          python3 - "$RUNNER_TEMP/e2-historical/browser.json" <<'PY'
           import json,sys
           r=json.load(open(sys.argv[1]))
-          assert r['head']=='76d46e70972f235245d7d5f79e2d564b16c12b6c'
-          assert r['base']=='d57fda7cb48719ad39a27ff6a9d8a635cb2282b5'
+          assert r['head']=='76d46e70972f235245d7d5f79e2d564b16c12b6c' and r['base']=='d57fda7cb48719ad39a27ff6a9d8a635cb2282b5'
           assert len(r['cases'])==48 and len(r['comparisons'])==24 and all(x['pass'] for x in r['comparisons'])
           assert r['synthetic'] and r['productionRequests']==r['blockedExternalRequests']==0 and not r['failures']
-          print('Historical E2 verified; not E3 evidence')
+          print('Historical E2.01 artifact verified — no claim this is the integrated candidate')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cor-editor-e2-historical-audited-evidence
-          path: ${{ runner.temp }}/cor-e2-historical/
+          name: e2-historical-audited-evidence
+          path: ${{ runner.temp }}/e2-historical/
+  bib-cor-vis-02:
+    if: github.event.pull_request.number != 177
+    name: BIB-172 + E2.01 — reconciled candidate, real menu and catalog
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exact integrated paths, successor guard and syntax
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          node --check scripts/verify-correction-local-scope.mjs
+          node --check scripts/verify-cor-vis-02-browser.mjs
+          node --check scripts/verify-bib-cor-vis-02-browser.mjs
+          node --input-type=module -e "import {verifyBibAccessScope} from './scripts/verify-correction-local-scope.mjs'; verifyBibAccessScope()"
+          git diff --check d57fda7cb48719ad39a27ff6a9d8a635cb2282b5 HEAD
+      - name: Candidate regressions and permanent guard
+        run: |
+          node --test corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs
+          node --test corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs
+      - name: Browser dependencies
+        run: |
+          npm install --no-save --no-package-lock playwright@1.65.1
+          npx playwright install --with-deps chromium webkit
+      - name: Real Corretor before and after — Chromium and WebKit
+        run: |
+          mkdir -p "$RUNNER_TEMP/salta-cor-vis-02-before"
+          git archive df4d3334b44ab2429654a482247107bc0ab519e5 | tar -x -C "$RUNNER_TEMP/salta-cor-vis-02-before"
+          COR_VIS_02_BASE_DIR="$RUNNER_TEMP/salta-cor-vis-02-before" node scripts/verify-bib-cor-vis-02-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bib-cor-vis-02-integrated-candidate-evidence
+          path: bib-cor-vis-02-evidence/
+
+  bib-historical:
+    if: github.event.pull_request.number == 177
+    name: Historical BIB-172 — original published evidence
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c63bd21c84983b625531f7d400fd6cbe4554b347
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Authenticate exact historical tree, artifact and run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "c63bd21c84983b625531f7d400fd6cbe4554b347"
+          test "$(git rev-parse HEAD^{tree})" = "c4503440320f8545d7726b1f3047fd3f3802f83c"
+          test "$(git rev-parse HEAD:scripts/verify-bib-cor-vis-02-browser.mjs)" = "25adf87101b10a22cc127f0f416b4c2df82cbb3f"
+          git merge-base --is-ancestor HEAD "${{ github.event.pull_request.head.sha }}"
+          test "$(git rev-parse 4b31657779638d226e7993fad97adc5c502b13fc^{tree})" = "$(git rev-parse HEAD^{tree})"
+          git merge-base --is-ancestor HEAD 4b31657779638d226e7993fad97adc5c502b13fc
+          git merge-base --is-ancestor 4b31657779638d226e7993fad97adc5c502b13fc "${{ github.event.pull_request.head.sha }}"
+          mkdir -p "$RUNNER_TEMP/bib-historical"
+          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" "https://api.github.com/repos/d4nny3l/portal-do-aluno/actions/artifacts/15484121856" --output "$RUNNER_TEMP/bib-historical/metadata.json"
+          python3 - "$RUNNER_TEMP/bib-historical/metadata.json" <<'PY'
+          import json,sys
+          a=json.load(open(sys.argv[1]))
+          assert a['id']==15484121856 and not a['expired']
+          assert a['digest']=='sha256:e4fe5da5c7bbe7687fbb1beaf16fa013bd8ff0cda72371686423f9f5f40a092e'
+          assert a['workflow_run']['id']==46638662547 and a['workflow_run']['head_sha']=='c63bd21c84983b625531f7d400fd6cbe4554b347'
+          PY
+          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" "https://api.github.com/repos/d4nny3l/portal-do-aluno/actions/artifacts/15484121856/zip" --output "$RUNNER_TEMP/bib-historical/original.zip"
+          echo "e4fe5da5c7bbe7687fbb1beaf16fa013bd8ff0cda72371686423f9f5f40a092e  $RUNNER_TEMP/bib-historical/original.zip" | sha256sum --check
+          unzip -t "$RUNNER_TEMP/bib-historical/original.zip"
+          unzip -p "$RUNNER_TEMP/bib-historical/original.zip" browser.json > "$RUNNER_TEMP/bib-historical/browser.json"
+          python3 - "$RUNNER_TEMP/bib-historical/browser.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r['head']=="c63bd21c84983b625531f7d400fd6cbe4554b347"
+          assert len(r['cases'])==20 and len(r['comparisons'])==10 and all(x['pass'] for x in r['comparisons'])
+          assert r['synthetic'] and r['productionRequests']==r['blockedExternalRequests']==0 and not r['failures']
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bib-historical-authenticated-evidence
+          path: ${{ runner.temp }}/bib-historical/
+
+  e3-historical:
+    if: github.event.pull_request.number == 177
+    name: Historical E3-02 — original audited evidence
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6b3194e0085419e25391a4754b3b9c35842e282f
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Authenticate exact historical tree, artifact and run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "6b3194e0085419e25391a4754b3b9c35842e282f"
+          test "$(git rev-parse HEAD^{tree})" = "2734ab735196854e0bd1b8afa1a4d69978927aa3"
+          test "$(git rev-parse HEAD:scripts/verify-cor-e3-browser.mjs)" = "8657f43afabbe37739da6917dd2ebf27fe651641"
+          git merge-base --is-ancestor HEAD "${{ github.event.pull_request.head.sha }}"
+          mkdir -p "$RUNNER_TEMP/e3-historical"
+          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" "https://api.github.com/repos/d4nny3l/portal-do-aluno/actions/artifacts/15530638971" --output "$RUNNER_TEMP/e3-historical/metadata.json"
+          python3 - "$RUNNER_TEMP/e3-historical/metadata.json" <<'PY'
+          import json,sys
+          a=json.load(open(sys.argv[1]))
+          assert a['id']==15530638971 and not a['expired']
+          assert a['digest']=='sha256:663c0b4a137c83e8e10ba2ad945dfc58a8f690ebe1f9756763292f8160e1c3fb'
+          assert a['workflow_run']['id']==46727691234 and a['workflow_run']['head_sha']=='6b3194e0085419e25391a4754b3b9c35842e282f'
+          PY
+          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" "https://api.github.com/repos/d4nny3l/portal-do-aluno/actions/artifacts/15530638971/zip" --output "$RUNNER_TEMP/e3-historical/original.zip"
+          echo "663c0b4a137c83e8e10ba2ad945dfc58a8f690ebe1f9756763292f8160e1c3fb  $RUNNER_TEMP/e3-historical/original.zip" | sha256sum --check
+          unzip -t "$RUNNER_TEMP/e3-historical/original.zip"
+          unzip -p "$RUNNER_TEMP/e3-historical/original.zip" browser.json > "$RUNNER_TEMP/e3-historical/browser.json"
+          python3 - "$RUNNER_TEMP/e3-historical/browser.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r['head']=="6b3194e0085419e25391a4754b3b9c35842e282f"
+          assert len(r['cases'])==6 and all(x['fix02']['vis02Palette'] and x['proofs']['requestsPerCard']==0 for x in r['cases'])
+          assert r['synthetic'] and r['productionRequests']==r['blockedExternalRequests']==0 and not r['failures']
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e3-historical-authenticated-evidence
+          path: ${{ runner.temp }}/e3-historical/
+
   cor-e3:
     if: github.event.pull_request.number == 177
-    name: COR-E3-02 — exact integration and real browser
+    name: COR-E3-02-REC — exact integration and real browser
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -207,11 +298,13 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
           node scripts/verify-correction-local-scope.mjs
-          git diff --check e3bf5f6d9a9387affc3e1883266a7c597880af32 HEAD
+          git diff --check 4b31657779638d226e7993fad97adc5c502b13fc HEAD
+          git diff --check 6b3194e0085419e25391a4754b3b9c35842e282f HEAD
           node --check plataforma/corretor-gabaritos.mjs
           node --check scripts/verify-cor-e3-browser.mjs
           node --test plataforma/tests/corretor-gabaritos.test.mjs plataforma/tests/design-salta-09.test.mjs plataforma/tests/corretor-interface.test.mjs corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs
           node --test plataforma/tests/corretor-camera-progress-p1.test.mjs plataforma/tests/corretor-camera-torch-ui.test.mjs plataforma/tests/corretor-omr-camera-cross-integration.test.mjs plataforma/tests/corretor-stale-grade-audit-p1.test.mjs plataforma/tests/corretor-visual-flow.test.mjs
+          node --test corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs
           # PR38 runs in test-assessments-lab.yml with its locked jose dependency.
       - name: Browser dependencies
         run: |
@@ -222,5 +315,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cor-e3-02-candidate-evidence
+          name: cor-e3-02-rec-candidate-evidence
           path: tmp/cor-e3-evidence/

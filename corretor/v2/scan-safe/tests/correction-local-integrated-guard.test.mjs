@@ -2,7 +2,7 @@
 // No event/environment rewrite, no worktree mutation and no fake passing CI.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertE3Context,assertE3Evidence,E3_BASE,assertE2Context,assertE2Delta,expectedE2Html,expectedE2Css,e2Paths,E2_BASE,assertCorVis02Context,assertCorVis02Delta,expectedCorVis02Html,expectedCorVis02Css,assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated} from '../../../../scripts/verify-correction-local-scope.mjs';
+import {assertCorVis02Context,assertCorVis02Delta,expectedCorVis02Html,expectedCorVis02Css,assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated,expectedBibAccessHtml,assertBibAccessEvidence,isBibAccessSuccessor,BIB_ACCESS_BASE,expectedE2Html,expectedE2Css,assertE2Context,assertE2Delta,E2_BASE,e2Paths,assertBibReconciledEvidence,assertBibReconciledContext,BIB_RECONCILED_BASE,assertE3Context,assertE3Evidence,E3_BASE,assertE3ReconciledContext,assertE3ReconciledEvidence,E3_REC_BASE} from '../../../../scripts/verify-correction-local-scope.mjs';
 const baseline=collectCorrectionLocalIntegratedEvidence();
 const validContext={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:142,head:{ref:'feat/correction-local-01'},base:{ref:'main',sha:'d5eac2f4d6c0389058ba5061bf2851ec5680f55c'}}};
 function rejects(change,pattern){const e=structuredClone(baseline);change(e);assert.throws(()=>assertCorrectionLocalIntegratedEvidence(e),pattern);}
@@ -154,8 +154,11 @@ test('COR-VIS-01 exact baseline, HTML/CSS pins, index and modes; no arbitrary vi
 test('COR-VIS-01 classifier is separate and exact; historical #142 still rejects E1',()=>{const event={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{head:{ref:'feat/cor-vis-01-official-corretor'},base:{ref:'main',sha:'92c812cf0ee5b1836674da80e12e05ab1253c818'}}};assert.doesNotThrow(()=>assertCorVis01Context(event));assert.throws(()=>assertHistoricalCorrectionContext(event),/Unauthorized #141 context/);for(const mutate of [x=>x.repository.full_name='other/repo',x=>x.pull_request.head.ref='other',x=>x.pull_request.base.sha='0'.repeat(40)]){const e=structuredClone(event);mutate(e);assert.throws(()=>assertCorVis01Context(e),/Unauthorized COR-VIS-01 context/);}});
 
 test('COR-VIS-02 exact E1 successor, historical tree and cache/surface transformations',()=>{
- assert.equal(expectedCorVis02Html(baseline.cv2HistoricalHtml),baseline.e2.html);
- assert.equal(expectedCorVis02Css(baseline.cv2HistoricalCss),baseline.e2.css);
+ const visual=expectedCorVis02Html(baseline.cv2HistoricalHtml);
+ assert.equal(visual,baseline.bib.publishedHtml);
+ assert.equal(expectedE2Html(expectedBibAccessHtml(visual)),baseline.e3Rec?.bibHtml??baseline.headHtml);
+ assert.equal(expectedE2Html(expectedCorVis02Html(baseline.bib.previousBibHtml)),baseline.e3Rec?.bibHtml??baseline.headHtml);
+ assert.equal(expectedE2Css(expectedCorVis02Css(baseline.cv2HistoricalCss)),baseline.e3Rec?.bibCss??baseline.cv2HeadCss);
  assert.throws(()=>expectedCorVis02Html(baseline.headHtml),/Invalid COR-VIS-02 HTML slot/);
  assert.throws(()=>expectedCorVis02Css(baseline.cv2HeadCss),/Invalid COR-VIS-02 CSS slot/);
  assert.throws(()=>expectedCorVis02Html(baseline.cv2HistoricalHtml+baseline.cv2HistoricalHtml),/Invalid COR-VIS-02 HTML slot/);
@@ -187,9 +190,39 @@ test('COR-VIS-02 classifier requires exact repository, branch, base and seven un
  for(const bad of [paths.slice(1),[...paths,'salta-theme.css'],[...paths.slice(1),paths[1]]])assert.throws(()=>assertCorVis02Delta(bad),/Unauthorized COR-VIS-02 delta/);
 });
 
-test('E2.01 exact published successor, no rollback to COR-VIS-02, no BIB-172',()=>{
- assert.equal(expectedE2Html(baseline.e2.html),baseline.e3?.publishedHtml??baseline.headHtml);
- assert.equal(expectedE2Css(baseline.e2.css),baseline.e3?.publishedCss??baseline.cv2HeadCss);
+test('BIB-172 nominal successor: exact ancestry, deltas, blobs/modes and dirty checkout fail closed',()=>{
+ assert.ok(isBibAccessSuccessor());assert.equal(assertBibAccessEvidence(baseline.bib),true);
+ for(const mutate of [
+  e=>e.baseAncestor=false,e=>e.e1TreeEquivalent=false,e=>e.e1Ancestor=false,
+  e=>e.previousBibAncestor=false,e=>e.publishedTree='0'.repeat(40),e=>e.previousBibTree='0'.repeat(40),e=>e.publishedParents='0'.repeat(40),e=>e.auditTree='0'.repeat(40),
+  e=>e.fromPreviousBib.pop(),e=>e.fromE1.push('unapproved.mjs'),
+  e=>e.publishedHtml+='<!-- changed -->',e=>e.previousBibHtml+='<!-- changed -->',
+  e=>e.head['plataforma/salta-visual/corretor.css']='100644 blob '+'0'.repeat(40),
+  e=>e.head['scripts/verify-cor-vis-02-browser.mjs']='100644 blob '+'0'.repeat(40),
+  e=>e.index['plataforma/corretor-v2.html']='100644 '+'0'.repeat(40)+' 0',
+  e=>e.worktree['plataforma/corretor-v2.html']='100644 blob '+'0'.repeat(40),
+  e=>e.delta.pop(),e=>e.delta.push('corretor/v2/omr/reader.mjs'),
+  e=>e.head['assessments-service/worker.mjs']='100644 blob '+ '0'.repeat(40),
+  e=>e.head['plataforma/avaliacoes-biblioteca.mjs']='100755 blob '+ '0'.repeat(40),
+  e=>e.indexDelta.push('assessments-service/worker.mjs'),
+  e=>e.worktreeDelta.push('corretor/v2/omr/reader.mjs'),
+  e=>e.untracked.push('unapproved.mjs')
+ ]){const e=structuredClone(baseline.bib);mutate(e);assert.throws(()=>assertBibAccessEvidence(e),/BIB-172/);}
+});
+
+test('BIB-172 + COR-VIS-02: either cache rollback or repeated transform fails closed',()=>{
+ const e=structuredClone(baseline);assert.equal(isBibAccessSuccessor(),true);
+ assert.equal(BIB_ACCESS_BASE,'d57fda7cb48719ad39a27ff6a9d8a635cb2282b5');
+ for(const html of [e.bib.publishedHtml,e.bib.previousBibHtml]){
+  rejects(x=>x.headHtml=html,/HTML rollback/);rejects(x=>x.worktreeHtml=html,/HTML rollback/);
+ }
+ assert.throws(()=>expectedBibAccessHtml(e.headHtml),/BIB-172 HTML cache-bust slot/);
+});
+
+test('E2.01 exact published successor, no rollback to COR-VIS-02, with separate BIB-172 reconciliation proof',()=>{
+ assert.equal(expectedBibAccessHtml(expectedE2Html(baseline.e2.html)),baseline.e3Rec?.bibHtml??baseline.headHtml);
+ assert.equal(expectedE2Css(baseline.e2.css),baseline.e3Rec?.bibCss??baseline.cv2HeadCss);
+ if(baseline.e3){assert.equal(expectedE2Html(baseline.e2.html),baseline.e3.publishedHtml);assert.equal(expectedE2Css(baseline.e2.css),baseline.e3.publishedCss);}
  assert.throws(()=>expectedE2Html(baseline.headHtml),/Invalid E2 HTML slot/);
  assert.throws(()=>expectedE2Css(baseline.cv2HeadCss),/Invalid E2 CSS slot/);
  assert.throws(()=>expectedE2Html(baseline.e2.html+baseline.e2.html),/Invalid E2 HTML slot/);
@@ -221,6 +254,14 @@ test('E2.01 has its own exact classifier, distinct from #141/E1/COR-VIS-02',()=>
  assert.doesNotThrow(()=>assertE2Delta(e2Paths));for(const bad of [e2Paths.slice(1),[...e2Paths,'plataforma/avaliacoes-biblioteca.mjs'],[...e2Paths.slice(1),e2Paths[1]]])assert.throws(()=>assertE2Delta(bad),/Unauthorized E2 delta/);
 });
 
+test('BIB-172-REC rejects ancestry, delta, mode, stale index, dirty and unauthorized context',()=>{
+ assert.equal(assertBibReconciledEvidence(baseline.rec),true);
+ for(const mutate of [e=>e.ancestry=false,e=>e.bibTree='0'.repeat(40),e=>e.mainTree='0'.repeat(40),e=>e.e2Tree='0'.repeat(40),e=>e.mainParents='',e=>e.delta.pop(),e=>e.fromBib.push('auth-worker/worker.js'),e=>e.mainHtml+='x',e=>e.bibHtml+='x',e=>e.head['assessments-service/worker.mjs']='100755 blob '+'0'.repeat(40),e=>e.index['plataforma/corretor-v2.html']='invalid',e=>e.worktree['plataforma/corretor-v2.html']='invalid',e=>e.dirty.push('x'),e=>e.staged.push('x'),e=>e.untracked.push('x')]){const e=structuredClone(baseline.rec);mutate(e);assert.throws(()=>assertBibReconciledEvidence(e),/BIB-172-REC/);}
+ const event={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:175,head:{ref:'feat/bib-acesso-172',sha:'candidate'},base:{ref:'main',sha:BIB_RECONCILED_BASE}}};
+ assert.equal(assertBibReconciledContext(event,'candidate'),true);
+ for(const mutate of [e=>e.repository.full_name='x',e=>e.pull_request.number=176,e=>e.pull_request.head.sha='other',e=>e.pull_request.head.ref='other',e=>e.pull_request.base.sha=BIB_ACCESS_BASE]){const e=structuredClone(event);mutate(e);assert.throws(()=>assertBibReconciledContext(e,'candidate'),/unauthorized context/);}
+});
+
 test('E3 nominal context, exact approved foundation and immutable pins',()=>{
  const e={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:177,head:{ref:'feat/cor-e3-01-foundation'},base:{ref:'main',sha:E3_BASE}}};
  assert.doesNotThrow(()=>assertE3Context(e));assert.throws(()=>assertE2Context(e),/Unauthorized E2 context/);
@@ -240,6 +281,45 @@ test('E3 FIX01 six consumer pins cannot be omitted or replaced',()=>{
   for(const slot of ['head','index','worktree']){
    const changed=structuredClone(baseline.e3);changed[slot][p]=changed[slot][p].replace(/[0-9a-f]{40}/,'0'.repeat(40));
    assert.throws(()=>assertE3Evidence(changed),/E3 blob/);
+  }
+ }
+});
+
+
+test('COR-E3-02-REC exact dual-parent candidate, pinned predecessor trees, deltas and context',()=>{
+ const rec=baseline.e3Rec;assert.ok(rec);assert.equal(assertE3ReconciledEvidence(rec),true);
+ const event={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:177,head:{ref:'feat/cor-e3-01-foundation',sha:rec.headSha},base:{ref:'main',sha:E3_REC_BASE}}};
+ assert.equal(assertE3ReconciledContext(event,rec.headSha),true);
+ assert.throws(()=>assertE3Context(event),/Unauthorized E3 context/);
+ assert.throws(()=>assertBibReconciledContext(event,rec.headSha),/unauthorized context/);
+ for(const change of [x=>x.repository.full_name='other/repo',x=>x.pull_request.number=175,x=>x.pull_request.head.ref='other',x=>x.pull_request.head.sha='0'.repeat(40),x=>x.pull_request.base.ref='other',x=>x.pull_request.base.sha=E3_BASE]){
+  const c=structuredClone(event);change(c);assert.throws(()=>assertE3ReconciledContext(c,rec.headSha),/E3-02-REC unauthorized context/);
+ }
+ assert.equal(rec.delta.length,20);assert.equal(rec.fromE3.length,23);
+ for(const change of [
+  x=>x.ancestry=false,x=>x.parents=x.headSha+' '+E3_REC_BASE,x=>x.parents+=' '+'0'.repeat(40),
+  x=>x.bibParents='bad',x=>x.bibTree='0'.repeat(40),x=>x.bibAuditTree='0'.repeat(40),
+  x=>x.e3Parents='bad',x=>x.e3Tree='0'.repeat(40),x=>x.bibGuardPin='0'.repeat(40),x=>x.e3GuardPin='0'.repeat(40),
+  x=>x.delta.pop(),x=>x.delta.push('corretor/v2/omr/reader.mjs'),x=>x.delta[0]=x.delta[1],
+  x=>x.fromE3.pop(),x=>x.fromE3.push('auth-worker/worker.js'),
+  x=>x.bibHtml+='x',x=>x.bibCss+='x',x=>x.e3Html+='x',x=>x.e3Css+='x',
+  x=>x.dirty.push('plataforma/corretor-v2.html'),x=>x.staged.push('plataforma/corretor-v2.html'),x=>x.untracked.push('extra.mjs'),
+  x=>x.head['assessments-service/worker.mjs']='100755 blob '+'0'.repeat(40),
+  x=>x.index['plataforma/corretor-v2.html']='invalid',x=>x.worktree['plataforma/corretor-v2.html']='invalid',
+  x=>delete x.head['plataforma/avaliacoes-biblioteca.mjs'],x=>x.index.extra='invalid'
+ ]){const c=structuredClone(rec);change(c);assert.throws(()=>assertE3ReconciledEvidence(c),/E3-02-REC/);}
+ // Both old proofs are mandatory; the combined current tree cannot stand in for either.
+ rejects(x=>x.e3=null,/E3-02-REC/);rejects(x=>x.rec=null,/E3-02-REC/);rejects(x=>x.bib=null,/E3-02-REC/);
+ rejects(x=>x.e3Rec.delta.pop(),/E3-02-REC/);
+});
+test('COR-E3-02-REC all materialized paths, untouched BIB/E3 paths and self-guard mode are fail-closed',()=>{
+ const rec=baseline.e3Rec;
+ for(const p of Object.keys(rec.head)){
+  const self=p==='scripts/verify-correction-local-scope.mjs';
+  for(const slot of ['head','index','worktree']){
+   const c=structuredClone(rec);c[slot][p]=c[slot][p].replace(/[0-9a-f]{40}/,'0'.repeat(40));
+   if(self&&slot==='head')c[slot][p]='100755 blob '+'0'.repeat(40);
+   assert.throws(()=>assertE3ReconciledEvidence(c),/E3-02-REC/);
   }
  }
 });

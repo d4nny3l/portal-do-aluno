@@ -21,7 +21,11 @@ export function createPrivateLibraryController({
  };
  const scopeEquals=(a,b)=>['institutionId','classId','periodId'].every(k=>a?.[k]===b?.[k]);
  const secure=()=>{if(!client.enabled||!s.session||!s.scope)throw new Error('Biblioteca privada indisponível ou sem escopo autorizado.');};
+ let catalogAbort=null,openAbort=null,sessionAbort=null;
+ const cancelCatalog=()=>{s.catalogRequest++;catalogAbort?.abort();catalogAbort=null;};
+ const cancelReads=()=>{cancelCatalog();openAbort?.abort();sessionAbort?.abort();openAbort=sessionAbort=null;};
  const resetContext=()=>{
+  cancelReads();
   s.generation++;s.catalogRequest++;s.rows=[];s.nextCursor=null;s.pageIndex=0;s.pageCursors=[null];s.record=null;s.revisions=[];s.editorMode='blocked';
   s.selection=null;onSelection(null);
  };
@@ -35,6 +39,7 @@ export function createPrivateLibraryController({
   expected.revision===(s.record?.revision??null)&&expected.manifestHash===(s.record?.manifestHash??null);
  // A different assessment in the catalog is NOT the active writable record.
  function invalidateOpenedRecord({keepRevisions=false}={}){
+  cancelCatalog();openAbort?.abort();openAbort=null;
   s.generation++;s.record=null;if(!keepRevisions)s.revisions=[];s.editorMode='blocked';
   s.selection=null;onSelection(null);
   signal('draft','Seleção alterada. Abra e confira a avaliação antes de salvar, emitir, duplicar, arquivar ou corrigir.');
@@ -49,11 +54,12 @@ export function createPrivateLibraryController({
   if(!client.enabled){signal('unavailable','Biblioteca privada desativada. Não é possível salvar no servidor.');return false;}
   signal('loading','Verificando sessão e concessões autorizadas…');
   try{
-   const session=await client.session();
+   const abort=new AbortController();sessionAbort=abort;
+   const session=await client.session({signal:abort.signal});
    if(!fresh(g))return false;
-   const grants=await client.grants();
+   const grants=await client.grants({signal:abort.signal});
    if(!fresh(g))return false;
-   s.session=session;s.grants=grants;
+   sessionAbort=null;s.session=session;s.grants=grants;
    signal('draft',grants.length?'Escolha instituição, turma e período autorizado.':'Nenhuma turma autorizada para avaliações.');
    return true;
   }catch(error){if(!fresh(g))return false;check(error)}
@@ -67,17 +73,18 @@ export function createPrivateLibraryController({
  async function loadPage(index,after,{refresh=false}={}){
   secure();
   if(s.pending)throw new Error('Conclua ou confira a gravação pendente antes de navegar.');
+  catalogAbort?.abort();const abort=new AbortController();catalogAbort=abort;
   const g=s.generation,seq=++s.catalogRequest,selectedScope={...s.scope};
   const current=()=>fresh(g)&&seq===s.catalogRequest;
   signal('loading','Consultando página '+(index+1)+' da biblioteca privada…');
   try{
-   const data=await client.list(after,selectedScope);
+   const data=await client.list(after,selectedScope,{signal:abort.signal});
    if(!current())return null;
    if(!Array.isArray(data?.assessments)||data.assessments.length>10)
     throw new Error('O servidor retornou uma página inválida de avaliações.');
    if(data.assessments.some(row=>!scopeEquals(row,selectedScope)))
     throw new Error('Catálogo incompatível com a turma selecionada.');
-   if(data.nextCursor!=null&&(!data.assessments.length||data.nextCursor!==data.assessments.at(-1).id))
+   if(data.nextCursor!=null&&(!data.assessments.length||data.nextCursor!==data.assessments.at(-1).id||data.nextCursor===after||s.pageCursors.slice(0,index).includes(data.nextCursor)))
     throw new Error('Cursor de catálogo inválido.');
    s.rows=data.assessments;s.nextCursor=data.nextCursor??null;
    s.pageIndex=index;
@@ -88,7 +95,7 @@ export function createPrivateLibraryController({
     'Página '+(index+1)+' carregada · '+s.rows.length+' avaliação(ões), sem gabaritos na listagem.':
     'Nenhuma avaliação nesta turma.');
    return s.rows;
-  }catch(error){if(!current())return null;check(error)}
+  }catch(error){if(!current())return null;check(error)}finally{if(catalogAbort===abort)catalogAbort=null;}
  }
  async function list({more=false}={}){
   if(more)return nextPage(); // Compatibility: "Mais resultados" now advances one page.
@@ -106,10 +113,10 @@ export function createPrivateLibraryController({
   secure();
   // Clear the old writable target BEFORE the GET, even if the new GET fails.
   invalidateOpenedRecord();
-  const g=s.generation;
+  const g=s.generation,abort=new AbortController();openAbort=abort;
   signal('loading','Recuperando revisão privada autorizada…');
   try{
-   const record=await client.open(assessmentId,revision);
+   const record=await client.open(assessmentId,revision,{signal:abort.signal});
    if(!fresh(g))return null;
    if(!scopeEquals(record,s.scope))throw new Error('A revisão pertence a outro contexto autorizado.');
    // A failed editor restore must not leave a writable record behind.
@@ -118,7 +125,7 @@ export function createPrivateLibraryController({
    s.record=record;s.editorMode='opened';
    signal('loaded','Revisão '+record.revision+' recuperada. Abrir não gravou conteúdo.');
    return record;
-  }catch(error){if(!fresh(g))return null;check(error)}
+  }catch(error){if(!fresh(g))return null;check(error)}finally{if(openAbort===abort)openAbort=null;}
  }
  async function history(assessmentId=s.record?.id){
   secure();const g=s.generation;
@@ -129,7 +136,7 @@ export function createPrivateLibraryController({
    return revisions;
   }catch(error){if(!fresh(g))return null;check(error)}
  }
- function newDraft(){secure();resetContext();s.editorMode='new';signal('draft','Novo rascunho não salvo. Confirme o contexto antes de registrar.')}
+ function newDraft(){secure();invalidateOpenedRecord();s.editorMode='new';signal('draft','Novo rascunho não salvo. Confirme o contexto antes de registrar.')}
  async function runPending(operation,verify,onSuccess){
   const g=s.generation;
   const old=s.pending;
@@ -255,7 +262,7 @@ export function createPrivateLibraryController({
    return selection;
   }catch(error){if(!fresh(g))return null;check(error)}
  }
- return {initialize,useScope,list,nextPage,previousPage,open,history,newDraft,invalidateOpenedRecord,save,retry,abandonPending,duplicate,archive,erase,verifySelection,
+ return {initialize,useScope,list,nextPage,previousPage,cancelCatalog,open,history,newDraft,invalidateOpenedRecord,save,retry,abandonPending,duplicate,archive,erase,verifySelection,
   selectIssued,resumeSelection,discardSelection,revokeAuthorization,
   view:()=>({phase:s.phase,message:s.message,session:s.session,grants:s.grants,scope:s.scope,rows:s.rows,
    nextCursor:s.nextCursor,pageIndex:s.pageIndex,pageSize:10,hasPrevious:s.pageIndex>0,record:s.record,editorMode:s.editorMode,generation:s.generation,revisions:s.revisions,selection:s.selection,
