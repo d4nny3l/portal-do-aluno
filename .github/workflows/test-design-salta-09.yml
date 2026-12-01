@@ -211,7 +211,8 @@ jobs:
           node --check plataforma/corretor-gabaritos.mjs
           node --check scripts/verify-cor-e3-browser.mjs
           node --test plataforma/tests/corretor-gabaritos.test.mjs plataforma/tests/design-salta-09.test.mjs plataforma/tests/corretor-interface.test.mjs corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs
-          node --test plataforma/tests/corretor-camera-progress-p1.test.mjs plataforma/tests/corretor-camera-torch-ui.test.mjs plataforma/tests/corretor-omr-camera-cross-integration.test.mjs plataforma/tests/corretor-stale-grade-audit-p1.test.mjs plataforma/tests/corretor-visual-flow.test.mjs assessments-lab/tests/pr38-revisions.test.mjs
+          node --test plataforma/tests/corretor-camera-progress-p1.test.mjs plataforma/tests/corretor-camera-torch-ui.test.mjs plataforma/tests/corretor-omr-camera-cross-integration.test.mjs plataforma/tests/corretor-stale-grade-audit-p1.test.mjs plataforma/tests/corretor-visual-flow.test.mjs
+          # PR38 runs in test-assessments-lab.yml with its locked jose dependency.
       - name: Browser dependencies
         run: |
           npm install --no-save --no-package-lock playwright@1.65.1
