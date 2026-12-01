@@ -1,3 +1,4 @@
+import {createLocalKeyBridge} from '../corretor-gabaritos.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -87,6 +88,7 @@ function harness({streams = [stream()], acquire, userAgent = 'iPhone AppleWebKit
   const template = {templateId: 'synthetic', revision: 8, pageCount: 1, identity: {mode: 'manual'}};
   const manifest = {templateId: template.templateId, revision: 8, contentHash: 'synthetic-hash'};
   const state = {
+    localKeys: createLocalKeyBridge(), privateSelection: null, privateLibrary: null, privateModelLoaded: false,
     $: element, document: doc, window: win, cameraStream: null, template, activeManifest: manifest, assessmentBank: null,
     createCaptureSession, createScanWorker: () => worker,
     createSafeCamera(config) {options = config; return createSafeCamera({...config, mediaDevices, userAgent, window: win, document: doc});},

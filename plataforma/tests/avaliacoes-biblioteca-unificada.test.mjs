@@ -1086,7 +1086,7 @@ function realReaderCallbacks(scanHistory=[]){
  };
  let privateMode=false;
  const code=[
-  "let privateSelection=null,privateModelLoaded=false,template=null,activeManifest=null,activeSvg='',exactScanModel=false;",
+  "let privateSelection=null,privateModelLoaded=false,template=null,activeManifest=null,activeSvg='',exactScanModel=false,editorPhysicalModel=null;",
   html.slice(startActivate,endClear),html.slice(startApply,endApply),
   "({activatePrivateCorrection,applyAssessmentModel,clearPrivateCorrection,setSelection:x=>{privateSelection=x;},",
   "state:()=>({privateSelection,privateModelLoaded,template,activeManifest,activeSvg,exactScanModel})})"
@@ -1094,7 +1094,7 @@ function realReaderCallbacks(scanHistory=[]){
  const reader=runInNewContext(code,{
   importCardManifest,renderTemplateSvg:()=>'<svg id="private-model"></svg>',
   $:node,clearAssessmentReview:()=>{scanHistory.length=0},scanHistory,renderHistory:()=>{},
-  setPrivateCorrectionUi:mode=>{privateMode=mode;},setExportAvailability:()=>{},syncScanInputs:()=>{},
+  setPrivateCorrectionUi:mode=>{privateMode=mode;},setExportAvailability:()=>{},syncScanInputs:()=>{},renderE3Scan:()=>{},
   keyTextForPlan:()=> '1 A\n2 B',formatScore:()=> '10,00',POINT_SCALE
  });
  return {reader,node,privateMode:()=>privateMode};
@@ -1500,9 +1500,10 @@ test('CORRECTION-LOCAL-01: 400 sequential private results, no requests per grade
   const scanContext=createCaptureSession(),pageReadings=new Map();
   const history=[];function renderHistory(){}function calculateScore(){throw Error('private key fallback');}
   function clearPrivateCorrection(){privateSelection=null;scanContext.invalidate();}
+  const localKeys={active:()=>false};let privateCapture=null,e3Last=null,e3UiReady=false;
   ${showSource}
   ${source}
-  return {run(answers){const token=scanContext.begin(template,activeManifest,1);activeObservations=template.questions.map((q,i)=>({questionId:q.questionId,number:q.number,state:'read',answer:answers[i],reviewed:true,recognition:'strong',marks:[answers[i]],page:1}));
+  return {run(answers){const token=scanContext.begin(template,activeManifest,1);privateCapture={token,selection,binding:privateLibrary.localCorrectionBinding(selection)};activeObservations=template.questions.map((q,i)=>({questionId:q.questionId,number:q.number,state:'read',answer:answers[i],reviewed:true,recognition:'strong',marks:[answers[i]],page:1}));
    $('scanScore').dataset.identity='read';$('scanScore').dataset.stale='false';activeHistoryEntry={id:token.captureId};history.push(activeHistoryEntry);
    const before=performance.now();const returned=calculateScore();return {id:token.captureId,grade:$('cameraGradeValue').textContent,elapsed:performance.now()-before,returned};},
    recalculate:calculateScore,history:()=>history};

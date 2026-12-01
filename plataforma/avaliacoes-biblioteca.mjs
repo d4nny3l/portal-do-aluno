@@ -1,3 +1,4 @@
+import {LOCAL_ONLY_MESSAGE} from './corretor-gabaritos.mjs?v=20261201e302';
 import {ASSESSMENT_LIFECYCLE_VERSION} from '../corretor/v2/assessments/lifecycle.mjs';
 import {confirmAssessmentDeletion} from './avaliacao-excluir-dialog.mjs';
 // SALTA: one library inside "Criar avaliação". Uses the original audited private
@@ -124,7 +125,7 @@ export function createLibraryPlan({metadata,sections,values,answers,manifest,edi
 export function mountAssessmentLibrary({
  document,window,fetchFn=fetch,host=document.getElementById('savedAssessments'),
  getSections,getMetadata,getModel,prepareModel,snapshotEditor,restoreEditor,
- nominalFields=()=>({}),newEditor,applyExactModel=()=>{},activateSelection,clearSelection
+ nominalFields=()=>({}),newEditor,applyExactModel=()=>{},activateSelection,clearSelection,localKeys=null,getTemplate=()=>null,canStartLocal=()=>true
 }){
  if(!host)throw new Error('A biblioteca deve ficar na aba Criar avaliação.');
  const client=createPrivateAssessmentClient({enabled:true,baseUrl:LIBRARY_GATEWAY,fetchFn});
@@ -140,7 +141,7 @@ export function mountAssessmentLibrary({
  const snapshotUnavailable='Não foi possível salvar todas as configurações. Nada foi salvo.';
  const embeddedEditor=()=>snapshotEditor()?.fields?.cardMode==='embedded';
  function syncScoreFormatUi(){
-  const enabled=Boolean(ready&&hasScoreFormat());
+  const enabled=Boolean(ready&&hasScoreFormat()&&!localKeys?.active());
   if(scoreFormatField){scoreFormatField.hidden=!enabled;scoreFormatField.style.display=enabled?'':'none';}
   if(scoreFormatSelect){scoreFormatSelect.disabled=!enabled;scoreFormatSelect.value=String(selectedScoreDecimals);}
  }
@@ -162,7 +163,7 @@ export function mountAssessmentLibrary({
  // Snapshot both the real section model and all editable academic inputs.
  // Button-driven section changes do not necessarily emit input/change events.
  const editorSignature=()=>JSON.stringify({
-  editor:snapshotEditor(),sections:getSections(),metadata:getMetadata(),values,answers,selectedScoreDecimals,scoreFormatExplicit
+  editor:snapshotEditor(),sections:getSections(),metadata:getMetadata(),values,answers,selectedScoreDecimals,scoreFormatExplicit,...(localActive()?{localGeneration:localKeys.current().generation}: {})
  });
  const editSnapshot=()=>({editVersion,signature:editorSignature()});
  const sameEdit=attempt=>Boolean(attempt&&attempt.editVersion===editVersion&&attempt.signature===editorSignature());
@@ -180,6 +181,7 @@ export function mountAssessmentLibrary({
  const summary=el(document,'p','',{'aria-live':'polite'});
  const scoreBox=el(document,'div','',{class:'library-scoring'});
  const choicesBox=el(document,'div','',{class:'library-choices'});
+ const pasteDrafts=new Map();
  const paste=el(document,'textarea','',{placeholder:'1 A\n2 C\n3 D',rows:'4',spellcheck:'false'});
  const actions=el(document,'div','',{class:'omr-actions library-actions'});
  let operationBusy=false,deletionConfirmed=false,deletionFocusPending=false;
@@ -187,6 +189,7 @@ export function mountAssessmentLibrary({
  const btn=(label,callback,icon='action')=>{
   const item=el(document,'button',label,{type:'button'});
   item.setAttribute('data-action-icon',icon);
+  item.setAttribute('aria-label',label); // Decorative CSS content must not change the action name.
   item.addEventListener('click',async()=>{
    if(item.disabled||operationBusy)return;
    operationBusy=true;item.disabled=true;
@@ -209,18 +212,19 @@ export function mountAssessmentLibrary({
   });
   return item;
  };
- const resetScores=()=>{deletionConfirmed=false;values={};answers={};savedManifest=null;savedSignature=null;resetScoreFormat();clearSelection();activeSelection=false};
+ const localActive=()=>localKeys?.active()===true;
+ const resetScores=()=>{if(localActive())localKeys.dispose();deletionConfirmed=false;values={};answers={};savedManifest=null;savedSignature=null;resetScoreFormat();clearSelection();activeSelection=false};
  function wipePrivateUi(){
   // No catalog/metadata/answer key may survive revocation or a new principal.
   catalogGeneration++;catalogBusy=false;catalogReady=false;catalogLoadError=false;
   catalogErrorContext='';catalogErrorGeneration=-1;
   allRows=[];selectedCatalogId='';catalogFilter='';filter.value='';catalogFailedMore=false;
   const hadPrivateEditor=privateEditorLoaded;privateEditorLoaded=false;legacyEditorActive=false;
-  resetScores();pendingSave=null;selectionAttempt=null;openAttempt=null;
-  unsaved=false;confirmedEarlierSave=false;
+  if(!localActive())resetScores();pendingSave=null;selectionAttempt=null;openAttempt=null;
+  unsaved=localActive();confirmedEarlierSave=false;
   manualRetryNeeded=false;scheduledRequestId=null;editVersion++;
   // A manually composed card is not an assessment from the private library.
-  if(hadPrivateEditor)newEditor();
+  if(hadPrivateEditor&&!localActive())newEditor();
   renderScoring();scope.replaceChildren();catalog.replaceChildren();
  }
  const contextKey=()=>{
@@ -235,6 +239,7 @@ export function mountAssessmentLibrary({
   authorizedContext=next;
  }
  const getDraft=()=>{
+  if(localActive())throw Error(LOCAL_ONLY_MESSAGE+' Nenhuma versão foi salva.');
   // The default new-draft scope may be saved without clicking "Nova avaliação".
   // Once prepared for private persistence, its editor must be scrubbed on 401/403.
   privateEditorLoaded=true;
@@ -269,11 +274,13 @@ export function mountAssessmentLibrary({
    flagUnnoticedEdit(openAttempt);
    throw new Error('A avaliação foi editada durante a abertura. Suas alterações foram preservadas; abra novamente se desejar.');
   }
-  privateEditorLoaded=true; // Also covers partially restored private editor on failure.
-  const restored=editorFromPrivateRecord(record);legacyEditorActive=restored.legacy;
+  const restored=editorFromPrivateRecord(record);
   if(restored.manifest.mode==='embedded'&&!hasEmbeddedLibrary())throw new Error(embeddedUnavailable);
    if(Object.hasOwn(restored.plan,'scoreDecimals')&&!hasScoreFormat())
     throw new Error('Não foi possível recuperar o formato da nota desta avaliação. Confira antes de continuar.');
+   if(localActive())localKeys.dispose();
+   privateEditorLoaded=true; // Also covers partially restored private editor on failure.
+   legacyEditorActive=restored.legacy;
    resetScoreFormat();
    scoreFormatExplicit=Object.hasOwn(restored.plan,'scoreDecimals');
    selectedScoreDecimals=assertScoreDecimals(restored.plan.scoreDecimals);
@@ -323,7 +330,7 @@ export function mountAssessmentLibrary({
   report:error=>{status.textContent=error.message;status.dataset.state='error';render({preserveError:true});},
   online:()=>window.navigator?.onLine!==false});
  const connect=btn('Conectar',async()=>{await connectAndList()},'connect');
- const create=btn('Nova avaliação',async()=>{if(!ready)throw Error('Sua biblioteca não está conectada.');controller.newDraft();privateEditorLoaded=true;resetScores();newEditor();legacyEditorActive=false;editVersion++;unsaved=false;confirmedEarlierSave=false;selectedCatalogId='';renderScoring()},'new');
+ const create=btn('Nova avaliação',async()=>{if(!ready)throw Error('Sua biblioteca não está conectada.');if(localActive()&&!window.confirm('Descartar todos os gabaritos locais e criar outra avaliação?'))return;controller.newDraft();privateEditorLoaded=true;resetScores();newEditor();legacyEditorActive=false;editVersion++;unsaved=false;confirmedEarlierSave=false;selectedCatalogId='';renderScoring()},'new');
  const reconcileSaved=async(result,attempt)=>{
   if(!result?.record)return false;
   // A verified immutable revision is real, even if the teacher subsequently
@@ -357,6 +364,7 @@ export function mountAssessmentLibrary({
   return true;
  };
  const save=btn('Salvar avaliação',async()=>{
+  if(localActive())throw Error(LOCAL_ONLY_MESSAGE+' Nenhuma versão foi salva.');
   if(!ready)throw Error('Conecte sua biblioteca antes de salvar.');
   if(activeSelection)controller.discardSelection();
   // getDraft() may normalize the model synchronously; capture after the
@@ -368,8 +376,9 @@ export function mountAssessmentLibrary({
   const result=await saving;
   if(result)await reconcileSaved(result,attempt);
  },'save');
- const openSelected=async id=>{
+ const openSelected=async(id,{discardConfirmed=false}={})=>{
   if(!id)throw Error('Escolha uma avaliação.');
+  if(localActive()&&!discardConfirmed&&!window.confirm('Descartar os gabaritos locais ao abrir outra avaliação?'))return null;
   openAttempt=editSnapshot();
   try{
    const record=await controller.open(id,null);
@@ -381,6 +390,7 @@ export function mountAssessmentLibrary({
  };
  const open=btn('Abrir avaliação',()=>openSelected(catalog.value),'open');
  const duplicate=btn('Duplicar avaliação',async()=>{
+  if(localActive())throw Error(LOCAL_ONLY_MESSAGE+' Nenhuma avaliação foi duplicada.');
   if(controller.view().record?.id!==catalog.value)throw Error('Abra a avaliação antes de duplicar.');
   controller.discardSelection();
   const result=await controller.duplicate();
@@ -419,7 +429,7 @@ export function mountAssessmentLibrary({
  }
  // Catalog browsing has its own flight/lock; loaded options remain usable.
  const catalogButton=(label,action,icon)=>{
-  const item=el(document,'button',label,{type:'button'});item.setAttribute('data-action-icon',icon);
+  const item=el(document,'button',label,{type:'button'});item.setAttribute('data-action-icon',icon);item.setAttribute('aria-label',label);
   item.addEventListener('click',async()=>{if(item.disabled||catalogBusy||operationBusy||controller.view().pending)return;try{await action();}catch{}});
   return item;
  };
@@ -482,6 +492,7 @@ export function mountAssessmentLibrary({
   }
  },'recover');
  const apply=btn('Aplicar gabarito',()=>{
+  if(localActive()){const id=localKeys.editorId();pasteDrafts.set(id,paste.value);localKeys.paste(paste.value);pasteDrafts.delete(id);markEdited();paste.value='';renderScoring();status.textContent='Gabarito preenchido. Confira as alternativas.';return;}
   answers={...applyKeyPaste(paste.value,getSections(),answers)};
   markEdited();paste.value='';
   renderScoring();
@@ -552,7 +563,9 @@ export function mountAssessmentLibrary({
  window.addEventListener?.('online',()=>verifyInBackground(true));
  // Independent of card arrivals; no timer or network work inside the scorer.
  window.setInterval?.(()=>{if(document.visibilityState!=='hidden')verifyInBackground()},60000);
+ window.addEventListener?.('beforeunload',event=>{if(localActive()){event.preventDefault();event.returnValue='';}});
  window.addEventListener?.('pagehide',()=>{
+  if(localActive())localKeys.dispose();
   controller.revokeAuthorization();correctionContext.clear();
  });
  window.addEventListener?.('pageshow',event=>{if(event.persisted)void connectAndList().catch(()=>{});});
@@ -570,9 +583,105 @@ export function mountAssessmentLibrary({
    markEdited();renderScoring();render();
   };
   const scoring=el(document,'details','',{class:'library-answers'});
- const scoringTitle=el(document,'summary','Gabarito e valor dos blocos');
+ const scoringTitle=el(document,'summary',localKeys?'Gabaritos da avaliação':'Gabarito e valor dos blocos');
  const pasteLabel=field(document,'Colar alternativas na ordem das questões ou numeradas',paste);
- scoring.append(scoringTitle,scoreBox,pasteLabel,apply,choicesBox);
+ scoring.append(scoringTitle);
+ const keyControls=el(document,'div','',{class:'e3-key-controls'});
+ const keySelect=el(document,'select','',{'aria-label':'Gabarito em edição'});
+ const keyName=el(document,'input','',{type:'text',maxlength:'160',placeholder:'Nome do gabarito','aria-label':'Nome do gabarito'});
+ const keyNotice=el(document,'p','',{class:'e3-key-notice','aria-live':'polite'});
+ const keyMode=el(document,'select','',{'aria-label':'Pontuação do gabarito'});
+ const keyPrecision=el(document,'select','',{'aria-label':'Precisão da nota do gabarito'});
+ const localActions=el(document,'div','',{class:'e3-key-actions'});
+ const mayStartLocal=()=>!controller.view().record&&!controller.view().pending&&!activeSelection&&canStartLocal()&&Boolean(getModel())&&getSections().length>0;
+ function ensureLocal(){
+  if(localActive())return;
+  if(!mayStartLocal())throw Error('Crie uma avaliação avulsa com modelo válido. Avaliações privadas continuam no contrato de gabarito único.');
+  const initialValues=Object.fromEntries(getSections().map(section=>[section.sectionId,values[section.sectionId]??(getSections().length===1?'10':'')]));
+  localKeys.start({manifest:getModel(),template:getTemplate(),metadata:getMetadata(),values:initialValues,answers,scoreDecimals:selectedScoreDecimals});
+  // Transfer ownership: no second mutable answer/weight map in local mode.
+  values={};answers={};restoredUnits.clear();editedAmountIds.clear();privateEditorLoaded=false;
+  markEdited();
+ }
+ function localAction(label,action){
+  const button=el(document,'button',label,{type:'button'});
+  button.addEventListener('click',()=>{if(button.disabled||operationBusy||controller.view().pending)return;try{action();renderScoring();render();}catch(error){if(localActive())renderScoring();status.textContent=error.message;status.dataset.state='error';render({preserveError:true});}});
+  return button;
+ }
+ const name=()=>keyName.value.trim();
+ const newKey=localAction('Novo gabarito',()=>{if(!name())throw Error('Informe o nome do novo gabarito.');ensureLocal();localKeys.create(name());keyName.value='';markEdited();});
+ const copyKey=localAction('Duplicar gabarito',()=>{if(!name())throw Error('Informe o nome da cópia.');ensureLocal();localKeys.duplicate(name());keyName.value='';markEdited();});
+ const renameKey=localAction('Renomear gabarito',()=>{if(!name())throw Error('Informe o novo nome.');ensureLocal();localKeys.rename(name());keyName.value='';markEdited();});
+ const removeKey=localAction('Excluir gabarito',()=>{const k=localKeys.edited();if(window.confirm('Excluir definitivamente o gabarito local '+k.name+'?')){localKeys.remove(true);markEdited();}});
+ const useLocal=localAction('Usar na correção',()=>{ensureLocal();localKeys.select(localKeys.edited().keyId,getModel());markEdited();});
+ const discardPending=localAction('Descartar edições pendentes',()=>{
+  for(const p of localKeys.pendingEdits())if(p.field==='answers')pasteDrafts.delete(p.keyId);
+  localKeys.discardPendingEdits(true);
+  (paste.disabled?keySelect:paste).focus();
+ });
+ const keepSingle=localAction('Voltar ao gabarito único',()=>{
+  if(!localKeys.compatible(getModel()))throw Error('O modelo mudou. Descarte os gabaritos locais explicitamente antes de continuar.');
+  const k=localKeys.edited(),single=localKeys.singleDraft();
+  if(!window.confirm('Manter somente '+k.name+'? Os demais gabaritos e nomes locais serão descartados; o contrato remoto atual salva apenas um gabarito.'))return;
+  localKeys.dispose();values=single.values;answers=single.answers;selectedScoreDecimals=single.scoreDecimals;scoreFormatExplicit=selectedScoreDecimals!==DEFAULT_SCORE_DECIMALS||hasScoreFormat();
+  restoredUnits.clear();editedAmountIds.clear();for(const id of Object.keys(values))editedAmountIds.add(id);markEdited();
+ });
+ const discardLocal=localAction('Descartar gabaritos locais',()=>{if(window.confirm('Descartar todos os gabaritos desta sessão?')){const changed=!localKeys.compatible(getModel());localKeys.dispose();values={};answers={};resetScoreFormat();if(changed)prepareModel();markEdited();}});
+ if(localKeys){
+  keyMode.append(option(document,'shared','Compartilhada'),option(document,'custom','Personalizada'));
+  for(const n of [0,1,2])keyPrecision.append(option(document,String(n),formatScore(10n,1n,n)));
+  paste.oninput=()=>{if(localActive())pasteDrafts.set(localKeys.editorId(),paste.value);};
+  keySelect.onchange=()=>{if(!localActive()||!keySelect.value)return;pasteDrafts.set(localKeys.editorId(),paste.value);localKeys.edit(keySelect.value);renderScoring();};
+  keyMode.onchange=()=>{try{localKeys.scoring(keyMode.value);markEdited();renderScoring();render();}catch(e){status.textContent=e.message;renderLocalControls();}};
+  keyPrecision.onchange=()=>{try{localKeys.changeScoring({scoreDecimals:Number(keyPrecision.value)});markEdited();renderScoring();render();}catch(e){status.textContent=e.message;renderLocalControls();}};
+  localActions.append(newKey,copyKey,renameKey,removeKey,useLocal,discardPending,keepSingle,discardLocal);
+  keyControls.append(field(document,'Gabarito em edição',keySelect),field(document,'Nome para criar, duplicar ou renomear',keyName),localActions,keyNotice);
+  scoring.append(keyControls);
+ }
+ scoring.append(scoreBox,pasteLabel,apply,choicesBox);
+ function renderLocalControls(){
+  if(!localKeys)return;
+  const active=localActive(),state=localKeys.current(),id=localKeys.editorId(),k=state?.keys.find(k=>k.keyId===id),locked=operationBusy||Boolean(controller.view().pending);
+  const pending=localKeys.pendingEdits(),compatible=localKeys.compatible(getModel()),allowed=active||mayStartLocal();
+  if(active)paste.disabled=apply.disabled=!k||locked;
+  fillOptions(keySelect,active?[{value:'',label:'Selecione um gabarito'},...state.keys.map(k=>({value:k.keyId,label:localKeys.label(k)}))]:[{value:'',label:'Gabarito único'}]);
+  keySelect.value=id??'';keySelect.disabled=!active||locked;
+  keyName.disabled=!allowed||locked;newKey.disabled=!allowed||locked;
+  copyKey.disabled=renameKey.disabled=!allowed||locked||(active&&!k);
+  removeKey.disabled=!active||!k||locked;
+  useLocal.disabled=pending.length>0||!allowed||locked||(active&&(!compatible||!k?.status.valid));
+  discardPending.hidden=!active||pending.length===0;discardPending.disabled=locked;
+  keepSingle.hidden=discardLocal.hidden=!active;keepSingle.disabled=pending.length>0||locked||!compatible||!k?.status.valid;discardLocal.disabled=locked;
+  keyNotice.textContent=active?LOCAL_ONLY_MESSAGE+(compatible?'':' Modelo alterado: versões preservadas, captura e salvamento bloqueados.'):(controller.view().record?'Avaliação privada: gabarito único no contrato vigente.':'Para corrigir sem salvar, use o gabarito local. Crie outras versões quando necessário.');
+  if(active&&pending.length)keyNotice.textContent+=' Edição acadêmica pendente ('+[...new Set(pending.map(p=>p.keyName))].join(', ')+'): corrija e aplique a entrada ou descarte explicitamente as edições pendentes. Novas capturas bloqueadas.';
+ }
+ function renderLocalGrid(){
+  const state=localKeys.current(),id=localKeys.editorId(),k=state.keys.find(k=>k.keyId===id);
+  scoreBox.replaceChildren();choicesBox.replaceChildren();choicesBox.classList.add('e3-key-grid');
+  paste.value=pasteDrafts.get(id)??localKeys.pendingEdits().find(p=>p.keyId===id&&p.field==='answers')?.input??'';
+  renderLocalControls();paste.disabled=apply.disabled=!k||operationBusy||Boolean(controller.view().pending);
+  if(!k){updateSummary();return;}
+  const cfg=k.scoringMode==='shared'?state.sharedScoring:k.customScoring;
+  keyMode.value=k.scoringMode;keyPrecision.value=String(cfg.scoreDecimals);
+  scoreBox.append(field(document,'Pontuação',keyMode),field(document,'Formato da nota',keyPrecision));
+  for(const b of state.sections){
+   const val=el(document,'input','',{type:'text',value:cfg.values[b.sectionId],inputmode:'decimal','aria-label':'Valor '+b.label});
+   val.oninput=()=>{try{localKeys.amount(b.sectionId,String(val.value));markEdited();updateSummary();renderLocalControls();}catch(e){status.textContent=e.message;renderLocalControls();}};
+   scoreBox.append(field(document,b.label+' · '+b.questions.length+' questão(ões)',val));
+   for(const q of b.questions){
+    const row=el(document,'div','',{class:'e3-key-question',role:'group','aria-label':'Questão '+q.number});
+    row.append(el(document,'span',String(q.number)));
+    for(const choice of q.choices){
+     const selected=Object.hasOwn(k.answers,q.questionId)&&k.answers[q.questionId]===choice;
+     const button=el(document,'button',choice,{type:'button','aria-label':'Questão '+q.number+' alternativa '+choice,'aria-pressed':String(selected)});
+     button.setAttribute('data-e3-answer',q.questionId);button.setAttribute('data-e3-choice',choice);
+     button.onclick=()=>{if(operationBusy||controller.view().pending)return;localKeys.toggle(q.questionId,choice);markEdited();renderScoring();for(const item of choicesBox.querySelectorAll('button'))if(item.getAttribute('data-e3-answer')===q.questionId&&item.getAttribute('data-e3-choice')===choice)item.focus();};
+     row.append(button);
+    }choicesBox.append(row);
+   }
+  }
+  updateSummary();
+ }
  host.replaceChildren(top,scoring);
  host.hidden=false;
  scope.onchange=async()=>{
@@ -598,7 +707,7 @@ export function mountAssessmentLibrary({
   try{
    if(!id){controller.invalidateOpenedRecord();selectedCatalogId='';resetScores();newEditor();legacyEditorActive=false;renderScoring();return;}
    deletionConfirmed=false;selectedCatalogId=id;
-   const opening=openSelected(id);render();await opening;
+   const opening=openSelected(id,{discardConfirmed:true});render();await opening;
   }catch(error){status.textContent=error.message;status.dataset.state='error';scheduleRecovery()}
   finally{operationBusy=false;render({preserveError:status.dataset.state==='error'})}
  };
@@ -610,6 +719,8 @@ export function mountAssessmentLibrary({
  function renderScoring(){
   const sections=getSections();
   lastScoringSections=JSON.stringify(sections.map(s=>({id:s.sectionId,items:s.items.map(q=>({id:q.questionId,n:q.number,t:q.type})),label:s.label})));
+  if(localActive()){renderLocalGrid();return;}
+  if(localKeys){pasteDrafts.clear();choicesBox.classList.remove('e3-key-grid');paste.disabled=apply.disabled=false;renderLocalControls();}
   const existing=new Set(sections.flatMap(s=>s.items.map(q=>q.questionId)));
   for(const id of Object.keys(answers))if(!existing.has(id))delete answers[id];
   scoreBox.replaceChildren();choicesBox.replaceChildren();
@@ -646,6 +757,7 @@ export function mountAssessmentLibrary({
   updateSummary();
  }
  function updateSummary(){
+  if(localActive()){const k=localKeys.current().keys.find(k=>k.keyId===localKeys.editorId());summary.textContent=k?localKeys.label(k)+(k.status.scoringError?' · '+k.status.scoringError:''):'Selecione ou crie um gabarito local.';return;}
   try{
    const sections=getSections();
    const s=draftSummary({sections,values,answers,scoreDecimals:selectedScoreDecimals});
@@ -683,11 +795,12 @@ export function mountAssessmentLibrary({
   revisions.disabled=operationBusy||Boolean(s.pending);
   create.disabled=operationBusy||!ready||Boolean(s.pending);
   const embeddedBlocked=embeddedEditor()&&!hasEmbeddedLibrary();
-  save.disabled=operationBusy||!ready||(opened&&!hasLifecycle())||embeddedBlocked||!hasEditorSnapshot()||(!opened&&s.editorMode!=='new')||Boolean(s.pending);
+  save.disabled=localActive()||operationBusy||!ready||(opened&&!hasLifecycle())||embeddedBlocked||!hasEditorSnapshot()||(!opened&&s.editorMode!=='new')||Boolean(s.pending);
   deletion.disabled=operationBusy||!hasLifecycle()||!opened||current?.id!==catalog.value||Boolean(s.pending);
   open.disabled=operationBusy||!ready||!catalog.value||Boolean(s.pending);
-  duplicate.disabled=operationBusy||!ready||!opened||current.id!==catalog.value||Boolean(s.pending);
+  duplicate.disabled=localActive()||operationBusy||!ready||!opened||current.id!==catalog.value||Boolean(s.pending);
   refresh.textContent=catalogLoadError?'Tentar novamente':'Atualizar';
+  refresh.setAttribute('aria-label',refresh.textContent);
   refresh.hidden=!ready||catalogBusy||Boolean(s.pending);
   refresh.disabled=operationBusy||!ready||catalogBusy||Boolean(s.pending);
   prev.hidden=true;prev.disabled=true;
@@ -728,7 +841,7 @@ export function mountAssessmentLibrary({
   if(ready&&embeddedBlocked&&!s.pending&&!catalogLoadError){
    status.dataset.state='unsupported';status.textContent=embeddedUnavailable;
   }
-  updateSummary();
+  updateSummary();renderLocalControls();
   if(deletionFocusPending&&deletionFocusPending!==contextKey())deletionFocusPending=false;
   if(deletionFocusPending&&!operationBusy&&!create.disabled){
    deletionFocusPending=false;create.focus?.();

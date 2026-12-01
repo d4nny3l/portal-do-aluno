@@ -1,3 +1,4 @@
+import {createLocalKeyBridge} from '../../plataforma/corretor-gabaritos.mjs';
 // PR #38: real editor handlers + encrypted repository revisions in isolated D1.
 // No students, accounts, remote services, grades or production database are used.
 import test from 'node:test';
@@ -33,8 +34,8 @@ function editorFixture(){
  const $=id=>fields[id];
  const original=script.match(/function originalQuestionOrder\(question\)[^\n]+/)[0],renumber=script.match(/function renumberEditableQuestions\(\)[^\n]+/)[0];
  const draw=script.slice(script.indexOf('function drawSections()'),script.indexOf("$('add').onclick="));
- const init=new Function('sections','$','document','build','syncConditionalFields','layoutRevision','assessmentBank','nextQuestionNumber','nextSectionOrder',original+';'+renumber+';'+draw+';return {drawSections,add:'+handler('add')+',next:()=>nextQuestionNumber}');
- const editor=init(sections,$,{createElement:tag=>new Element(tag)},()=>{},()=>{},8,null,1,0);
+ const init=new Function('sections','$','document','build','syncConditionalFields','layoutRevision','assessmentBank','nextQuestionNumber','nextSectionOrder','localKeys','privateLibrary',original+';'+renumber+';'+draw+';return {drawSections,add:'+handler('add')+',next:()=>nextQuestionNumber}');
+ const editor=init(sections,$,{createElement:tag=>new Element(tag)},()=>{},()=>{},8,null,1,0,createLocalKeyBridge(),null);
  const click=label=>{const button=descendants(host).find(e=>e.attrs['aria-label']===label);assert.ok(button,label);assert.notEqual(button.disabled,true);button.onclick()};
  const remove=index=>click('Remover seção '+index);
  return {...editor,sections,fields,remove,click};
