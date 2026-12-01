@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {readFileSync} from 'node:fs';
 import {ROOT,verifyDependencies,matrix,sha256} from './build.mjs';
+import {isBibAccessSuccessor,verifyBibAccessScope} from '../scripts/verify-correction-local-scope.mjs';
 const BASE='719c9f286e269f2b21b4c63f5b395fbc7b88542c';
 // The #81 provenance stays pinned. PR #136 has its own immutable incremental
 // baseline, which already contains the approved lifecycle and unrelated OMR lab.
@@ -30,6 +31,17 @@ export function assertMatrixUpdate(before,after){
 export function verifyScope(){
  const git=(...a)=>execFileSync('git',a,{cwd:ROOT,stdio:['ignore','pipe','pipe']}).toString().trim();
  if(matrix.main!==BASE||matrix.backendSource!==BASE)throw Error('Reference provenance changed');
+ if(isBibAccessSuccessor()){
+  // #172 changes the Worker, not the historical backend source graph. The
+  // exact successor checks every candidate path/blob/mode and dirty state.
+  verifyBibAccessScope();
+  const before=JSON.parse(git('show',SCOPE_BASE+':assessments-service/dependencies.json'));
+  git('merge-base','--is-ancestor',BASE,SCOPE_BASE);
+  git('merge-base','--is-ancestor',SCOPE_BASE,'HEAD');
+  assertMatrixUpdate(before,matrix);
+  for(const row of before.inputs)if(git('rev-parse',SCOPE_BASE+':'+row.path)!==row.candidateBlob)throw Error('Integrated dependency provenance mismatch: '+row.path);
+  verifyDependencies();return true;
+ }
  git('merge-base','--is-ancestor',BASE,SCOPE_BASE);
  git('merge-base','--is-ancestor',SCOPE_BASE,'HEAD');
  // Check committed and working-tree deltas separately: a local edit cannot hide

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {isBibAccessSuccessor,verifyCorrectionLocalIntegrated,BIB_ACCESS_BASE} from '../../scripts/verify-correction-local-scope.mjs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {createPilotModel,preparePilotDraft,syntheticSections,verifyPortalSession,AUTH_SESSION_URL,PRIVATE_GATEWAY_URL} from '../piloto-avaliacoes.mjs';
@@ -13,7 +15,7 @@ import {importCardManifest} from '../../corretor/v2/omr/manifest.mjs';
 import {renderTemplateSvg} from '../../corretor/v2/omr/render.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const text=rel=>fs.readFileSync(path.join(root,rel),'utf8');
-const gitBlob=rel=>{const body=fs.readFileSync(path.join(root,rel));return createHash('sha1').update('blob '+body.length+'\0').update(body).digest('hex')};
+const blobOf=body=>createHash('sha1').update('blob '+body.length+'\0').update(body).digest('hex');
 // Optical/controller/client pins remain unchanged. Scan candidate adds guarded local-score entry points only.
 const original={
  'corretor/v2/assessments/block-scoring.mjs':'ff2346b8f50e48dcd59e5ee25798977552284ea7',
@@ -28,9 +30,13 @@ const original={
 const fakeKey=letter=>Array(60).fill(letter).join(' ');
 
 test('P0-08B-03: V2/OMR pins include approved printed-title renderer; private controller stays protected',()=>{
+ const successor=isBibAccessSuccessor();
+ if(successor)assert.equal(verifyCorrectionLocalIntegrated(),true);
  for(const [file,expected]of Object.entries(original)){
-  if(file!=='corretor/v2/assessments/private-library.mjs'){assert.equal(gitBlob(file),expected,file);continue;}
-  let source=text(file);
+  const historical=successor&&['corretor/v2/assessments/private-client.mjs','corretor/v2/assessments/private-library.mjs'].includes(file);
+  const bytes=historical?execFileSync('git',['show',BIB_ACCESS_BASE+':'+file],{cwd:root}):fs.readFileSync(path.join(root,file));
+  if(file!=='corretor/v2/assessments/private-library.mjs'){assert.equal(blobOf(bytes),expected,file);continue;}
+  let source=bytes.toString('utf8');
   const localAddition=" // Confirmed authorization loss, including a changed principal/epoch in the background.\n function revokeAuthorization(){resetContext();s.session=null;s.grants=[];s.scope=null;s.pending=null;signal('session','Sessão ou concessão alterada. Entre novamente pela SALTA.');}\n";
   if(source.includes(localAddition)){
    assert.equal(source.split(localAddition).length,2);assert.equal(source.split('  selectIssued,resumeSelection,discardSelection,revokeAuthorization,').length,2);
@@ -38,7 +44,7 @@ test('P0-08B-03: V2/OMR pins include approved printed-title renderer; private co
   }
   const addition=" // Invalidate a correction key without discarding the opened editor or pending CAS.\n function discardSelection(){s.selection=null;onSelection(null)}\n";
   // Accept the historical source or precisely the added local invalidation API.
-  if(!source.includes(addition)){assert.equal(gitBlob(file),expected,file);continue;}
+  if(!source.includes(addition)){assert.equal(blobOf(bytes),expected,file);continue;}
   assert.equal(source.split(addition).length,2);
   assert.equal(source.split('  selectIssued,resumeSelection,discardSelection,').length,2);
   const body=Buffer.from(source.replace(addition,'').replace('  selectIssued,resumeSelection,discardSelection,','  selectIssued,resumeSelection,'));
