@@ -6,7 +6,12 @@ const html = readFileSync(new URL("../corretor-v2.html", import.meta.url), "utf8
 
 test("Corretor: navegação única sem painel de cartões duplicados", () => {
   const tabs = [...html.matchAll(/<button class="tab" data-view="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(tabs, ["criar", "corrigir", "cartoes"]);
+  assert.deepEqual(tabs, ["criar", "corrigir"]);
+  assert.equal([...html.matchAll(/<button class="e2-secondary" data-view="cartoes"/g)].length, 1);
+  assert.equal([...html.matchAll(/id="e2LibraryAccess"/g)].length,1);
+  assert.match(html, /<details id="e2Academic" class="e2-group" open><summary>Acadêmico<\/summary>/);
+  assert.match(html, /<details id="e2CardSettings" class="e2-group" open><summary>Cartão-resposta<\/summary>/);
+  assert.equal([...html.matchAll(/id="(?:preview|savedAssessments|answerKey)"/g)].length,3);
   assert.doesNotMatch(html, /id="dashboard"|data-go="(?:criar|corrigir|cartoes)"/);
   assert.match(html, /class="corretor-card module-view active" id="criar"/);
   assert.match(html, /id="corrigir"/);
@@ -28,4 +33,31 @@ test("Corretor: retira mensagens decorativas sem apagar status operacional", () 
   assert.doesNotMatch(html, /<button[^>]+id="read"/);
   assert.match(html, /readNormalized\(result\.reading/);
   assert.match(html, /id="printCard"/);
+});
+
+test("Corretor E2: nomes acessíveis preservam os rótulos visíveis dos controles", () => {
+  const controls = [
+    [/<button class="tab" data-view="criar"[^>]*>([^<]+)<\/button>/g, "Criar avaliação"],
+    [/<button class="tab" data-view="corrigir"[^>]*>([^<]+)<\/button>/g, "Corrigir cartões"],
+    [/<button class="e2-secondary" data-view="cartoes"[^>]*>([^<]+)<\/button>/g, "Ampliar prévia"],
+    [/<button class="e2-secondary" id="e2LibraryAccess"[^>]*>([^<]+)<\/button>/g, "Minhas avaliações"],
+    [/<details id="e2Academic"[^>]*>(<summary[^>]*>Acadêmico<\/summary>)/g, "Acadêmico"],
+    [/<details id="e2CardSettings"[^>]*>(<summary[^>]*>Cartão-resposta<\/summary>)/g, "Cartão-resposta"],
+    [/<summary aria-label="Arquivos técnicos">(Arquivos técnicos)<\/summary>/g, "Arquivos técnicos"],
+  ];
+  for (const [pattern, label] of controls) {
+    const matches = [...html.matchAll(pattern)];
+    assert.equal(matches.length, 1, label);
+    assert.equal(matches[0][1].replace(/<[^>]+>/g, ""), label);
+    const override = matches[0][0].match(/aria-label="([^"]+)"/);
+    if (override) assert.ok(override[1].includes(label), label);
+    assert.doesNotMatch(matches[0][0], /aria-labelledby=/, label);
+  }
+  assert.doesNotMatch(html, /aria-label="Exportações técnicas avançadas"/);
+});
+
+test("Corretor E2: prévia rolável é uma região nomeada e acessível por Tab", () => {
+  assert.equal([...html.matchAll(/<div class="omr-preview" id="preview" tabindex="0" role="region" aria-labelledby="previewTitle"><\/div>/g)].length,1);
+  assert.match(html, /<h2 id="previewTitle" tabindex="-1">Pré-visualização do cartão<\/h2>/);
+  assert.doesNotMatch(html, /<div class="omr-preview" id="preview"><\/div>/);
 });
