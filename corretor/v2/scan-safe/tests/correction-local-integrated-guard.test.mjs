@@ -2,7 +2,7 @@
 // No event/environment rewrite, no worktree mutation and no fake passing CI.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertE2Context,assertE2Delta,expectedE2Html,expectedE2Css,e2Paths,E2_BASE,assertCorVis02Context,assertCorVis02Delta,expectedCorVis02Html,expectedCorVis02Css,assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated} from '../../../../scripts/verify-correction-local-scope.mjs';
+import {assertE3Context,assertE3Evidence,E3_BASE,assertE2Context,assertE2Delta,expectedE2Html,expectedE2Css,e2Paths,E2_BASE,assertCorVis02Context,assertCorVis02Delta,expectedCorVis02Html,expectedCorVis02Css,assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated} from '../../../../scripts/verify-correction-local-scope.mjs';
 const baseline=collectCorrectionLocalIntegratedEvidence();
 const validContext={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:142,head:{ref:'feat/correction-local-01'},base:{ref:'main',sha:'d5eac2f4d6c0389058ba5061bf2851ec5680f55c'}}};
 function rejects(change,pattern){const e=structuredClone(baseline);change(e);assert.throws(()=>assertCorrectionLocalIntegratedEvidence(e),pattern);}
@@ -188,8 +188,8 @@ test('COR-VIS-02 classifier requires exact repository, branch, base and seven un
 });
 
 test('E2.01 exact published successor, no rollback to COR-VIS-02, no BIB-172',()=>{
- assert.equal(expectedE2Html(baseline.e2.html),baseline.headHtml);
- assert.equal(expectedE2Css(baseline.e2.css),baseline.cv2HeadCss);
+ assert.equal(expectedE2Html(baseline.e2.html),baseline.e3?.publishedHtml??baseline.headHtml);
+ assert.equal(expectedE2Css(baseline.e2.css),baseline.e3?.publishedCss??baseline.cv2HeadCss);
  assert.throws(()=>expectedE2Html(baseline.headHtml),/Invalid E2 HTML slot/);
  assert.throws(()=>expectedE2Css(baseline.cv2HeadCss),/Invalid E2 CSS slot/);
  assert.throws(()=>expectedE2Html(baseline.e2.html+baseline.e2.html),/Invalid E2 HTML slot/);
@@ -219,4 +219,12 @@ test('E2.01 has its own exact classifier, distinct from #141/E1/COR-VIS-02',()=>
  for(const mutate of [x=>x.repository.full_name='other/repo',x=>x.pull_request.head.ref='feat/bib-acesso-172',x=>x.pull_request.base.ref='other',x=>x.pull_request.base.sha='0'.repeat(40)]){const c=structuredClone(e);mutate(c);assert.throws(()=>assertE2Context(c),/Unauthorized E2 context/);}
  assert.equal(e2Paths.length,9);assert.ok(e2Paths.includes('plataforma/tests/admin-shell.test.mjs'));
  assert.doesNotThrow(()=>assertE2Delta(e2Paths));for(const bad of [e2Paths.slice(1),[...e2Paths,'plataforma/avaliacoes-biblioteca.mjs'],[...e2Paths.slice(1),e2Paths[1]]])assert.throws(()=>assertE2Delta(bad),/Unauthorized E2 delta/);
+});
+
+test('E3 nominal context, exact approved foundation and immutable pins',()=>{
+ const e={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:177,head:{ref:'feat/cor-e3-01-foundation'},base:{ref:'main',sha:E3_BASE}}};
+ assert.doesNotThrow(()=>assertE3Context(e));assert.throws(()=>assertE2Context(e),/Unauthorized E2 context/);
+ for(const change of [x=>x.repository.full_name='other/repo',x=>x.pull_request.number=175,x=>x.pull_request.head.ref='other',x=>x.pull_request.base.ref='other',x=>x.pull_request.base.sha='0'.repeat(40)]){const c=structuredClone(e);change(c);assert.throws(()=>assertE3Context(c),/Unauthorized E3 context/);}
+ assert.ok(baseline.e3);assert.equal(assertE3Evidence(baseline.e3),true);
+ for(const change of [x=>x.ancestor=false,x=>x.baseTree='0'.repeat(40),x=>x.auditTree='0'.repeat(40),x=>x.foundationTree='0'.repeat(40),x=>x.delta.pop(),x=>x.delta.push('corretor/v2/scan-safe/camera.mjs'),x=>x.foundationDelta.pop(),x=>x.dirty.push('plataforma/corretor-v2.html'),x=>x.staged.push('plataforma/corretor-v2.html'),x=>x.untracked.push('plataforma/extra.mjs'),x=>x.head['corretor/v2/assessments/key-set.mjs']='100644 blob '+'0'.repeat(40),x=>x.index['plataforma/corretor-v2.html']='100755 '+'0'.repeat(40)+' 0',x=>x.worktree['plataforma/corretor-v2.html']='100644 blob '+'0'.repeat(40)]){const c=structuredClone(baseline.e3);change(c);assert.throws(()=>assertE3Evidence(c),/E3/);}
 });

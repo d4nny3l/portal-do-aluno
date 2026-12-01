@@ -1,0 +1,152 @@
+// COR-EDITOR-E2-01 — the existing Corretor, exact versioned assets and synthetic authorization.
+import {chromium,webkit} from 'playwright';
+import {readFileSync,writeFileSync,mkdirSync,statSync,realpathSync} from 'node:fs';
+import {resolve,extname,relative,sep} from 'node:path';
+import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import assert from 'node:assert/strict';
+import {E3_BASE,verifyE3Scope} from './verify-correction-local-scope.mjs';
+verifyE3Scope();
+const head=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+const out='tmp/cor-e3-evidence';mkdirSync(out,{recursive:true});
+const roots={after:process.cwd()},mime={'.html':'text/html','.css':'text/css','.mjs':'text/javascript','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.json':'application/json'};
+const sha=x=>createHash('sha256').update(x).digest('hex');
+const tracked=ref=>new Set(execFileSync('git',['ls-tree','-r','--name-only','-z',ref],{encoding:'utf8'}).split('\0').filter(Boolean));
+const allowed={after:tracked('HEAD')};
+const canonicalRoots=Object.fromEntries(Object.entries(roots).map(([v,root])=>[v,realpathSync(root)]));
+const staticResponse=(u,method)=>{
+ if(method!=='GET'&&method!=='HEAD')throw Error('unexpected static method '+method);
+ const [,v,...parts]=decodeURIComponent(u.pathname).split('/');
+ if(!Object.hasOwn(canonicalRoots,v))return {status:404,body:'not found'};
+ if(parts.some(p=>p==='..'||p==='.'||p.includes('\\')||p.includes('\0')))throw Error('invalid static path');
+ const root=canonicalRoots[v];let p=resolve(root,parts.join('/'));
+ if(p!==root&&!p.startsWith(root+sep))throw Error('static path outside variant root');
+ try{if(statSync(p).isDirectory())p=resolve(p,'index.html');}catch(e){if(e.code==='ENOENT'||e.code==='ENOTDIR')return {status:404,body:'not found'};throw e;}
+ const name=relative(root,p).split(sep).join('/');
+ if(!allowed[v].has(name))return {status:404,body:'not found'};
+ const real=realpathSync(p);
+ if(!real.startsWith(root+sep)||real!==p||!statSync(real).isFile())throw Error('invalid static file '+name);
+ const body=readFileSync(real);
+ return {status:200,contentType:mime[extname(real)]||'application/octet-stream',...(method==='HEAD'?{headers:{'content-length':String(body.length)},body:''}:{body})};
+};
+
+const origin='https://salta-e3.test';
+const report={head,base:E3_BASE,synthetic:true,productionRequests:0,blockedExternalRequests:0,cases:[],failures:[]};
+for(const engine of [chromium,webkit]){
+ const browser=await engine.launch();
+ try{for(const [width,height] of [[320,568],[390,844],[1440,900]]){
+  const rec={engine:engine.name(),width,height,requests:[],proofs:{},errors:[]};report.cases.push(rec);
+  const c=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,locale:'pt-BR',reducedMotion:'reduce',hasTouch:width<600,serviceWorkers:'block',acceptDownloads:true});
+  const prefix=out+'/'+engine.name()+'-'+width;
+  try{
+   await c.route('**/*',async route=>{
+    const req=route.request(),u=new URL(req.url());
+    if(u.protocol==='blob:'&&u.origin===origin)return route.continue();
+    if(u.origin===origin)return route.fulfill(staticResponse(u,req.method()));
+    if(u.origin==='https://salta-stats.dannyel-moises.workers.dev'){
+     rec.requests.push({method:req.method(),path:u.pathname});
+     const headers={'access-control-allow-origin':origin,'access-control-allow-credentials':'true','access-control-allow-methods':'GET,OPTIONS','access-control-allow-headers':'content-type'};
+     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+     if(req.method()!=='GET'){rec.errors.push('unexpected write '+u.pathname);return route.abort();}
+     const data=u.pathname==='/auth/session'?{ok:true,authenticated:true,user:'synthetic-e3-only'}:u.pathname==='/assessments/v1/session'?{authenticated:true,principalId:'synthetic-e3-only',epoch:1,scoreFormatVersion:'salta-score-format-v1',embeddedLibraryVersion:'salta-embedded-library-v1',editorSnapshotVersion:'salta-editor-snapshot-v1',assessmentLifecycleVersion:'salta-assessment-lifecycle-v1'}:{grants:[]};
+     return route.fulfill({json:data,headers});
+    }
+    report.blockedExternalRequests++;rec.errors.push('external '+u.origin);return route.abort();
+   });
+   await c.addInitScript(()=>{
+    const media={starts:0,stream:null,timer:null};
+    Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async()=>{
+     media.starts++;
+     const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;
+     const ctx=canvas.getContext('2d');const draw=()=>{ctx.fillStyle='#253343';ctx.fillRect(0,0,640,480);};draw();
+     media.stream=canvas.captureStream(30);media.timer=setInterval(draw,33);return media.stream;
+    }});
+    window.__e3Media=media;
+    // Delay dispatch, not results. The real worker still processes the marked image.
+    const post=Worker.prototype.postMessage;
+    window.__e3Hold=false;window.__e3Held=null;
+    Worker.prototype.postMessage=function(...args){
+     if(window.__e3Hold&&args[0]?.op==='process'){
+      window.__e3Hold=false;window.__e3Held=()=>{window.__e3Held=null;post.apply(this,args);};return;
+     }
+     return post.apply(this,args);
+    };
+   });
+   const p=await c.newPage();p.setDefaultTimeout(20000);p.on('pageerror',e=>rec.errors.push(e.message));
+   p.on('dialog',d=>d.dismiss());
+   await p.goto(origin+'/after/plataforma/corretor-v2.html');
+   await p.waitForFunction(()=>document.body.classList.contains('salta-auth-ready'));
+   await p.locator('#savedAssessments').waitFor();
+   const click=sel=>p.locator(sel).click(),btn=name=>p.getByRole('button',{name,exact:true}),label=name=>p.getByLabel(name,{exact:true});
+   await p.locator('#assessmentTitle').fill('Avaliação sintética E3');
+   await p.locator('#assessmentSubject').fill('Matemática');await p.locator('#assessmentClass').fill('Turma sintética');
+   await click('#identitySettings summary');await p.locator('#identityMode').selectOption('none');
+   await p.locator('#count').fill('3');await p.locator('#sectionLabel').fill('Bloco sintético');await click('#add');
+   await p.locator('#preview svg').waitFor({state:'attached'});
+   const before=await p.locator('#preview').innerHTML();
+   await click('#savedAssessments details.library-answers summary');
+   for(const [n,a] of [[1,'A'],[2,'B'],[3,'C']])await label('Gabarito da questão '+n).selectOption(a);
+   const name=label('Nome do gabarito'),editor=label('Gabarito em edição');
+   await name.fill('B');await btn('Duplicar gabarito').click();
+   await label('Pontuação do gabarito').selectOption('custom');await label('Valor Bloco sintético').fill('6');
+   const paste=p.locator('#savedAssessments .library-answers textarea');await paste.fill('C C C');await btn('Aplicar gabarito').click();
+   await name.fill('C');await btn('Novo gabarito').click();
+   const options=await editor.locator('option').evaluateAll(es=>es.map(e=>({value:e.value,text:e.textContent})));
+   const value=prefix=>options.find(o=>o.text.startsWith(prefix+' ·'))?.value;
+   assert.ok(value('Gabarito A')&&value('B')&&value('C'));
+   assert.equal(await btn('Salvar avaliação').isDisabled(),true);
+   assert.equal(await btn('Duplicar avaliação').isDisabled(),true);
+   await editor.selectOption(value('Gabarito A'));await btn('Usar na correção').click();
+   assert.equal(await p.locator('#savedAssessments .e3-key-question').count(),3);
+   assert.equal(await p.locator('#preview').innerHTML(),before,'key changes altered printed card');
+   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'editor overflow');
+   await p.screenshot({path:prefix+'-editor.png',fullPage:true});
+   // Export the real manifest; add marks to the real preview SVG, then rasterize in browser.
+   await click('[data-view="cartoes"]');
+   const json=p.locator('#downloadJson');await json.evaluate(e=>{for(let n=e.parentElement;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true;});
+   const [download]=await Promise.all([p.waitForEvent('download'),json.click()]);
+   const manifestPath=prefix+'-manifest.json';await download.saveAs(manifestPath);
+   const exported=JSON.parse(readFileSync(manifestPath,'utf8')),manifest=exported.manifest||exported;
+   assert.equal(manifest.questions.length,3);assert.ok(!JSON.stringify(exported).includes('Gabarito A'),'keys leaked into physical export');
+   const image=await p.evaluate(({questions})=>new Promise((resolve,reject)=>{
+    const svg=document.querySelector('#preview svg').cloneNode(true);
+    questions.forEach((q,i)=>{const b=q.bubbles.find(x=>x.choice===['A','B','C'][i]);if(!b)throw Error('missing bubble');
+     const mark=document.createElementNS('http://www.w3.org/2000/svg','circle');
+     for(const [k,v] of Object.entries({cx:b.x,cy:b.y,r:b.radiusMm*.84,fill:'#101010'}))mark.setAttribute(k,v);
+     svg.append(mark);
+    });
+    const img=new Image();img.onload=()=>{const canvas=document.createElement('canvas');canvas.width=1488;canvas.height=2105;const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL('image/png').split(',')[1]);};img.onerror=reject;img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg));
+   }),{questions:manifest.questions});
+   const marked=Buffer.from(image,'base64');writeFileSync(prefix+'-marked.png',marked);
+   await click('[data-view="corrigir"]');await click('#camera');
+   await p.waitForFunction(()=>window.__e3Media.starts===1&&document.querySelector('video').srcObject===window.__e3Media.stream&&window.__e3Media.stream.getVideoTracks()[0].readyState==='live');
+   const requests=rec.requests.length;
+   await click('#e3ScanSummary');assert.equal(await p.locator('#e3ScanList button').filter({hasText:/^C ·/}).isDisabled(),true);
+   await p.locator('#e3ScanSummary').press('Escape');assert.equal(await p.locator('#e3ScanChoices').evaluate(e=>e.open),false);
+   await p.evaluate(()=>{window.__e3Hold=true;});
+   await p.locator('#file').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:marked});
+   await p.waitForFunction(()=>typeof window.__e3Held==='function');
+   await click('#e3ScanSummary');
+   const choice=p.locator('#e3ScanList button').filter({hasText:/^B ·/});
+   if(width<600)await choice.tap();else await choice.click();
+   assert.equal(await p.locator('#e3ScanChoices').evaluate(e=>e.open),false);
+   await p.evaluate(()=>window.__e3Held());
+   await p.waitForFunction(()=>document.querySelector('#e3LastGrade').textContent.includes('Gabarito A'));
+   const first=await p.locator('#e3LastGrade').innerText();assert.match(first,/10[,.]00/);
+   assert.match(await p.locator('#e3ScanSummary').innerText(),/^B ·/);
+   assert.equal(await p.evaluate(()=>window.__e3Media.starts===1&&document.querySelector('video').srcObject===window.__e3Media.stream&&window.__e3Media.stream.getVideoTracks()[0].readyState==='live'),true);
+   await p.locator('#file').setInputFiles({name:'synthetic-next.png',mimeType:'image/png',buffer:marked});
+   await p.waitForFunction(()=>document.querySelector('#e3LastGrade').textContent.endsWith(' · B'));
+   const second=await p.locator('#e3LastGrade').innerText();assert.match(second,/2[,.]00/);
+   assert.equal(rec.requests.length,requests,'card correction caused API request');
+   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'scan overflow');
+   await p.screenshot({path:prefix+'-scan.png',fullPage:true});
+   rec.proofs={printedSvgUnchanged:true,manifest:sha(readFileSync(manifestPath)),first,second,streamStarts:1,requestsPerCard:0,partialSaveBlocked:true,focusAndChoice:true};
+   assert.deepEqual(rec.errors,[]);
+  }catch(e){report.failures.push({engine:rec.engine,width,height,error:String(e.stack||e)});}
+  finally{await c.close();}
+ }}finally{await browser.close();}
+}
+writeFileSync(out+'/browser.json',JSON.stringify(report,null,2));
+assert.equal(report.cases.length,6);assert.equal(report.blockedExternalRequests,0);assert.deepEqual(report.failures,[]);
+console.log('COR-E3-02 real editor / capture integration PASS',head);

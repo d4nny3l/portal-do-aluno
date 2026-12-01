@@ -97,3 +97,25 @@ body.salta9-corretor .module-nav .e2-secondary[aria-pressed=true]{border-color:#
 .salta9-corretor .e2-editor.e2-preview-expanded>#cartoes .omr-preview{max-height:none}
 }
 }
+
+/* COR-E3-02: academic controls only, never print or optical layers. */
+@media screen {
+.salta9-corretor .e3-key-controls,.salta9-corretor .e3-scan-keys{min-width:0;display:grid;gap:8px;padding:10px;border:1px solid #BBC7D2;border-radius:12px;background:#F5F8FB;color:#17324D}
+.salta9-corretor .e3-scan-keys[hidden]{display:none!important}
+.salta9-corretor .e3-key-controls label{min-width:0}
+.salta9-corretor .e3-key-actions{display:flex;flex-wrap:wrap;gap:6px}
+.salta9-corretor .e3-key-actions button{min-height:44px;max-width:100%;white-space:normal}
+.salta9-corretor .e3-key-notice,.salta9-corretor .e3-scan-keys p{margin:0;font-size:13px;overflow-wrap:anywhere}
+.salta9-corretor .library-choices.e3-key-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px}
+.salta9-corretor .e3-key-question{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;padding:4px;border:1px solid #D5DFE8;border-radius:8px}
+.salta9-corretor .e3-key-question>span{font-weight:700;min-width:24px;text-align:center}
+.salta9-corretor .e3-key-question button{min-width:36px;min-height:44px;padding:4px;flex:1 1 36px}
+.salta9-corretor .e3-key-question button[aria-pressed=true],.salta9-corretor .e3-scan-list button[aria-pressed=true]{background:#E5EFF8!important;color:#17324D!important;border-color:#166AA6!important}
+.salta9-corretor .e3-scan-keys{margin:0 0 10px}
+.salta9-corretor .e3-scan-keys summary{min-height:44px;padding:10px 4px;box-sizing:border-box;cursor:pointer;overflow-wrap:anywhere;font-weight:650}
+.salta9-corretor .e3-scan-list{display:grid;gap:6px}
+.salta9-corretor .e3-scan-list button{text-align:left;white-space:normal;overflow-wrap:anywhere;min-height:44px}
+.salta9-corretor .e3-scan-list button:not(:disabled){border-color:#287A53}
+.salta9-corretor #e3LastGrade{font-weight:650}
+.salta9-corretor .e3-key-controls :focus-visible,.salta9-corretor .e3-key-question :focus-visible,.salta9-corretor .e3-scan-keys :focus-visible{outline:3px solid #166AA6;outline-offset:2px}
+}
