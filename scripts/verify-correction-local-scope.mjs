@@ -272,7 +272,7 @@ export function assertCorrectionLocalIntegratedEvidence(e){
  assert(e.cv2HistoricalHtml===visual&&e.cv2HistoricalHtmlBlob===e1HtmlPin&&e.cv2HistoricalCssBlob===e1CssPin&&e.cv2HistoricalModes.length===2&&e.cv2HistoricalModes.every(x=>x==='100644'),'COR-VIS-02 historical E1 pins');
  const visualSuccessor=expectedCorVis02Html(visual),successorCss=expectedCorVis02Css(e.cv2HistoricalCss);
  const bib=e.bib!=null;if(bib){assertBibAccessEvidence(e.bib);assert(e.bib.publishedHtml===visualSuccessor&&e.bib.previousBibHtml===expectedBibAccessHtml(visual),'BIB-172 historical HTML slots');}
- const rec=e.rec!=null;if(rec){assertBibReconciledEvidence(e.rec);assertE2Evidence(e.e2,visualSuccessor,successorCss);}
+ const rec=e.rec!=null;if(rec){assert(bib&&e.e2,"BIB-172-REC missing predecessor evidence");assertBibReconciledEvidence(e.rec);assertE2Evidence(e.e2,visualSuccessor,successorCss);}
  const successorHtml=rec?expectedE2Html(expectedBibAccessHtml(visualSuccessor)):bib?expectedBibAccessHtml(visualSuccessor):visualSuccessor;
  const currentCss=rec?expectedE2Css(successorCss):successorCss;
  assert(e.headHtml===successorHtml&&e.worktreeHtml===successorHtml,'Integrated correction HTML rollback or unauthorized slot change');
@@ -378,5 +378,5 @@ export function verifyCorVis02Scope(event=JSON.parse(readFileSync(process.env.GI
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){try{
  const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
- if(event?.pull_request?.head?.ref==='feat/bib-acesso-172')verifyBibAccessScope();else if(event?.pull_request?.head?.ref===e2Branch)verifyE2Scope(event);else if(event?.pull_request?.head?.ref===cv2Branch)verifyCorVis02Scope(event);else if(event?.pull_request?.head?.ref==='feat/cor-vis-01-official-corretor')verifyCorVis01Scope(event);else verifyCorrectionLocalScope();
+ if(event?.pull_request?.head?.ref===e2Branch)verifyE2Scope(event);else if(event?.pull_request?.head?.ref===cv2Branch)verifyCorVis02Scope(event);else if(event?.pull_request?.head?.ref==='feat/cor-vis-01-official-corretor')verifyCorVis01Scope(event);else verifyCorrectionLocalScope();
 }catch(e){console.error('Not correction-local scope:',e.message);process.exitCode=1}}
