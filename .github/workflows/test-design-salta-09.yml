@@ -8,6 +8,8 @@ on:
       - 'plataforma/tests/design-salta-09.test.mjs'
       - 'scripts/verify-design-salta-09*.mjs'
       - 'scripts/verify-cor-vis-02-browser.mjs'
+      - 'scripts/verify-cor-editor-e2-browser.mjs'
+      - 'plataforma/tests/corretor-interface.test.mjs'
       - 'corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs'
       - 'scripts/verify-correction-local-scope.mjs'
       - '.github/workflows/test-design-salta-09.yml'
@@ -57,8 +59,49 @@ jobs:
           name: design-salta-09-historical-e1-evidence
           path: design-salta-09-evidence/
   cor-vis-02:
-    name: COR-VIS-02 — exact candidate and mobile menu
+    name: Historical COR-VIS-02 — authenticated audited evidence
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d3dc1cbc8d9b117d316c9d4f2d84f6b67f2cff03
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact historical tree, runner and original evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "d3dc1cbc8d9b117d316c9d4f2d84f6b67f2cff03"
+          test "$(git rev-parse HEAD^{tree})" = "57ac6ae1221d5b6fbd11bea522ccfa7c910da7aa"
+          test "$(git rev-parse HEAD:scripts/verify-cor-vis-02-browser.mjs)" = "9f7e1ec378113f43b02cd6051116f6938ccb2222"
+          test "$(git rev-parse d57fda7cb48719ad39a27ff6a9d8a635cb2282b5^{tree})" = "$(git rev-parse HEAD^{tree})"
+          git merge-base --is-ancestor HEAD d57fda7cb48719ad39a27ff6a9d8a635cb2282b5
+          git merge-base --is-ancestor d57fda7cb48719ad39a27ff6a9d8a635cb2282b5 "${{ github.event.pull_request.head.sha }}"
+          mkdir -p "$RUNNER_TEMP/cor-vis-02-historical"
+          curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" "https://api.github.com/repos/d4nny3l/portal-do-aluno/actions/artifacts/15433690062/zip" --output "$RUNNER_TEMP/cor-vis-02-historical/original.zip"
+          echo "ab51c7e73b7b13b9ab03ceccd6502f78f656a6e130f5fbbc3e6f42aab497dd24  $RUNNER_TEMP/cor-vis-02-historical/original.zip" | sha256sum --check
+          unzip -t "$RUNNER_TEMP/cor-vis-02-historical/original.zip"
+          unzip -p "$RUNNER_TEMP/cor-vis-02-historical/original.zip" browser.json > "$RUNNER_TEMP/cor-vis-02-historical/browser.json"
+          python3 - "$RUNNER_TEMP/cor-vis-02-historical/browser.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r['head']=='d3dc1cbc8d9b117d316c9d4f2d84f6b67f2cff03' and r['base']=='6733f90d471e3db55695bf319946fec454a40295'
+          assert len(r['cases'])==20 and len(r['comparisons'])==10 and all(x['pass'] for x in r['comparisons'])
+          assert r['synthetic'] and r['productionRequests']==r['blockedExternalRequests']==0 and not r['failures']
+          print('Historical COR-VIS-02 artifact verified — no claim this is E2')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cor-vis-02-historical-audited-evidence
+          path: ${{ runner.temp }}/cor-vis-02-historical/
+  cor-editor-e2:
+    name: COR-EDITOR-E2-01 — exact candidate and integrated editor
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,28 +111,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Exact seven paths, successor guard and syntax
+      - name: Exact eight paths, successor guard and syntax
         run: |
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
           node --check scripts/verify-correction-local-scope.mjs
-          node --check scripts/verify-cor-vis-02-browser.mjs
+          node --check scripts/verify-cor-editor-e2-browser.mjs
           node scripts/verify-correction-local-scope.mjs
-          git diff --check 6733f90d471e3db55695bf319946fec454a40295 HEAD
+          git diff --check d57fda7cb48719ad39a27ff6a9d8a635cb2282b5 HEAD
       - name: Candidate regressions and permanent guard
         run: |
           node --test corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs
           node --test corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs
       - name: Browser dependencies
         run: |
-          npm install --no-save --no-package-lock playwright@1.65.1
+          npm install --no-save --no-package-lock playwright@1.65.1 axe-core
           npx playwright install --with-deps chromium webkit
-      - name: Real Corretor before and after — Chromium and WebKit
+          if ! command -v pdftoppm >/dev/null; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
+      - name: Real Corretor — two environments, integrated preview, exact protected proofs
         run: |
-          mkdir -p "$RUNNER_TEMP/salta-cor-vis-02-before"
-          git archive 6733f90d471e3db55695bf319946fec454a40295 | tar -x -C "$RUNNER_TEMP/salta-cor-vis-02-before"
-          COR_VIS_02_BASE_DIR="$RUNNER_TEMP/salta-cor-vis-02-before" node scripts/verify-cor-vis-02-browser.mjs
+          mkdir -p "$RUNNER_TEMP/salta-e2-before"
+          git archive d57fda7cb48719ad39a27ff6a9d8a635cb2282b5 | tar -x -C "$RUNNER_TEMP/salta-e2-before"
+          E2_BASE_DIR="$RUNNER_TEMP/salta-e2-before" node scripts/verify-cor-editor-e2-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cor-vis-02-candidate-evidence
-          path: cor-vis-02-evidence/
+          name: cor-editor-e2-01-candidate-evidence
+          path: tmp/cor-editor-e2-evidence/

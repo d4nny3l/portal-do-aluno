@@ -6,7 +6,12 @@ const html = readFileSync(new URL("../corretor-v2.html", import.meta.url), "utf8
 
 test("Corretor: navegação única sem painel de cartões duplicados", () => {
   const tabs = [...html.matchAll(/<button class="tab" data-view="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(tabs, ["criar", "corrigir", "cartoes"]);
+  assert.deepEqual(tabs, ["criar", "corrigir"]);
+  assert.equal([...html.matchAll(/<button class="e2-secondary" data-view="cartoes"/g)].length, 1);
+  assert.equal([...html.matchAll(/id="e2LibraryAccess"/g)].length,1);
+  assert.match(html, /<details id="e2Academic" class="e2-group" open><summary>Acadêmico<\/summary>/);
+  assert.match(html, /<details id="e2CardSettings" class="e2-group" open><summary>Cartão-resposta<\/summary>/);
+  assert.equal([...html.matchAll(/id="(?:preview|savedAssessments|answerKey)"/g)].length,3);
   assert.doesNotMatch(html, /id="dashboard"|data-go="(?:criar|corrigir|cartoes)"/);
   assert.match(html, /class="corretor-card module-view active" id="criar"/);
   assert.match(html, /id="corrigir"/);

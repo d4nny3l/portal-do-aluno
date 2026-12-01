@@ -60,3 +60,39 @@ body.salta9-corretor #criar button[data-action-icon=delete]{color:#9C3030!import
 @media(max-width:420px){body.salta9-corretor .module-nav button{font-size:12px;padding:8px 4px;gap:4px;flex-wrap:wrap}.salta9-corretor .module-nav button::before{width:18px;height:18px;flex-basis:18px}.salta9-corretor #criar .section-item{grid-template-columns:minmax(0,1fr) auto auto}.salta9-corretor #criar .omr-header-grid{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.salta9-corretor .module-nav button,.salta9-corretor #criar button,.salta9-corretor #cartoes .omr-toolbar button{transition:none}}
 }
+
+/* COR-EDITOR-E2-01: presentation only; the original print and optical rules are untouched. */
+@media screen {
+.salta9-corretor .module-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+body.salta9-corretor .module-nav .e2-secondary{grid-column:1/-1;min-height:44px;font-size:13px;background:#F5F8FB!important;color:#17324D!important;border-color:#BBC7D2!important}
+body.salta9-corretor .module-nav button[hidden]{display:none!important}
+body.salta9-corretor .module-nav .e2-secondary[aria-pressed=true]{border-color:#166AA6!important;background:#E5EFF8!important}
+.salta9-corretor .module-nav .e2-secondary#e2LibraryAccess::before{display:none}
+.salta9-corretor #criar .e2-group{min-width:0;margin:0 0 14px;border:1px solid #BBC7D2;border-radius:14px;background:white;padding:0 12px 12px}
+.salta9-corretor #criar .e2-group>summary{min-height:48px;box-sizing:border-box;padding:14px 2px;cursor:pointer;font-size:16px}
+.salta9-corretor #criar .e2-group:not([open]){padding-bottom:0}
+.salta9-corretor #criar .e2-group>summary:focus-visible{outline:3px solid #166AA6;outline-offset:2px}
+.salta9-corretor #criar .e2-group .omr-group{margin:0 0 12px}
+.salta9-corretor .e2-editor #criar,.salta9-corretor .e2-editor #cartoes{min-width:0;scroll-margin-top:76px}
+.salta9-corretor .e2-editor #criar #savedAssessments{scroll-margin-top:76px}
+.salta9-corretor .e2-editor #cartoes .omr-preview{max-height:70vh}
+.salta9-corretor .e2-editor #cartoes .omr-toolbar{min-width:0;flex-wrap:wrap}
+.salta9-corretor .e2-editor #criar .omr-form-grid,.salta9-corretor .e2-editor #criar .omr-header-grid,.salta9-corretor .e2-editor #criar .library-selectors{grid-template-columns:minmax(0,1fr)}
+.salta9-corretor .e2-editor #criar .section-questions{grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr))}
+.salta9-corretor .e2-editor #criar .section-questions li{flex-wrap:wrap}
+.salta9-corretor .e2-editor #criar .omr-row>*{min-width:0;max-width:100%}
+.salta9-corretor .e2-editor #criar .omr-actions{flex-wrap:wrap;min-width:0}
+.salta9-corretor .e2-editor #criar .section-item{grid-template-columns:minmax(0,1fr) auto auto auto}
+.salta9-corretor .e2-editor #criar .section-item>input{min-width:0;width:100%}
+@media(min-width:1100px){
+.salta9-corretor .corretor-content.e2-editor{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+.salta9-corretor .e2-editor>.corretor-hero,.salta9-corretor .e2-editor>.module-nav,.salta9-corretor .e2-editor>#buildStatus{grid-column:1/-1;margin-bottom:0}
+.salta9-corretor .e2-editor>#criar{grid-column:1;grid-row:4}
+.salta9-corretor .e2-editor>#cartoes{grid-column:2;grid-row:4;position:sticky;top:76px}
+.salta9-corretor .e2-editor>#cartoes .omr-preview{max-height:min(64vh,600px)}
+}
+@media(max-width:1099px){
+.salta9-corretor .e2-editor.e2-preview-expanded>#criar{display:none}
+.salta9-corretor .e2-editor.e2-preview-expanded>#cartoes .omr-preview{max-height:none}
+}
+}
