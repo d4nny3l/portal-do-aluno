@@ -203,6 +203,8 @@ test('E2.01 exact published successor, no rollback to COR-VIS-02, no BIB-172',()
  for(const k of ['headBlobs','worktreeBlobs'])rejects(e=>e[k]['plataforma/corretor-v2.html']=e.e2.htmlBlob,/module changed or rolled back/);
  rejects(e=>e.e2.delta.push('plataforma/avaliacoes-biblioteca.mjs'),/Unauthorized E2 delta/);
  rejects(e=>e.e2.delta.pop(),/Unauthorized E2 delta/);
+ for(const k of ['headHtml','worktreeHtml'])rejects(e=>e[k]=e[k].replace(' tabindex="0" role="region" aria-labelledby="previewTitle"',''),/HTML rollback/);
+ for(const k of ['cv2HeadCss','cv2WorktreeCss'])rejects(e=>e[k]=e[k].replace('.salta9-corretor #cartoes #preview:focus-visible{outline:3px solid #166AA6;outline-offset:2px}',''),/CSS transformation changed or rolled back/);
  rejects(e=>e.e2.delta=e.e2.delta.filter(p=>p!=='plataforma/tests/admin-shell.test.mjs'),/Unauthorized E2 delta/);
  for(const k of ['adminTestHead','adminTestIndex','adminTestWorktree']){
   rejects(e=>e.e2[k]='875f267a5b67aff6d297e882b96e20578ad7d356',/E2 admin-shell assertion pin changed or rolled back/);

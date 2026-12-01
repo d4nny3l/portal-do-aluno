@@ -55,3 +55,9 @@ test("Corretor E2: nomes acessíveis preservam os rótulos visíveis dos control
   }
   assert.doesNotMatch(html, /aria-label="Exportações técnicas avançadas"/);
 });
+
+test("Corretor E2: prévia rolável é uma região nomeada e acessível por Tab", () => {
+  assert.equal([...html.matchAll(/<div class="omr-preview" id="preview" tabindex="0" role="region" aria-labelledby="previewTitle"><\/div>/g)].length,1);
+  assert.match(html, /<h2 id="previewTitle" tabindex="-1">Pré-visualização do cartão<\/h2>/);
+  assert.doesNotMatch(html, /<div class="omr-preview" id="preview"><\/div>/);
+});

@@ -76,6 +76,7 @@ body.salta9-corretor .module-nav .e2-secondary[aria-pressed=true]{border-color:#
 .salta9-corretor .e2-editor #criar,.salta9-corretor .e2-editor #cartoes{min-width:0;scroll-margin-top:76px}
 .salta9-corretor .e2-editor #criar #savedAssessments{scroll-margin-top:76px}
 .salta9-corretor .e2-editor #cartoes .omr-preview{max-height:70vh}
+.salta9-corretor #cartoes #preview:focus-visible{outline:3px solid #166AA6;outline-offset:2px}
 .salta9-corretor .e2-editor #cartoes .omr-toolbar{min-width:0;flex-wrap:wrap}
 .salta9-corretor .e2-editor #criar .omr-form-grid,.salta9-corretor .e2-editor #criar .omr-header-grid,.salta9-corretor .e2-editor #criar .library-selectors{grid-template-columns:minmax(0,1fr)}
 .salta9-corretor .e2-editor #criar .section-questions{grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr))}
