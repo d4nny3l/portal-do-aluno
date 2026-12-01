@@ -123,10 +123,10 @@ const e3Branch='feat/cor-e3-01-foundation',e3Guard='scripts/verify-correction-lo
 const e3Pins=Object.freeze({
  "plataforma/corretor-v2.html": "971177a4b4299c8ec2036a040dee549ac251807a",
  "plataforma/avaliacoes-biblioteca.mjs": "e4c2e5a8e54bfbbae71fe8646d52afb56c968f7c",
- "plataforma/salta-visual/corretor.css": "05ea4eaec0abb58fc40f15f91955da560bdcc4c7",
+ "plataforma/salta-visual/corretor.css": "d86b3270ec65a2c3956d2a48d779346c3494d661",
  "plataforma/corretor-gabaritos.mjs": "372d0879432bd335c08185a83b767b6f387e66dc",
  "plataforma/tests/corretor-gabaritos.test.mjs": "8f4d9a9501cf376a3c0ded1a1b093c3364d5bf08",
- "scripts/verify-cor-e3-browser.mjs": "510eba072c7242a26658f634bb51fbc53fe956b4",
+ "scripts/verify-cor-e3-browser.mjs": "8657f43afabbe37739da6917dd2ebf27fe651641",
  "docs/avaliacoes/COR_E3_KEY_SET.md": "4492656971881b4675d2de3580c09b8dee9fbd5b",
  "plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs": "278cf12ea7b448f9008c5ac4fdba859a3fd91870",
  "plataforma/tests/design-salta-09.test.mjs": "44e3ee1ee0b4354b9a715bda39a57874a5b4cc0a",

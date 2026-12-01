@@ -224,8 +224,29 @@ for(const engine of [chromium,webkit]){
    assert.doesNotMatch(await p.locator('#e3ScanSummary').innerText(),/pendente/);
    assert.doesNotMatch(await p.locator('#status').innerText(),/Edição acadêmica pendente/);
    await click('#e3ScanSummary');
-   rec.fix02.expanded=await p.locator('#e3ScanList button').evaluateAll(bs=>bs.map(b=>({label:b.textContent,pressed:b.getAttribute('aria-pressed'),disabled:b.disabled,background:getComputedStyle(b).backgroundColor,color:getComputedStyle(b).color})));
+   rec.fix02.expanded=await p.locator('#e3ScanList button').evaluateAll(bs=>bs.map(b=>{
+    const s=getComputedStyle(b),rect=b.getBoundingClientRect();
+    const luminance=rgb=>{const c=rgb.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);if(!c)throw Error('Expected opaque computed RGB: '+rgb);return c.slice(1).map(Number).map(x=>x/255).map(x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4).reduce((a,x,i)=>a+x*[0.2126,0.7152,0.0722][i],0);};
+    const light=luminance(s.backgroundColor),ink=luminance(s.color);
+    return {label:b.textContent,pressed:b.getAttribute('aria-pressed'),disabled:b.disabled,background:s.backgroundColor,color:s.color,borders:[s.borderTopColor,s.borderRightColor,s.borderBottomColor,s.borderLeftColor],opacity:s.opacity,backgroundImage:s.backgroundImage,contrast:(Math.max(light,ink)+0.05)/(Math.min(light,ink)+0.05),width:rect.width,height:rect.height};
+   }));
    await p.evaluate(()=>window.scrollTo(0,0));await p.screenshot({path:prefix+'-scan-expanded.png',fullPage:true});
+   // VIS02: actual expanded A/B/C states, exact computed palette and legibility.
+   const expectedStates=[
+    {label:/^Gabarito A ·.* · compatível$/,pressed:'false',disabled:false,background:'rgb(255, 255, 255)',color:'rgb(23, 50, 77)',border:'rgb(40, 122, 83)'},
+    {label:/^B ·.* · compatível$/,pressed:'true',disabled:false,background:'rgb(229, 239, 248)',color:'rgb(23, 50, 77)',border:'rgb(22, 106, 166)'},
+    {label:/^C ·.* · indisponível$/,pressed:'false',disabled:true,background:'rgb(245, 248, 251)',color:'rgb(81, 101, 121)',border:'rgb(187, 199, 210)'}
+   ];
+   assert.equal(rec.fix02.expanded.length,expectedStates.length,'VIS02 A/B/C count');
+   for(const [i,expected] of expectedStates.entries()){
+    const actual=rec.fix02.expanded[i],name='VIS02 '+actual.label;
+    assert.match(actual.label,expected.label,name);assert.equal(actual.pressed,expected.pressed,name);assert.equal(actual.disabled,expected.disabled,name);
+    assert.equal(actual.background,expected.background,name);assert.equal(actual.color,expected.color,name);
+    assert.deepEqual(actual.borders,Array(4).fill(expected.border),name);assert.equal(actual.opacity,'1',name);assert.equal(actual.backgroundImage,'none',name);
+    assert.ok(actual.contrast>=4.5,name+' text contrast '+actual.contrast);
+    assert.ok(actual.height>=44&&actual.width>0,name+' dimensions');
+   }
+   rec.fix02.vis02Palette=true;
    assert.equal(await p.locator('#e3LastGrade').innerText(),first);assert.match(await p.locator('#e3ScanSummary').innerText(),/^B ·/);
    await p.locator('#e3ScanSummary').press('Escape');
    assert.equal(await p.evaluate(()=>window.__e3Media.starts===1&&window.__e3Media.stream.getVideoTracks()[0].readyState==='live'),true);
