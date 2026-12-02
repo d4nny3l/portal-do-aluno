@@ -2,7 +2,7 @@
 // No event/environment rewrite, no worktree mutation and no fake passing CI.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertCorVis02Context,assertCorVis02Delta,expectedCorVis02Html,expectedCorVis02Css,assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated,expectedBibAccessHtml,assertBibAccessEvidence,isBibAccessSuccessor,BIB_ACCESS_BASE,expectedE2Html,expectedE2Css,assertE2Context,assertE2Delta,E2_BASE,e2Paths,assertBibReconciledEvidence,assertBibReconciledContext,BIB_RECONCILED_BASE,assertE3Context,assertE3Evidence,E3_BASE,assertE3ReconciledContext,assertE3ReconciledEvidence,E3_REC_BASE} from '../../../../scripts/verify-correction-local-scope.mjs';
+import {assertCorVis02Context,assertCorVis02Delta,expectedCorVis02Html,expectedCorVis02Css,assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated,expectedBibAccessHtml,assertBibAccessEvidence,isBibAccessSuccessor,BIB_ACCESS_BASE,expectedE2Html,expectedE2Css,assertE2Context,assertE2Delta,E2_BASE,e2Paths,assertBibReconciledEvidence,assertBibReconciledContext,BIB_RECONCILED_BASE,assertE3Context,assertE3Evidence,E3_BASE,assertE3ReconciledContext,assertE3ReconciledEvidence,E3_REC_BASE,assertLimpezaContext,assertLimpezaEvidence,LIMPEZA_BASE,LIMPEZA_PR} from '../../../../scripts/verify-correction-local-scope.mjs';
 const baseline=collectCorrectionLocalIntegratedEvidence();
 const validContext={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:142,head:{ref:'feat/correction-local-01'},base:{ref:'main',sha:'d5eac2f4d6c0389058ba5061bf2851ec5680f55c'}}};
 function rejects(change,pattern){const e=structuredClone(baseline);change(e);assert.throws(()=>assertCorrectionLocalIntegratedEvidence(e),pattern);}
@@ -322,4 +322,29 @@ test('COR-E3-02-REC all materialized paths, untouched BIB/E3 paths and self-guar
    assert.throws(()=>assertE3ReconciledEvidence(c),/E3-02-REC/);
   }
  }
+});
+
+test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, 13 paths and clean checkout',()=>{
+ const l=baseline.limpeza;assert.ok(l);assert.equal(assertLimpezaEvidence(l),true);
+ const ev={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:LIMPEZA_PR,head:{ref:'fix/cor-limpeza-01',sha:l.headSha,repo:{full_name:'d4nny3l/portal-do-aluno'}},base:{ref:'main',sha:LIMPEZA_BASE,repo:{full_name:'d4nny3l/portal-do-aluno'}}}};
+ assert.equal(assertLimpezaContext(ev,l.headSha),true);
+ assert.throws(()=>assertE3ReconciledContext(ev,l.headSha),/E3-02-REC unauthorized context/);
+ assert.throws(()=>assertBibReconciledContext(ev,l.headSha),/unauthorized context/);
+ for(const mutate of [
+  x=>x.repository.full_name='other/repo',x=>x.pull_request.number=177,x=>x.pull_request.head.ref='other',x=>x.pull_request.head.sha='0'.repeat(40),x=>x.pull_request.head.repo.full_name='other/repo',x=>x.pull_request.base.ref='other',x=>x.pull_request.base.sha=E3_REC_BASE,x=>x.pull_request.base.repo.full_name='other/repo'
+ ]){const x=structuredClone(ev);mutate(x);assert.throws(()=>assertLimpezaContext(x,l.headSha),/COR-LIMPEZA-01 unauthorized context/);}
+ assert.equal(l.delta.length,13);
+ for(const mutate of [
+  x=>x.ancestry=false,x=>x.parents='bad',x=>x.baseParents='bad',x=>x.baseTree='0'.repeat(40),x=>x.recTree='0'.repeat(40),x=>x.anchorTree='0'.repeat(40),x=>x.anchorParents='bad',x=>x.recGuard='0'.repeat(40),
+  x=>x.delta.pop(),x=>x.delta.push('corretor/v2/omr/reader.mjs'),x=>x.delta[0]=x.delta[1],
+  x=>x.dirty.push('a'),x=>x.staged.push('a'),x=>x.untracked.push('a'),x=>x.head.extra='bad'
+ ]){const x=structuredClone(l);mutate(x);assert.throws(()=>assertLimpezaEvidence(x),/COR-LIMPEZA-01/);}
+ for(const p of Object.keys(l.head))for(const slot of ['head','index','worktree']){
+  const x=structuredClone(l);
+  x[slot][p]=x[slot][p].replace(/[0-9a-f]{40}/,'0'.repeat(40));
+  if(p==='scripts/verify-correction-local-scope.mjs'&&slot==='head')x[slot][p]='100755 blob '+'0'.repeat(40);
+  assert.throws(()=>assertLimpezaEvidence(x),/COR-LIMPEZA-01/);
+ }
+ rejects(x=>x.limpeza=null,/HTML rollback|CSS transformation|module changed|protected sources/);
+ rejects(x=>x.e3Rec=null,/COR-LIMPEZA-01|E3-02-REC/);
 });

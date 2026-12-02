@@ -11,6 +11,9 @@ on:
       - 'scripts/verify-bib-cor-vis-02-browser.mjs'
       - 'scripts/verify-cor-editor-e2-browser.mjs'
       - 'scripts/verify-cor-e3-browser.mjs'
+      - 'scripts/verify-cor-limpeza-browser.mjs'
+      - 'plataforma/avaliacoes-biblioteca.css'
+      - 'plataforma/avaliacoes-biblioteca.mjs'
       - 'plataforma/corretor-gabaritos.mjs'
       - 'plataforma/tests/corretor-gabaritos.test.mjs'
       - 'plataforma/tests/corretor-interface.test.mjs'
@@ -23,6 +26,7 @@ permissions:
   contents: read
 jobs:
   design09:
+    if: github.event.pull_request.number != 178
     name: Historical E1 — audited tree only
     runs-on: ubuntu-latest
     steps:
@@ -144,7 +148,7 @@ jobs:
           name: e2-historical-audited-evidence
           path: ${{ runner.temp }}/e2-historical/
   bib-cor-vis-02:
-    if: github.event.pull_request.number != 177
+    if: github.event.pull_request.number != 177 && github.event.pull_request.number != 178
     name: BIB-172 + E2.01 — reconciled candidate, real menu and catalog
     runs-on: ubuntu-latest
     steps:
@@ -184,7 +188,7 @@ jobs:
           path: bib-cor-vis-02-evidence/
 
   bib-historical:
-    if: github.event.pull_request.number == 177
+    if: github.event.pull_request.number == 177 || github.event.pull_request.number == 178
     name: Historical BIB-172 — original published evidence
     runs-on: ubuntu-latest
     permissions:
@@ -234,7 +238,7 @@ jobs:
           path: ${{ runner.temp }}/bib-historical/
 
   e3-historical:
-    if: github.event.pull_request.number == 177
+    if: github.event.pull_request.number == 177 || github.event.pull_request.number == 178
     name: Historical E3-02 — original audited evidence
     runs-on: ubuntu-latest
     permissions:
@@ -317,3 +321,90 @@ jobs:
         with:
           name: cor-e3-02-rec-candidate-evidence
           path: tmp/cor-e3-evidence/
+
+  rec-historical:
+    if: github.event.pull_request.number == 178
+    name: Historical REC and E1 — original authenticated artifacts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1443b67a05b8f02c2cb8ab4eafd8c8af4627bb85
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Authenticate original REC run and artifacts, not candidate results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "1443b67a05b8f02c2cb8ab4eafd8c8af4627bb85"
+          test "$(git rev-parse HEAD^{tree})" = "f18b53e582f29c255f2b7bcf2b923f02af056314"
+          test "$(git rev-parse HEAD:scripts/verify-cor-e3-browser.mjs)" = "de9698b7c221f0e07c3d8ec2300992d9a3e6c368"
+          test "$(git rev-parse 91980b585bcdf374924617154276abd578de99f2^{tree})" = "$(git rev-parse HEAD^{tree})"
+          git merge-base --is-ancestor HEAD 91980b585bcdf374924617154276abd578de99f2
+          git merge-base --is-ancestor 91980b585bcdf374924617154276abd578de99f2 "${{ github.event.pull_request.head.sha }}"
+          mkdir -p "$RUNNER_TEMP/rec-historical"
+          cd "$RUNNER_TEMP/rec-historical"
+          for id in 15543901074 15542442550; do
+            curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" "https://api.github.com/repos/d4nny3l/portal-do-aluno/actions/artifacts/$id" --output "$id.json"
+            curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" "https://api.github.com/repos/d4nny3l/portal-do-aluno/actions/artifacts/$id/zip" --output "$id.zip"
+            unzip -t "$id.zip"
+          done
+          echo "74c75a7091d87fcbf4e8e17d49818809be1c252d96b540f9578c9bf194bf211d  15543901074.zip" | sha256sum --check
+          echo "bab4916f1f8fe9b356c48e92fdf9d45943a8782d3852eb5f7062a379e22d5b02  15542442550.zip" | sha256sum --check
+          unzip -p 15543901074.zip browser.json > browser.json
+          python3 - <<'PY'
+          import json
+          for id,digest in [(15543901074,'74c75a7091d87fcbf4e8e17d49818809be1c252d96b540f9578c9bf194bf211d'),(15542442550,'bab4916f1f8fe9b356c48e92fdf9d45943a8782d3852eb5f7062a379e22d5b02')]:
+              a=json.load(open(str(id)+'.json'))
+              assert a['id']==id and not a['expired'] and a['digest']=='sha256:'+digest
+              assert a['workflow_run']['id']==46750956035 and a['workflow_run']['head_sha']=='1443b67a05b8f02c2cb8ab4eafd8c8af4627bb85'
+          r=json.load(open('browser.json'))
+          assert r['head']=='1443b67a05b8f02c2cb8ab4eafd8c8af4627bb85' and r['base']=='4b31657779638d226e7993fad97adc5c502b13fc'
+          assert len(r['cases'])==6 and all(x['fix02']['vis02Palette'] and x['proofs']['requestsPerCard']==0 and x['proofs']['bibProgressive']['selectionVerified'] for x in r['cases'])
+          assert r['synthetic'] and r['productionRequests']==r['blockedExternalRequests']==0 and not r['failures']
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rec-e1-historical-authenticated-evidence
+          path: ${{ runner.temp }}/rec-historical/
+  cor-limpeza:
+    if: github.event.pull_request.number == 178
+    name: COR-LIMPEZA-01 — exact successor, regressions and real chooser
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Nominal scope and current candidate regressions
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          node scripts/verify-correction-local-scope.mjs
+          git diff --check 91980b585bcdf374924617154276abd578de99f2 HEAD
+          node --check scripts/verify-cor-limpeza-browser.mjs
+          node --test corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs corretor/v2/scan-safe/tests/protected-sources.test.mjs
+          node --test corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs
+      - name: Current backend dependency provenance (no backend mutation)
+        run: |
+          npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+          node assessments-service/integrity.mjs
+      - name: Browser dependencies
+        run: |
+          npm install --no-save --no-package-lock playwright@1.65.1
+          npx playwright install --with-deps chromium webkit
+      - name: Real editor, single and multi key, 20/150 questions, responsive grid and filechooser
+        run: node scripts/verify-cor-limpeza-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cor-limpeza-01-candidate-evidence
+          path: tmp/cor-limpeza-evidence/

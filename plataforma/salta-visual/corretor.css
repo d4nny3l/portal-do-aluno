@@ -22,14 +22,12 @@ body.professor-layout.salta9-corretor .teacher-shell-sidebar{background:white;bo
 .salta9-corretor .session-spinner{border-color:#BBC7D2;border-top-color:#166AA6}
 .salta9-corretor :is(.corretor-hero,.corretor-card){background:white;border-color:#BBC7D2;border-radius:14px;box-shadow:0 8px 28px rgba(23,50,77,.08)}
 .salta9-corretor .corretor-hero h1,.salta9-corretor .corretor-card>h2{color:#17324D;font-family:SaltaInter,Arial,sans-serif;font-weight:750;letter-spacing:-.025em}
-.salta9-corretor .module-nav{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;background:white;border-color:#BBC7D2;border-radius:14px}
+.salta9-corretor .module-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;background:white;border-color:#BBC7D2;border-radius:14px}
 body.salta9-corretor .module-nav button{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:48px;padding:10px 12px;font:700 14px/1.3 SaltaInter,Arial,sans-serif;white-space:normal;background:white!important;border:1px solid #8195A8!important;color:#17324D!important;border-radius:11px;box-shadow:none!important}
-body.salta9-corretor .module-nav button[data-view=cartoes]{font-size:12px;background:#F5F8FB!important;border-color:#BBC7D2!important;color:#516579!important}
 body.salta9-corretor .module-nav button[aria-current=page]{background:#166AA6!important;color:white!important;border-color:#166AA6!important}
 .salta9-corretor .module-nav button::before{content:"";width:20px;height:20px;flex:0 0 20px;background:currentColor}
 .salta9-corretor .module-nav button[data-view=criar]::before{-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6%2022a2%202%200%200%201-2-2V4a2%202%200%200%201%202-2h8a2.4%202.4%200%200%201%201.704.706l3.588%203.588A2.4%202.4%200%200%201%2020%208v12a2%202%200%200%201-2%202z%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M14%202v5a1%201%200%200%200%201%201h5%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M9%2015h6%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M12%2018v-6%22%20%2F%3E%3C%2Fsvg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6%2022a2%202%200%200%201-2-2V4a2%202%200%200%201%202-2h8a2.4%202.4%200%200%201%201.704.706l3.588%203.588A2.4%202.4%200%200%201%2020%208v12a2%202%200%200%201-2%202z%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M14%202v5a1%201%200%200%200%201%201h5%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M9%2015h6%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M12%2018v-6%22%20%2F%3E%3C%2Fsvg%3E") center/contain no-repeat}
 .salta9-corretor .module-nav button[data-view=corrigir]::before{-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%207V5a2%202%200%200%201%202-2h2%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M17%203h2a2%202%200%200%201%202%202v2%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M21%2017v2a2%202%200%200%201-2%202h-2%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M7%2021H5a2%202%200%200%201-2-2v-2%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M7%2012h10%22%20%2F%3E%3C%2Fsvg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%207V5a2%202%200%200%201%202-2h2%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M17%203h2a2%202%200%200%201%202%202v2%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M21%2017v2a2%202%200%200%201-2%202h-2%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M7%2021H5a2%202%200%200%201-2-2v-2%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M7%2012h10%22%20%2F%3E%3C%2Fsvg%3E") center/contain no-repeat}
-.salta9-corretor .module-nav button[data-view=cartoes]::before{-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6%2018H4a2%202%200%200%201-2-2v-5a2%202%200%200%201%202-2h16a2%202%200%200%201%202%202v5a2%202%200%200%201-2%202h-2%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M6%209V3a1%201%200%200%201%201-1h10a1%201%200%200%201%201%201v6%22%20%2F%3E%0A%20%20%3Crect%20x%3D%226%22%20y%3D%2214%22%20width%3D%2212%22%20height%3D%228%22%20rx%3D%221%22%20%2F%3E%3C%2Fsvg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6%2018H4a2%202%200%200%201-2-2v-5a2%202%200%200%201%202-2h16a2%202%200%200%201%202%202v5a2%202%200%200%201-2%202h-2%22%20%2F%3E%0A%20%20%3Cpath%20d%3D%22M6%209V3a1%201%200%200%201%201-1h10a1%201%200%200%201%201%201v6%22%20%2F%3E%0A%20%20%3Crect%20x%3D%226%22%20y%3D%2214%22%20width%3D%2212%22%20height%3D%228%22%20rx%3D%221%22%20%2F%3E%3C%2Fsvg%3E") center/contain no-repeat}
 .salta9-corretor #criar :is(.omr-group,.section-item,.work-card,.empty-state){min-width:0;background:white;border:1px solid #BBC7D2;border-radius:14px;box-shadow:none}
 .salta9-corretor #criar #savedAssessments{background:#F5F8FB;border-color:#BBC7D2}
 .salta9-corretor #criar :is(legend,h3,summary,.section-item>strong),.salta9-corretor #cartoes summary{color:#17324D;font:750 14px/1.4 SaltaInter,Arial,sans-serif}
@@ -45,7 +43,7 @@ body.salta9-corretor #criar button[data-action-icon=delete]{color:#9C3030!import
 .salta9-corretor #criar .section-edit-list,.salta9-corretor #criar .section-questions li{border-color:#BBC7D2}
 .salta9-corretor #criar .section-questions select{font-size:13px}
 .salta9-corretor #criar .section-questions button{min-height:28px;padding:3px}
-.salta9-corretor #criar :is(.section-questions,.library-choices){overflow:auto}
+.salta9-corretor #criar .section-questions{overflow:auto}
 .salta9-corretor #criar .omr-header-preview,.salta9-corretor #cartoes .omr-preview{background:#EDF1F5}
 .salta9-corretor #cartoes .export-options :is(summary,.export-options-content){border-color:#BBC7D2;border-radius:11px;box-shadow:none}
 .salta9-corretor #cartoes .export-options summary{min-height:44px}
@@ -56,7 +54,7 @@ body.salta9-corretor #criar button[data-action-icon=delete]{color:#9C3030!import
 .salta9-corretor #corrigir .scan-history li{background:#F5F8FB}
 .salta9-corretor :is(.teacher-shell-topbar,.teacher-shell-sidebar,.module-nav,#criar,#cartoes) :is(a,button,input,select,textarea,summary):focus-visible,.salta9-corretor #corrigir :is(.scan-actions,.scan-template-controls,.key-entry,#assessmentReaderBank,.omr-answer-list) :is(a,button,input,select,textarea,summary):focus-visible{outline:3px solid #166AA6!important;outline-offset:2px}
 .salta9-corretor .teacher-shell-topbar :is(a,button):focus-visible{outline-color:#E7AA45!important}
-@media(max-width:760px){.salta9-corretor .module-nav{grid-template-columns:repeat(2,minmax(0,1fr))}.salta9-corretor .module-nav button[data-view=cartoes]{grid-column:1/-1;min-height:44px}.salta9-corretor #criar .omr-actions{min-width:0}.salta9-corretor #criar .section-item>strong{overflow-wrap:anywhere}.salta9-corretor #criar .section-questions li{flex-wrap:wrap}}
+@media(max-width:760px){.salta9-corretor .module-nav{grid-template-columns:repeat(2,minmax(0,1fr))}.salta9-corretor #criar .omr-actions{min-width:0}.salta9-corretor #criar .section-item>strong{overflow-wrap:anywhere}.salta9-corretor #criar .section-questions li{flex-wrap:wrap}}
 @media(max-width:420px){body.salta9-corretor .module-nav button{font-size:12px;padding:8px 4px;gap:4px;flex-wrap:wrap}.salta9-corretor .module-nav button::before{width:18px;height:18px;flex-basis:18px}.salta9-corretor #criar .section-item{grid-template-columns:minmax(0,1fr) auto auto}.salta9-corretor #criar .omr-header-grid{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.salta9-corretor .module-nav button,.salta9-corretor #criar button,.salta9-corretor #cartoes .omr-toolbar button{transition:none}}
 }
@@ -64,10 +62,7 @@ body.salta9-corretor #criar button[data-action-icon=delete]{color:#9C3030!import
 /* COR-EDITOR-E2-01: presentation only; the original print and optical rules are untouched. */
 @media screen {
 .salta9-corretor .module-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
-body.salta9-corretor .module-nav .e2-secondary{grid-column:1/-1;min-height:44px;font-size:13px;background:#F5F8FB!important;color:#17324D!important;border-color:#BBC7D2!important}
 body.salta9-corretor .module-nav button[hidden]{display:none!important}
-body.salta9-corretor .module-nav .e2-secondary[aria-pressed=true]{border-color:#166AA6!important;background:#E5EFF8!important}
-.salta9-corretor .module-nav .e2-secondary#e2LibraryAccess::before{display:none}
 .salta9-corretor #criar .e2-group{min-width:0;margin:0 0 14px;border:1px solid #BBC7D2;border-radius:14px;background:white;padding:0 12px 12px}
 .salta9-corretor #criar .e2-group>summary{min-height:48px;box-sizing:border-box;padding:14px 2px;cursor:pointer;font-size:16px}
 .salta9-corretor #criar .e2-group:not([open]){padding-bottom:0}
@@ -91,10 +86,6 @@ body.salta9-corretor .module-nav .e2-secondary[aria-pressed=true]{border-color:#
 .salta9-corretor .e2-editor>#criar{grid-column:1;grid-row:4}
 .salta9-corretor .e2-editor>#cartoes{grid-column:2;grid-row:4;position:sticky;top:76px}
 .salta9-corretor .e2-editor>#cartoes .omr-preview{max-height:min(64vh,600px)}
-}
-@media(max-width:1099px){
-.salta9-corretor .e2-editor.e2-preview-expanded>#criar{display:none}
-.salta9-corretor .e2-editor.e2-preview-expanded>#cartoes .omr-preview{max-height:none}
 }
 }
 
@@ -120,4 +111,17 @@ body.salta9-corretor #criar .e3-key-question button[aria-pressed=true]{backgroun
 .salta9-corretor #corrigir .e3-scan-list button:disabled{background:#F5F8FB!important;color:#516579!important;border-color:#BBC7D2!important;opacity:1}
 .salta9-corretor #e3LastGrade{font-weight:650}
 .salta9-corretor .e3-key-controls :focus-visible,.salta9-corretor .e3-key-question :focus-visible,.salta9-corretor .e3-scan-keys :focus-visible{outline:3px solid #166AA6;outline-offset:2px}
+}
+
+/* COR-LIMPEZA-01 / UI-IMPORT-01: screen-only presentation. */
+@media screen {
+.salta9-corretor #criar #savedAssessments .library-choices.e3-key-grid{min-width:0;max-height:none;overflow:visible;gap:6px;padding:3px}
+.salta9-corretor #criar #savedAssessments .e3-key-question{gap:4px;min-width:0}
+.salta9-corretor #criar :is(summary,button,input,select,textarea),.salta9-corretor #cartoes :is(#previewTitle,#preview,button,summary),.salta9-corretor #corrigir #importPhoto{scroll-margin-block:calc(var(--teacher-header-height,68px) + 14px) 14px}
+.salta9-corretor .e2-editor #criar,.salta9-corretor .e2-editor #cartoes,.salta9-corretor .e2-editor #savedAssessments{scroll-margin-top:calc(var(--teacher-header-height,68px) + 14px)}
+.salta9-corretor #corrigir .scan-actions #file[hidden]{display:none!important}
+body.salta9-corretor #corrigir .scan-actions #importPhoto{display:grid;grid-template-columns:20px minmax(0,1fr) 20px;align-items:center;gap:8px;flex:1 1 220px;min-width:0;min-height:48px;text-align:center}
+.salta9-corretor #corrigir #importPhoto svg{grid-column:1;width:20px;height:20px}
+.salta9-corretor #corrigir #importPhoto span{grid-column:2;min-width:0}
+@media(max-width:420px){body.salta9-corretor #corrigir .scan-actions #importPhoto{flex-basis:100%}.salta9-corretor #criar #savedAssessments .e3-key-question>span{flex:0 0 100%;text-align:left}}
 }

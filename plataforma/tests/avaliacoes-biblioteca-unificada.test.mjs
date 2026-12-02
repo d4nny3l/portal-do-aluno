@@ -695,12 +695,15 @@ function progressiveFixture({count=13,version=CATALOG_PROJECTION_VERSION,onList=
  const top=host.children[0],catalog=top.children[1].children[1].children[0],aux=top.children[3];
  const next=aux.children.find(x=>x.attrs['data-action-icon']==='next'),refresh=aux.children.find(x=>x.attrs['data-action-icon']==='refresh');
  const ready=async()=>{for(let i=0;i<2000&&catalog.disabled;i++)await new Promise(r=>setTimeout(r,5));assert.equal(catalog.disabled,false);};
- return {mounted,rows,requests,catalog,next,refresh,top,ready,restored:()=>restored,selected:()=>selected,switchIdentity:(a,e)=>{actor=a;epoch=e;}};
+ return {mounted,rows,requests,catalog,next,refresh,top,scoring:host.children[1],ready,restored:()=>restored,selected:()=>selected,switchIdentity:(a,e)=>{actor=a;epoch=e;}};
 }
 test('BIB-172 real mounted UI: 1000 entries, exactly three initial GETs, one per subsequent page, no detail enrichment',async()=>{
  const f=progressiveFixture({count:1000});await f.ready();
  assert.equal(f.requests.length,3);assert.equal(f.catalog.options.length,11);
  assert.equal(f.next.hidden,false);assert.equal(f.restored(),0);
+ assert.equal(f.refresh.hidden,true);assert.equal(f.refresh.disabled,true);
+ assert.equal(f.top.children.some(n=>n.children.some(x=>x.attrs['aria-label']==='Filtrar avaliações carregadas')),false);
+ const healthyRequests=f.requests.length;await f.refresh.handlers.click();assert.equal(f.requests.length,healthyRequests);
  for(let i=1;i<100;i++){const before=f.requests.length;await f.next.handlers.click();assert.equal(f.requests.length,before+1);}
  assert.equal(f.catalog.options.length,1001);assert.equal(f.next.hidden,true);
  assert.equal(new Set(f.catalog.options.slice(1).map(o=>o.value)).size,1000);
@@ -721,9 +724,10 @@ for(const status of [401,403])test('BIB-172 authorization loss '+status+' clears
 test('BIB-172 transient 503 preserves first page; same cursor recovery never reloads page one',async()=>{
  let failure=true;const f=progressiveFixture({onList:async u=>failure&&u.searchParams.has('after')?Response.json({code:'private_backend_unavailable'},{status:503}):null});
  await f.ready();await f.next.handlers.click();assert.equal(f.catalog.options.length,11);assert.equal(f.catalog.disabled,false);
- assert.equal(f.refresh.textContent,'Tentar novamente');assert.equal(f.requests.filter(x=>x.route==='/assessments').length,3);
+ assert.equal(f.refresh.textContent,'Tentar novamente');assert.equal(f.refresh.hidden,false);assert.equal(f.refresh.disabled,false);assert.equal(f.requests.filter(x=>x.route==='/assessments').length,3);
  const cursor=f.rows[9].id;assert.deepEqual(f.requests.filter(x=>x.route==='/assessments').map(x=>x.after),[null,cursor,cursor]);
  failure=false;await f.refresh.handlers.click();assert.equal(f.catalog.options.length,14);
+ assert.equal(f.refresh.hidden,true);assert.equal(f.refresh.disabled,true);
  assert.equal(f.requests.at(-1).after,cursor);
 });
 test('BIB-172 429 Retry-After blocks automatic burst and preserves page',async()=>{
@@ -1384,7 +1388,8 @@ test('P1-87-F-02: PUT retry is separate and cannot unlock catalog refresh',async
  assert.equal(f.mounted.controller.view().pending,null);
  assert.equal(f.writeCalls.length,2);
  assert.equal(f.writeCalls[0].requestId,f.writeCalls[1].requestId,'idempotent PUT replays original requestId');
- assert.equal(catalogRetry.hidden,false,'ordinary catalog refresh returns after confirmed save');
+ assert.equal(catalogRetry.hidden,true,'healthy catalog has no refresh control after confirmed save');
+ assert.equal(catalogRetry.disabled,true);
 });
 
 
@@ -1406,7 +1411,8 @@ test('UX-79C joint: enriched private label, authenticated format 0/1/2, opened r
  const f=await mountedRaceFixture({scoreFormatVersion:'salta-score-format-v1'});
  const catalog=f.top.children[1].children[1].children[0];
  assert.equal(f.formatField.hidden,false,'authenticated feature gate');
- assert.equal(f.refresh?.hidden,undefined); // only the fixture's existing controls are inspected below
+ const catalogRetry=f.top.children[3].children.find(x=>x.attrs['data-action-icon']==='refresh');
+ assert.equal(catalogRetry.hidden,true);assert.equal(catalogRetry.disabled,true);
  await f.fill();
  for(const [precision,display] of [['0','10'],['1','10,0'],['2','10,00']]){
   f.formatSelect.value=precision;f.formatSelect.onchange();
@@ -1542,4 +1548,43 @@ test('BIB-172 P95 first usable catalog with 200ms controlled transport, 20 sampl
  const times=[];
  for(let i=0;i<20;i++){const start=performance.now();const f=progressiveFixture({count:1000,delayMs:200});await f.ready();times.push(performance.now()-start);assert.equal(f.requests.length,3);assert.equal(f.catalog.options.length,11);f.mounted.controller.revokeAuthorization();}
  times.sort((a,b)=>a-b);const p95=times[Math.ceil(times.length*.95)-1];console.info('SALTA_BIB_ACCESS_PERF '+JSON.stringify({samples:times,latencyPerRequestMs:200,p95Ms:p95,records:1000,requests:3}));assert.ok(p95<=2000,'P95 synthetic first usable catalog');
+});
+
+const limpezaRows=f=>f.scoring.children.at(-1).children;
+const limpezaSelected=f=>limpezaRows(f).map(row=>row.children.filter(x=>x.tag==='button'&&x.attrs['aria-pressed']==='true').map(x=>x.textContent));
+test('COR-LIMPEZA-01: single academic owner, buttons toggle, paste, confirmed save and reopen preserve answers',async()=>{
+ const f=await mountedRaceFixture({counts:[2]});
+ const rows=limpezaRows(f);
+ assert.equal(rows.length,2);
+ assert.deepEqual(rows[0].children.filter(n=>n.tag==='button').map(n=>n.textContent),['A','B','C','D','E']);
+ assert.deepEqual(limpezaSelected(f),[[],[]]);
+ const a=rows[0].children.find(n=>n.textContent==='A'&&n.tag==='button'),b=rows[0].children.find(n=>n.textContent==='B'&&n.tag==='button');
+ assert.equal(a.attrs['aria-label'],'Questão 1 alternativa A');assert.equal(a.type,'button');
+ assert.equal(a.attrs['data-e3-answer'],undefined,'single key must not become a RAM key-set');
+ a.onclick();assert.deepEqual(limpezaSelected(f),[['A'],[]]);
+ b.onclick();assert.deepEqual(limpezaSelected(f),[['B'],[]]);
+ b.onclick();assert.deepEqual(limpezaSelected(f),[[],[]]);
+ await f.fill();assert.deepEqual(limpezaSelected(f),[['A'],['B']]);
+ await f.button('Salvar avaliação').handlers.click();
+ const record=f.mounted.controller.view().record;assert.ok(record);
+ assert.equal(record.revision,1);assert.ok(f.getSelected());
+ assert.deepEqual(f.mounted.getDraft().plan.blocks.flatMap(x=>x.questions.map(q=>q.correct)),['A','B']);
+ await f.button('Abrir avaliação').handlers.click();
+ assert.deepEqual(limpezaSelected(f),[['A'],['B']]);
+ assert.ok(f.getSelected());assert.equal(f.getSelected().revision,1);
+ assert.ok(limpezaRows(f).every(row=>row.children.filter(x=>x.tag==='button').every(x=>!x.disabled&&x.attrs['data-e3-answer']===undefined)));
+});
+test('COR-LIMPEZA-01: legacy record without lifecycle capability has restored read-only grade and paste cannot mutate it',async()=>{
+ const f=progressiveFixture({count:13});await f.ready();
+ f.catalog.value=f.rows[0].id;await f.catalog.onchange();
+ assert.equal(f.mounted.controller.view().record.id,f.rows[0].id);
+ assert.deepEqual(limpezaSelected(f),[['A'],['A']]);
+ for(const row of limpezaRows(f))for(const b of row.children.filter(x=>x.tag==='button')){
+  assert.equal(b.disabled,true);b.onclick();
+ }
+ assert.deepEqual(limpezaSelected(f),[['A'],['A']]);
+ const paste=f.scoring.children[2].children[0],apply=f.scoring.children[3];
+ assert.equal(paste.disabled,true);assert.equal(apply.disabled,true);
+ paste.value='B B';await apply.handlers.click();assert.deepEqual(limpezaSelected(f),[['A'],['A']]);
+ assert.equal(f.requests.some(x=>x.method!=='GET'),false);
 });
