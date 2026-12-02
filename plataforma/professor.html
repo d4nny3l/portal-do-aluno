@@ -150,8 +150,11 @@ import('./salta-scan/channel.mjs').then(({launcher})=>{
   grant:()=>scanTeacherVerified&&!document.getElementById('appShell').hidden,
   check:async()=>{
    const response=await fetch(AUTH_API_URL+'/session',{credentials:'include',cache:'no-store'});
-   const body=await response.json().catch(()=>({}));
-   return response.ok&&body.authenticated===true;
+   if(response.status===401||response.status===403)return false;
+   if(!response.ok)throw new Error('Revalidação indisponível.');
+   const body=await response.json();
+   if(typeof body.authenticated!=='boolean')throw new Error('Resposta da sessão indisponível.');
+   return body.authenticated;
   }
  });
  teacherScanButton.disabled=false;

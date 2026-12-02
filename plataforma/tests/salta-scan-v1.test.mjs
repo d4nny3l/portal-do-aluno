@@ -61,3 +61,15 @@ test('filename is local and scanner loads no outbound routes, persistence, or th
   assert.doesNotMatch(src.join('\n'),/localStorage|sessionStorage|indexedDB|sendBeacon|new WebSocket|new XMLHttpRequest|https:\/\//);
   assert.match(src[3],/'noopener,noreferrer'/);assert.match(src[3],/history\.replaceState/);
 });
+test('detects all four stable synthetic document corners and qualifies the automatic shutter',()=>{
+  const p=sample(320,440,(x,y)=>{
+    const sheet=x>=35&&x<285&&y>=35&&y<405;
+    if(sheet&&x>=51&&x<=266&&(x-51)%23<11&&y>=65&&y<=363&&(y-65)%18<4)return [55,51,60];
+    return sheet?[248,246,239]:[50,48,57];
+  });
+  const result=inspect(p);
+  const corners=[[35/319,35/439],[285/319,35/439],[285/319,405/439],[35/319,405/439]];
+  assert.ok(result.confidence>=.7);
+  result.corners.forEach((point,i)=>assert.ok(Math.hypot(point[0]-corners[i][0],point[1]-corners[i][1])<.019));
+  assert.equal(decide(result,result.corners,4).stability,5);
+});

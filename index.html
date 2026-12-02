@@ -515,8 +515,8 @@ async function lookupStudent(event){
  }finally{if(window.turnstile&&studentTurnstileWidgetId!==null){window.turnstile.reset(studentTurnstileWidgetId);studentTurnstilePending=null;}button.disabled=false;buttonText.textContent='Consultar ficha';spinner.hidden=true;}
 }
 function clearStudent(){
- revokeStudentScan();
  studentLookupGeneration++;
+ revokeStudentScan();
  document.getElementById('studentDashboard').hidden=true;document.getElementById('studentNav').hidden=true;document.getElementById('noticeBellTop').hidden=true;
  document.getElementById('studentHeaderInfo').hidden=true;document.getElementById('studentAvatar').hidden=true;
  document.getElementById('studentCode').value='';

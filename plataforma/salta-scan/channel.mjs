@@ -35,7 +35,10 @@ export function launcher({ button, status, target, check, grant }) {
         next.postMessage({ type:'authorize', peer, challenge:data.challenge });
         status.textContent = '';
         reschedule(180000);
-      } catch { if (id === generation) revoke(); }
+      } catch {
+        // The last verified lease remains bounded; a transport error is not invalid auth.
+        if(id===generation && channel===next && handshaken)next.postMessage({type:'retry',peer,challenge:data.challenge});
+      }
       finally { checking = false; }
     };
     // A null return is normal with noopener; confirmation is the channel handshake.
@@ -50,7 +53,7 @@ export function launcher({ button, status, target, check, grant }) {
   button.addEventListener('click', open);
   return Object.freeze({ revoke });
 }
-export function scannerAccess(onAuthorize, onRevoke) {
+export function scannerAccess(onAuthorize, onRevoke, onRenewal) {
   const id = location.hash.slice(1);
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   if (!valid(id) || !globalThis.BroadcastChannel || window.opener || window.top !== window) return false;
@@ -66,8 +69,10 @@ export function scannerAccess(onAuthorize, onRevoke) {
   }
   channel.onmessage = ({ data }) => {
     if (data === 'revoke') { close(false); return; }
-    if (data?.type !== 'authorize' || closed || data.peer !== peer || data.challenge !== outstanding || !outstanding) return;
-    outstanding = null;
+    if (closed || data?.peer !== peer || data.challenge !== outstanding || !outstanding) return;
+    if (data.type === 'retry') { outstanding=null; if(active)onRenewal(false); return; }
+    if (data.type !== 'authorize') return;
+    outstanding = null; onRenewal(true);
     clearTimeout(timer);
     timer = setTimeout(close, 120000);
     if (!active) { active = true; onAuthorize(() => close()); }
@@ -77,7 +82,7 @@ export function scannerAccess(onAuthorize, onRevoke) {
     lastBeat=Date.now(); outstanding=key(); channel.postMessage({ type:'ping', peer, challenge:outstanding });
   };
   timer = setTimeout(close, 20000);
-  ping = setInterval(beat, 20000);
+  ping = setInterval(()=>{if(!active||Date.now()-lastBeat>=19000)beat();},3500);
   addEventListener('pagehide', close, { once: true });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) beat(); });
   beat();

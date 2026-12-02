@@ -16,6 +16,7 @@
 <p id="access" role="status">Abra o scanner pela Área do Aluno ou do Professor.</p>
 <section id="editor" hidden aria-label="Scanner">
 <p class="sub">As imagens ficam somente nesta sessão. Nada é enviado à SALTA.</p>
+<p id="lease" role="status" hidden>Não consegui revalidar a sessão. Volte à aba da SALTA se o aviso continuar. A sessão será encerrada se não for possível confirmar o acesso.</p>
 <div id="notice" role="status" aria-live="polite"></div>
 <section aria-labelledby="input-title">
 <h2 id="input-title">Capturar páginas</h2>
@@ -72,6 +73,7 @@
 <label>Qualidade JPG/PDF <select id="compression"><option value=".9">Alta</option><option value=".77">Equilibrada</option><option value=".58">Compacta</option></select></label>
 </div>
 <div class="row"><button id="prepare" type="button">Calcular tamanho</button><button id="download" type="button" hidden>Baixar</button><button id="share" type="button" hidden>Compartilhar</button><output id="bytes" aria-live="polite"></output></div>
+<section id="export-proof" hidden aria-labelledby="proof-title"><h3 id="proof-title">Prévia final</h3><ol id="export-pages"></ol></section>
 </section>
 <footer class="row"><button id="discard" type="button">Descartar páginas</button><button id="exit" type="button">Encerrar scanner</button></footer>
 </section>
