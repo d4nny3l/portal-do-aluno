@@ -10,10 +10,10 @@ on:
 permissions:
   contents: read
 jobs:
-  isolated-unit-and-browser:
+  scanner-browser:
     if: github.event.pull_request.head.ref == 'feat/salta-scan-v1-01'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,35 +22,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Verify scanner scope
+      - name: Verify scanner scope and scanner-specific unit tests
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           git diff --check "$BASE"...HEAD
           git diff --name-only "$BASE"...HEAD | awk '!/^(index\.html|plataforma\/professor\.html|plataforma\/salta-scan\/[^/]+|plataforma\/tests\/salta-scan-v1(-browser)?\.(test\.)?mjs|\.github\/workflows\/test-salta-scan-v1\.yml)$/ {bad=1; print "Out of scanner scope: "$0} END {exit bad}'
-      - name: Current scanner and unchanged runtime regressions
-        run: |
-          # These exact PR180 context tests are run unchanged at their valid historical SHA below.
-          node --test --test-skip-pattern='^(E3 historical exact successor and independent versioned academic assets|COR-LIMPEZA-01: independent current assets and immutable BIB/E3 transitive caches|P0-08B-03: V2/OMR pins include approved printed-title renderer; private controller stays protected)$' corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs
-          # The current permanent optical gate is also run unchanged in a separate job at the candidate.
-          node --test --test-skip-pattern='^(E3-03 CI context: exact PR HEAD, repository, branch and base; predecessor contexts rejected|legitimate post-squash non-OMR checkout passes permanent integrity, not historical authorization)$' corretor/v2/scan-safe/tests/*.test.mjs
-      - name: Historical exact PR180 context at the audited SHA
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/salta-pr180-history" e9ad2b060b38da3388f0274069481f03e4dbee54
-          cd "$RUNNER_TEMP/salta-pr180-history"
-          node --test --test-name-pattern='^(E3 historical exact successor and independent versioned academic assets|COR-LIMPEZA-01: independent current assets and immutable BIB/E3 transitive caches|P0-08B-03: V2/OMR pins include approved printed-title renderer; private controller stays protected|E3-03 CI context: exact PR HEAD, repository, branch and base; predecessor contexts rejected)$' plataforma/tests/design-salta-09.test.mjs plataforma/tests/piloto-avaliacoes-isolado.test.mjs corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs
+          node --test plataforma/tests/salta-scan-v1.test.mjs
       - name: Install isolated synthetic browser harness
         run: |
-          sudo apt-get update
-          sudo apt-get install -y poppler-utils
+          if ! command -v pdftoppm >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
           mkdir -p "$RUNNER_TEMP/salta-playwright"
           npm install --prefix "$RUNNER_TEMP/salta-playwright" --no-audit --no-fund --no-package-lock playwright@1.51.1
           "$RUNNER_TEMP/salta-playwright/node_modules/.bin/playwright" install --with-deps chromium webkit
       - name: Real portal entry, isolated synthetic auth/camera, Chromium and WebKit
         run: SALTA_PLAYWRIGHT="$RUNNER_TEMP/salta-playwright/node_modules/playwright" node plataforma/tests/salta-scan-v1-browser.mjs
-  permanent-integrity:
+  full-unchanged-regressions:
     if: github.event.pull_request.head.ref == 'feat/salta-scan-v1-01'
     runs-on: ubuntu-24.04
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,5 +52,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Apply unchanged permanent optical integrity assertion to the candidate
-        run: node --test --test-name-pattern='^legitimate post-squash non-OMR checkout passes permanent integrity, not historical authorization$' corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs
+      - name: SALTA current modules and Corretor
+        run: node --test corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs
+      - name: Scan Safe and unchanged optical integrity guard
+        if: always()
+        run: node --test corretor/v2/scan-safe/tests/*.test.mjs
