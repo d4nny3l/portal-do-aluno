@@ -58,40 +58,6 @@ for(const [kind,engine] of [['chromium',chromium],['webkit',webkit]]){
     const ctx=await browser.newContext({viewport:{width:390,height:840},acceptDownloads:true,serviceWorkers:'block'});
     let verifiedTeacher=true, validStudent=true, uncertainTeacher=false, delayTeacher=false;
     const extraneous=[];
-    await ctx.addInitScript(() => {
-      Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{
-        if(!window.__scanCamera)throw new DOMException('Fixture','NotAllowedError');
-        if(window.__scanHoldPermission)await new Promise(resolve=>{window.__scanReleasePermission=resolve;});
-        const canvas=document.createElement('canvas');canvas.width=320;canvas.height=440;
-        const g=canvas.getContext('2d'),paint=()=>{
-          g.fillStyle='#323039';g.fillRect(0,0,320,440);
-          g.fillStyle='#f8f6ef';g.fillRect(35,35,250,370);
-          g.fillStyle='#37333c';
-          for(let y=65;y<=360;y+=18){
-            for(let x=51;x<=255;x+=23)g.fillRect(x,y,11,4);
-            g.fillText('SALTA 01234',58,y+10);
-          }
-        };
-        paint(); const stream=canvas.captureStream(24),track=stream.getVideoTracks()[0],timer=setInterval(paint,35);
-        window.__scanTrack=track;
-        const stop=track.stop.bind(track);track.stop=()=>{clearInterval(timer);stop();};
-        return stream;
-      },configurable:true});
-      const post=Worker.prototype.postMessage;
-      Worker.prototype.postMessage=function(...args){
-        if(window.__scanHold && args[0]?.task==='inspect'){
-          window.__scanHold=false;
-          window.__scanResume=()=>{
-            window.__scanResume=null;
-            this.dispatchEvent(new MessageEvent('message',{data:{id:args[0].id,result:{
-              corners:[[.20,.17],[.81,.18],[.82,.85],[.21,.84]],confidence:.92,brightness:.92,shadow:.02,sharpness:.13
-            }}}));
-          };
-          return;
-        }
-        return post.apply(this,args);
-      };
-    });
     await ctx.route('**/*',async route=>{
       const req=route.request(), url=new URL(req.url());
       if(url.origin===origin)return route.continue();
@@ -115,6 +81,43 @@ for(const [kind,engine] of [['chromium',chromium],['webkit',webkit]]){
     const teacher=await ctx.newPage();await teacher.goto(origin+'/plataforma/professor.html');
     await visible(teacher,'saltaTeacherScan');delayTeacher=true;
     const one=await open(teacher,'saltaTeacherScan');delayTeacher=false;
+    await one.evaluate(() => {
+      const getUserMedia=async()=>{
+        if(!window.__scanCamera)throw new DOMException('Fixture','NotAllowedError');
+        if(window.__scanHoldPermission)await new Promise(resolve=>{window.__scanReleasePermission=resolve;});
+        const canvas=document.createElement('canvas');canvas.width=320;canvas.height=440;
+        const g=canvas.getContext('2d'),paint=()=>{
+          g.fillStyle='#323039';g.fillRect(0,0,320,440);
+          g.fillStyle='#f8f6ef';g.fillRect(35,35,250,370);
+          g.fillStyle='#37333c';
+          for(let y=65;y<=360;y+=18){
+            for(let x=51;x<=255;x+=23)g.fillRect(x,y,11,4);
+            g.fillText('SALTA 01234',58,y+10);
+          }
+        };
+        paint(); const stream=canvas.captureStream(24),track=stream.getVideoTracks()[0],timer=setInterval(paint,35);
+        window.__scanTrack=track;
+        const stop=track.stop.bind(track);track.stop=()=>{clearInterval(timer);stop();};
+        return stream;
+      };
+      Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia},configurable:true});
+      if(navigator.mediaDevices.getUserMedia!==getUserMedia)throw Error('Synthetic camera fixture was not installed');
+      const post=Worker.prototype.postMessage;
+      Worker.prototype.postMessage=function(...args){
+        if(window.__scanHold && args[0]?.task==='inspect'){
+          window.__scanHold=false;
+          window.__scanResume=()=>{
+            window.__scanResume=null;
+            this.dispatchEvent(new MessageEvent('message',{data:{id:args[0].id,result:{
+              corners:[[.20,.17],[.81,.18],[.82,.85],[.21,.84]],confidence:.92,brightness:.92,shadow:.02,sharpness:.13
+            }}}));
+          };
+          return;
+        }
+        return post.apply(this,args);
+      };
+    });
+    console.log(kind+': authenticated scanner/slow handoff and synthetic camera fixture confirmed.');
     const requests=[];one.on('request',req=>requests.push({url:req.url(),method:req.method(),body:req.postData()}));
     const storage=page=>page.evaluate(async()=>{
       const snapshot=s=>Object.keys(s).sort().map(k=>[k,s.getItem(k)]);
@@ -139,6 +142,7 @@ for(const [kind,engine] of [['chromium',chromium],['webkit',webkit]]){
     await poll(one,()=>window.__scanTrack?.readyState==='ended'&&document.querySelector('video').srcObject===null);
     await one.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});
     await hidden(one,'camera-view');
+    console.log(kind+': late camera permission cleanup confirmed.');
     await click(one,'camera');await poll(one,()=>document.querySelector('video').readyState>=2,12000);
     await click(one,'capture');await one.locator('#pages li').first().waitFor();await idle(one);
     await click(one,'camera');await poll(one,()=>window.__scanTrack.readyState==='ended');
@@ -148,6 +152,7 @@ for(const [kind,engine] of [['chromium',chromium],['webkit',webkit]]){
     await one.locator('#pages li').first().waitFor({timeout:18000});await idle(one);
     await one.waitForTimeout(1900);assert.equal(await one.locator('#pages li').count(),1,'automatic shutter must not duplicate a stationary sheet');
     await one.locator('#automatic').uncheck();await click(one,'camera');await click(one,'remove');
+    console.log(kind+': manual and automatic synthetic shutter, repeat suppression confirmed.');
     const a=await png(one,'#603398'),b=await png(one,'#bd2b36');
     await one.locator('#files').setInputFiles([{name:'DOCUMENT-CANARY-123.png',mimeType:'image/png',buffer:a},{name:'blue.png',mimeType:'image/png',buffer:b}]);
     await one.locator('#pages li').nth(1).waitFor();await idle(one);
