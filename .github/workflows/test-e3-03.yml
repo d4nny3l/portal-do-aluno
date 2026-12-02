@@ -27,9 +27,9 @@ jobs:
       - run: node --test assessments-service/tests/build.test.mjs assessments-service/tests/multi-key.test.mjs plataforma/tests/multi-key-private.test.mjs assessments-service/tests/lifecycle-d1.integration.mjs
       - name: Chromium and WebKit — real UI, encrypted backend and independent authenticated sessions
         run: |
-          npm install --no-save --no-package-lock --ignore-scripts playwright@1.65.1
-          npx playwright install --with-deps chromium webkit
-          node assessments-service/tests/multi-key-browser.mjs
+          npm install --prefix "$RUNNER_TEMP/salta-e303-browser" --no-save --no-package-lock --ignore-scripts playwright@1.65.1
+          node "$RUNNER_TEMP/salta-e303-browser/node_modules/playwright/cli.js" install --with-deps chromium webkit
+          SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-e303-browser/node_modules/playwright/index.mjs" node assessments-service/tests/multi-key-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

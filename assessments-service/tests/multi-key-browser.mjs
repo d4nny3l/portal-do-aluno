@@ -1,4 +1,4 @@
-import {chromium,webkit} from 'playwright';
+const {chromium,webkit}=await import(process.env.SALTA_PLAYWRIGHT_MODULE||'playwright');
 import {harness} from './helpers.mjs';
 import {readFileSync,existsSync,writeFileSync,mkdirSync} from 'node:fs';
 import {resolve,extname} from 'node:path';

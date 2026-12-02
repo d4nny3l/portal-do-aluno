@@ -13,14 +13,14 @@ const historical='65875ce5716bf6164c5b5bfd43545845372a82e2';
 const self='scripts/verify-e3-03-scope.mjs';
 const pins=Object.freeze(/* PINS */{
   ".github/workflows/test-assessments-embedded.yml": "2f45fd8862624137fe39e6b342589c8438883493",
-  ".github/workflows/test-e3-03.yml": "6b55e8483c09e4884a44ff18cd5759b5f977c9bc",
+  ".github/workflows/test-e3-03.yml": "aaab9c521f215f11a1ef679af37246e4c50701b0",
   "assessments-service/build.mjs": "9679167a8211307ebc33ceb7088538e50331f523",
   "assessments-service/definition.mjs": "5d6e66d9f60773b080e5348b7f32d929c5527c39",
   "assessments-service/dependencies.json": "4e3f146a44b09ad78e32609df52d13d258b5c795",
   "assessments-service/integrity.mjs": "72c06e1b69ec42f04f26eb280287aa59e2c51266",
   "assessments-service/tests/build.test.mjs": "3554555c2765cddcb5bdea968f39765dda62105c",
   "assessments-service/tests/lifecycle-d1.integration.mjs": "09ce18615b82a9e9d05046b508fa3086abb4953d",
-  "assessments-service/tests/multi-key-browser.mjs": "965575424d29c47362a032378d275b86f08452f4",
+  "assessments-service/tests/multi-key-browser.mjs": "a9cf519e140cdb013fcd62b06cf8a906cbb04b44",
   "assessments-service/tests/multi-key.test.mjs": "3a0c4257c9411e66b96d2a843ba35717fb567c86",
   "assessments-service/worker.mjs": "60b038c66caa5860844886c2fe7d13032b749b00",
   "corretor/v2/assessments/key-set.mjs": "3dd609282297284d1b296b8d24659521ebbe3a95",
@@ -34,7 +34,7 @@ const pins=Object.freeze(/* PINS */{
   "plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs": "c55a32fcb5670da4fc6924c0f41d4bd7ddf23c83",
   "plataforma/tests/design-salta-09.test.mjs": "95c5ee91d41763cca22ac370c23f08fc0254c1e4",
   "plataforma/tests/multi-key-private.test.mjs": "a917cea00d5265ad1ed5f4232288b8e3f3ced425",
-  "plataforma/tests/piloto-avaliacoes-isolado.test.mjs": "2c78a08468dd3b6ccde5c1b53fe3393e83bb0235",
+  "plataforma/tests/piloto-avaliacoes-isolado.test.mjs": "7f69e1e299f8f9ed81181d62cad737a4bff776cd",
   "scripts/verify-correction-local-scope.mjs": "487c9b95a980e42b829feb73fc4680549baa1151"
 });
 export function isE303(){try{if(git('rev-parse','HEAD')===E303_BASE)return false;execFileSync('git',['merge-base','--is-ancestor',E303_BASE,'HEAD'],{cwd:root,stdio:'ignore'});return true}catch{return false}}
