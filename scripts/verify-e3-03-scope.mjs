@@ -35,7 +35,7 @@ const pins=Object.freeze(/* PINS */{
   "plataforma/tests/multi-key-private.test.mjs": "a917cea00d5265ad1ed5f4232288b8e3f3ced425",
   "scripts/verify-correction-local-scope.mjs": "6409a0190d7e438ba45711f29a72657801c71f63"
 });
-export function isE303(){try{return git('rev-parse','HEAD')!==E303_BASE&&execFileSync('git',['merge-base','--is-ancestor',E303_BASE,'HEAD'],{cwd:root,stdio:'ignore'})!==null}catch{return false}}
+export function isE303(){try{if(git('rev-parse','HEAD')===E303_BASE)return false;execFileSync('git',['merge-base','--is-ancestor',E303_BASE,'HEAD'],{cwd:root,stdio:'ignore'});return true}catch{return false}}
 export function assertE303Context(e){assert.equal(e?.repository?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.head?.ref,'codex/cor-e3-03');assert.equal(e?.pull_request?.head?.repo?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.base?.repo?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.base?.ref,'main');assert.equal(e?.pull_request?.base?.sha,E303_BASE);assert.equal(e?.pull_request?.head?.sha,git('rev-parse','HEAD'));}
 export function verifyE303Matrix(matrix){
  const before=JSON.parse(git('show',E303_BASE+':assessments-service/dependencies.json')),after=structuredClone(matrix);
