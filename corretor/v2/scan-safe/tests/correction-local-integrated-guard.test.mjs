@@ -324,7 +324,7 @@ test('COR-E3-02-REC all materialized paths, untouched BIB/E3 paths and self-guar
  }
 });
 
-test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, FIX03 exact 17 paths and clean checkout',()=>{
+test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, FIX04 exact 17 paths and clean checkout',()=>{
  const l=baseline.limpeza;assert.ok(l);assert.equal(assertLimpezaEvidence(l),true);
  const ev={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:LIMPEZA_PR,head:{ref:'fix/cor-limpeza-01',sha:l.headSha,repo:{full_name:'d4nny3l/portal-do-aluno'}},base:{ref:'main',sha:LIMPEZA_BASE,repo:{full_name:'d4nny3l/portal-do-aluno'}}}};
  assert.equal(assertLimpezaContext(ev,l.headSha),true);
@@ -341,12 +341,19 @@ test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, FIX03 exa
  const samePaths=(actual,expected)=>assert.deepEqual([...actual].sort(),[...expected].sort());
  const fix03Increment=['scripts/verify-cor-limpeza-browser.mjs','corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs','scripts/verify-correction-local-scope.mjs'];
  assert.equal(l.delta.length,17);assert.equal(l.fromPrevious.length,3);
- samePaths(l.delta,fix02Paths);samePaths(l.fromPrevious,fix03Increment);
+ const fix04Increment=['scripts/verify-cor-limpeza-browser.mjs','corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs','scripts/verify-correction-local-scope.mjs'];
+ samePaths(l.delta,fix02Paths);samePaths(l.fromPrevious,fix04Increment);
+ assert.equal(l.fix03Delta.length,17);assert.equal(l.fix03FromFix02.length,3);
+ samePaths(l.fix03Delta,fix02Paths);samePaths(l.fix03FromFix02,fix03Increment);
+ assert.equal(l.previousParents,'b02c6d02422611e1ef5b59f22be2c225453cddae 9acfa0b57d961c27f6fd26c667973b20fbd820c1');
+ assert.equal(l.previousTree,'38cf994cf7301d55e48903967ac1eda2ce75b406');
+ assert.equal(l.previousGuard,'61e8d8383445868b70cfcd1f54f8e5b8a6b04287');
+ assert.equal(l.fix03Runner,'44d8ab2a61412a74bc486988087aac75f16df12c');
  assert.equal(l.fix02Delta.length,17);assert.equal(l.fix02FromFix01.length,7);
  samePaths(l.fix02Delta,fix02Paths);samePaths(l.fix02FromFix01,fix02Increment);
- assert.equal(l.previousParents,'9acfa0b57d961c27f6fd26c667973b20fbd820c1 f42c276258a8436e03366619a6386d7e82a4059e');
- assert.equal(l.previousTree,'0bd114ad46b245b19fbedbd70d5585264bb13f3a');
- assert.equal(l.previousGuard,'b4f0985d5b429901340c045171d0b74658a807d4');
+ assert.equal(l.fix02Parents,'9acfa0b57d961c27f6fd26c667973b20fbd820c1 f42c276258a8436e03366619a6386d7e82a4059e');
+ assert.equal(l.fix02Tree,'0bd114ad46b245b19fbedbd70d5585264bb13f3a');
+ assert.equal(l.fix02Guard,'b4f0985d5b429901340c045171d0b74658a807d4');
  assert.equal(l.fix01Delta.length,15);assert.equal(l.fix01FromInitial.length,5);
  samePaths(l.fix01Delta,fix01Paths);samePaths(l.fix01FromInitial,fix01Increment);
  assert.equal(l.fix01Parents,'f42c276258a8436e03366619a6386d7e82a4059e 001f9b0c5a09b7d57c95ccec0ba8ecbd1f7595da');
@@ -371,6 +378,10 @@ test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, FIX03 exa
   x=>x.fromPrevious=x.fromPrevious.filter(p=>p!=='scripts/verify-cor-limpeza-browser.mjs'),
   x=>x.fromPrevious=x.fromPrevious.map(p=>p==='scripts/verify-cor-limpeza-browser.mjs'?'plataforma/avaliacoes-biblioteca.mjs':p),
   x=>x.fromPrevious=x.fromPrevious.map(p=>p==='corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs'?'scripts/verify-direct-pdf-mobile.mjs':p),
+  x=>x.fix02Parents='bad',x=>x.fix02Tree='0'.repeat(40),x=>x.fix02Guard='0'.repeat(40),
+  x=>x.fix03Delta.pop(),x=>x.fix03FromFix02.pop(),x=>x.fix03Delta[0]=x.fix03Delta[1],x=>x.fix03FromFix02[0]=x.fix03FromFix02[1],
+  x=>x.fix03FromFix02=x.fix03FromFix02.map(p=>p==='scripts/verify-cor-limpeza-browser.mjs'?'plataforma/avaliacoes-biblioteca.mjs':p),
+  x=>x.fix03Runner='0'.repeat(40),
   x=>x.dirty.push('a'),x=>x.staged.push('a'),x=>x.untracked.push('a'),x=>x.head.extra='bad'
  ]){const x=structuredClone(l);mutate(x);assert.throws(()=>assertLimpezaEvidence(x),/COR-LIMPEZA-01/);}
  for(const p of Object.keys(l.head))for(const slot of ['head','index','worktree']){

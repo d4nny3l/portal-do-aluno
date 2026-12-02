@@ -10,6 +10,7 @@ import {createTemplate} from '../corretor/v2/omr/template.mjs';
 import {createCardManifest,DEFAULT_CARD_HEADER} from '../corretor/v2/omr/render.mjs';
 import {createLibraryPlan} from '../plataforma/avaliacoes-biblioteca.mjs';
 import {definitionFromLocalPlan} from '../corretor/v2/assessments/private-contract-adapter.mjs';
+import {validateDefinition,exact,uuid} from '../assessments-service/definition.mjs';
 const reconciled=true;
 verifyLimpezaScope();
 const head=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
@@ -83,11 +84,18 @@ for(const engine of [chromium,webkit]){
   const prefix=out+'/'+engine.name()+'-'+width;
   let syntheticSelectionId=null;
   let capability=true,failNextPage=false;
-  const records=new Map([[privateRecord.id,privateRecord]]),selectionRecords=new Map();
+  const records=new Map([[privateRecord.id,privateRecord]]),selectionRecords=new Map(),issuedWrites=new Map(),receipts=new Map();
   const v3Model=make({counts:[20],types:['A-E'],h:{...header(),title:rows[0].title}}),v3=createLibraryPlan(planArgs(v3Model));
   const v3Record={...catalogRecord(rows[0],v3Model),definition:v3.definition};records.set(v3Record.id,v3Record);
   const archivedModel=make({counts:[20],types:['C-E'],h:{...header(),title:rows[1].title}});
   const archived={...catalogRecord(rows[1],archivedModel),archived:true,status:'archived'};records.set(archived.id,archived);
+  // Real service orders metadata by id, includes saved revisions and limits pages to ten.
+  // Keep all thirteen original projections; derive metadata for actual records from their definition.
+  const catalogRows=()=>{
+   const projected=new Map(rows.map(row=>[row.id,row]));
+   for(const r of records.values())projected.set(r.id,{id:r.id,revision:r.revision,state:r.archived?'archived':'active',...grant,title:r.definition.title,subject:r.definition.subject,className:r.definition.manifest.header?.className??'',totalUnits:r.totalUnits,scoreScale:r.scoreScale});
+   return [...projected.values()].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+  };
   try{
    await c.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url());
@@ -106,10 +114,22 @@ for(const engine of [chromium,webkit]){
      }
      if(req.method()==='PUT'&&/^\/assessments\/v1\/assessments\/[^/]+$/.test(u.pathname)){
       const body=req.postDataJSON(),id=u.pathname.split('/').at(-1),prior=records.get(id);
-      assert.ok(capability&&!prior?.archived);assert.equal(body.expectedRevision,prior?.revision||0);
-      const record={id,revision:(prior?.revision||0)+1,definition:body.definition,manifestHash:body.definition.manifest.contentHash,scoreScale:10000,totalUnits:body.definition.blocks.reduce((sum,b)=>sum+BigInt(b.valueUnits),0n).toString(),status:body.status,archived:false,...grant};
+      assert.ok(capability&&!prior?.archived);
+      exact(body,['requestId','expectedRevision','institutionId','classId','periodId','status','definition','lifecycleVersion']);
+      assert.ok(uuid(id)&&uuid(body.requestId));assert.equal(body.lifecycleVersion,'salta-assessment-lifecycle-v1');
+      assert.ok(Object.keys(grant).every(k=>body[k]===grant[k]),'authorized synthetic write scope');
+      if(issuedWrites.has(body.requestId)){
+       const previous=issuedWrites.get(body.requestId);assert.equal(previous.id,id);assert.deepEqual(previous.body,body);
+       return route.fulfill({status:201,json:receipts.get(body.requestId),headers});
+      }
+      assert.equal(body.expectedRevision,prior?.revision||0);assert.equal(body.status,'issued');
+      assert.ok(body.definition.date,'issued revision requires date');
+      const checked=validateDefinition(body.definition);
+      const record={id,revision:(prior?.revision||0)+1,definition:checked.definition,manifestHash:checked.definition.manifest.contentHash,scoreScale:checked.scoreScale,totalUnits:checked.totalUnits,status:body.status,archived:false,...grant};
       assert.equal(record.definition.schemaVersion,'salta-assessment-definition-v3');records.set(id,record);
-      return route.fulfill({json:{ok:true,id,revision:record.revision,manifestHash:record.manifestHash},headers});
+      const receipt={ok:true,id,revision:record.revision,manifestHash:record.manifestHash};
+      issuedWrites.set(body.requestId,{id,body:structuredClone(body)});receipts.set(body.requestId,receipt);
+      return route.fulfill({status:201,json:receipt,headers});
      }
      if(req.method()!=='GET'){rec.errors.push('unexpected write '+u.pathname);return route.abort();}
      let data;
@@ -118,9 +138,15 @@ for(const engine of [chromium,webkit]){
      else if(u.pathname==='/assessments/v1/grants')data={grants:[grant]};
      else if(u.pathname==='/assessments/v1/assessments'){
       assert.ok(Object.keys(grant).every(k=>u.searchParams.get(k)===grant[k]),'synthetic BIB scope');
-      const after=u.searchParams.get('after');assert.ok(after===null||after===rows[9].id,'unexpected cursor');
+      const after=u.searchParams.get('after'),ordered=catalogRows();
+      assert.ok(after===null||ordered.some(r=>r.id===after),'unexpected cursor');
       if(after&&failNextPage)return route.fulfill({status:503,json:{code:'private_backend_unavailable'},headers});
-      data=after?{assessments:rows.slice(10),nextCursor:null}:{assessments:rows.slice(0,10),nextCursor:rows[9].id};
+      const remaining=ordered.filter(r=>after===null||r.id>after),page=remaining.slice(0,10);
+      data={assessments:page,nextCursor:remaining.length>10?page[9].id:null};
+     }else if(/^\/assessments\/v1\/assessments\/[^/]+\/revisions\/\d+$/.test(u.pathname)){
+      const [, , , ,id,,revision]=u.pathname.split('/'),record=records.get(id);
+      assert.ok(record&&record.revision===Number(revision),'immutable revision readback must match requested revision');
+      data={record};
      }else if(/^\/assessments\/v1\/assessments\/[^/]+$/.test(u.pathname)&&records.has(u.pathname.split('/').at(-1)))data={record:records.get(u.pathname.split('/').at(-1))};
      else if(/^\/assessments\/v1\/selections\/[^/]+$/.test(u.pathname)&&selectionRecords.has(u.pathname.split('/').at(-1))){const id=u.pathname.split('/').at(-1);data={selectionId:id,record:selectionRecords.get(id)};}
      else {rec.errors.push('unexpected private route '+u.pathname);return route.abort();}
@@ -473,21 +499,62 @@ for(const engine of [chromium,webkit]){
    const choiceNames=async n=>answersGrid.locator('.e3-key-question').nth(n-1).locator('button').allTextContents();
    assert.deepEqual(await choiceNames(1),['A','B','C','D']);assert.deepEqual(await choiceNames(9),['A','B','C','D','E']);assert.deepEqual(await choiceNames(15),['C','E']);
    assert.equal(await answersGrid.locator('[data-e3-answer]').count(),0);
-   await p.locator('#scoreFormatSelect').selectOption('2');
+   // Exercise an actual change, not selecting the already-default precision.
+   await p.locator('#scoreFormatSelect').selectOption('1');await p.locator('#scoreFormatSelect').selectOption('2');
    for(const [i,value] of ['4','3','3'].entries())await p.locator('#savedAssessments .library-scoring input').nth(i).fill(value);
    const key=Array.from({length:20},(_,i)=>String(i+1)+' '+(i<14?'A':'C')).join('\n');
    await p.locator('#savedAssessments .library-answers textarea').fill(key);await btn('Aplicar gabarito').click();
    assert.equal(await answersGrid.locator('[aria-pressed=true]').count(),20);
    await answer(1,'B').click();assert.equal(await answer(1,'B').getAttribute('aria-pressed'),'true');await answer(1,'B').click();assert.equal(await answersGrid.locator('[aria-pressed=true]').count(),19);await answer(1,'A').click();
    await p.screenshot({path:prefix+'-new20.png',fullPage:true});
+   // IMP08: original authenticated FIX03 artifact showed a blank date and no PUT.
+   // Preserve the client-side rejection as a negative control, then supply the required input.
+   const dateInput=p.locator('#assessmentDate'),syntheticDate='2026-11-20';
+   assert.equal(await dateInput.inputValue(),'');
+   const beforeInvalid=rec.requests.length;
+   await btn('Salvar avaliação').click();
+   await p.getByText('A data é obrigatória antes de emitir.',{exact:true}).waitFor({state:'visible'});
+   assert.equal(rec.requests.length,beforeInvalid,'missing date must reject before any backend request');
+   assert.equal(await p.locator('#answerKey').evaluate(e=>e.readOnly),false);
+   await p.screenshot({path:prefix+'-missing-date-rejected.png',fullPage:true});
+   await dateInput.fill(syntheticDate);assert.equal(await dateInput.inputValue(),syntheticDate);
+   assert.equal(await answersGrid.locator('[aria-pressed=true]').count(),20);
+   assert.equal(await btn('Salvar avaliação').isEnabled(),true);
    const beforeSave=rec.requests.length;await btn('Salvar avaliação').click();
    await p.waitForFunction(()=>document.querySelector('#answerKey').readOnly&&document.querySelector('#assessmentTitle').value==='Nova sintética 20');
    const saved=[...records.values()].find(r=>r.definition.title==='Nova sintética 20');assert.ok(saved);assert.equal(saved.definition.answers.length,20);assert.equal(saved.definition.display.scoreDecimals,2);assert.equal(saved.totalUnits,'100000');assert.equal(saved.definition.answers[0].correct,'A');
-   assert.equal(rec.requests.slice(beforeSave).filter(r=>r.method==='PUT').length,1);
-   await btn('Nova avaliação').click();await cat.selectOption(saved.id);
+   assert.equal(saved.definition.date,syntheticDate);assert.equal(saved.revision,1);assert.equal(saved.status,'issued');
+   assert.deepEqual(saved.definition.blocks.map(b=>b.valueUnits),['40000','30000','30000']);
+   assert.deepEqual(saved.definition.answers.map(a=>a.correct),Array.from({length:20},(_,i)=>i<14?'A':'C'));
+   const saveTrace=rec.requests.slice(beforeSave).filter(r=>r.method!=='OPTIONS');
+   assert.equal(saveTrace.filter(r=>r.method==='PUT').length,1);
+   assert.deepEqual(saveTrace.map(r=>[r.method,r.path]),[['PUT','/assessments/v1/assessments/'+saved.id],['GET','/assessments/v1/assessments/'+saved.id+'/revisions/1'],['POST','/assessments/v1/selections'],['GET','/assessments/v1/selections/'+syntheticSelectionId]]);
+   assert.equal(selectionRecords.get(syntheticSelectionId),saved);
+   assert.equal(issuedWrites.size,1);
+   const write=[...issuedWrites.values()][0];assert.equal(write.id,saved.id);assert.equal(write.body.expectedRevision,0);
+   assert.deepEqual(receipts.get(write.body.requestId),{ok:true,id:saved.id,revision:1,manifestHash:saved.manifestHash});
+   await p.screenshot({path:prefix+'-saved20.png',fullPage:true});
+   await btn('Nova avaliação').click();
+   // Fresh authenticated catalog, not just local insertion by rememberRecordMetadata.
+   const beforeReopen=rec.requests.length;cat=await reloadCatalog();
+   await btn('Carregar mais avaliações').click();
+   await p.waitForFunction(()=>document.querySelector('#savedAssessments select[aria-label="Minhas avaliações"]').options.length===15);
+   assert.equal(await cat.locator('option').count(),15);
+   assert.equal(await cat.locator('option').filter({hasText:'Nova sintética 20'}).count(),1);
+   assert.equal(await btn('Carregar mais avaliações').isHidden(),true);
+   await cat.selectOption(saved.id);
    await p.waitForFunction(()=>document.querySelector('#answerKey').readOnly&&document.querySelector('#assessmentTitle').value==='Nova sintética 20');
    await layout(20);assert.equal(await answersGrid.locator('[aria-pressed=true]').count(),20);assert.equal(await answersGrid.locator('[data-e3-answer]').count(),0);
-   rec.proofs.newV3SaveReopen={revision:saved.revision,schema:saved.definition.schemaVersion,answers:20,totalUnits:saved.totalUnits,scoreDecimals:2};
+   assert.equal(await dateInput.inputValue(),syntheticDate);
+   assert.equal(await p.locator('#scoreFormatSelect').inputValue(),'2');
+   assert.deepEqual(await answersGrid.locator('[aria-pressed=true]').allTextContents(),Array.from({length:20},(_,i)=>i<14?'A':'C'));
+   const reopenTrace=rec.requests.slice(beforeReopen).filter(r=>r.method!=='OPTIONS');
+   assert.equal(reopenTrace.filter(r=>r.method==='GET'&&r.path==='/assessments/v1/assessments').length,2);
+   assert.equal(reopenTrace.filter(r=>r.method==='GET'&&r.path==='/assessments/v1/assessments/'+saved.id).length,1);
+   assert.equal(reopenTrace.filter(r=>r.method==='PUT').length,0);
+   assert.equal(selectionRecords.get(syntheticSelectionId),saved);
+   rec.proofs.newV3SaveReopen={revision:saved.revision,schema:saved.definition.schemaVersion,answers:20,totalUnits:saved.totalUnits,scoreDecimals:2,date:syntheticDate,missingDateBlocked:true,receiptVerified:true,immutableRevisionReadback:true,catalogItems:14,saveTrace,reopenTrace};
+   await p.screenshot({path:prefix+'-reopened20.png',fullPage:true});
    await btn('Nova avaliação').click();await p.locator('#assessmentTitle').fill('Máximo sintético');await p.locator('#assessmentSubject').fill('Matemática');
    if(!await p.locator('#identitySettings').evaluate(e=>e.open))await click('#identitySettings summary');await p.locator('#identityMode').selectOption('none');
    for(const [type,count,label] of [['A-D',40,'AD'],['A-E',40,'AE'],['C-E',40,'CE'],['CDU',30,'CDU']]){
@@ -505,5 +572,5 @@ for(const engine of [chromium,webkit]){
 }
 writeFileSync(out+'/browser.json',JSON.stringify(report,null,2));
 assert.equal(report.cases.length,6);assert.equal(report.blockedExternalRequests,0);assert.deepEqual(report.failures,[]);
-assert.ok(report.cases.every(c=>c.proofs.bibProgressive?.selectionVerified&&c.proofs.bibProgressive.total===13&&c.proofs.requestsPerCard===0&&c.proofs.fileChooser?.realWorker&&c.proofs.new20Layout?.rows===20&&c.proofs.max150Layout?.rows===150&&c.proofs.newV3SaveReopen?.answers===20&&c.proofs.archivedReadOnly&&c.proofs.noLifecycleReadOnlyAndImportBlocked&&c.proofs.catalogRecovery&&c.proofs.explicitDiscard?.cancelPreserved&&c.proofs.explicitDiscard?.confirmedDiscard&&c.proofs.explicitDiscard?.localKeysAfterReload===0&&c.proofs.explicitDiscard?.catalogItems===10&&c.proofs.explicitDiscard?.writeRequests===0));
+assert.ok(report.cases.every(c=>c.proofs.bibProgressive?.selectionVerified&&c.proofs.bibProgressive.total===13&&c.proofs.requestsPerCard===0&&c.proofs.fileChooser?.realWorker&&c.proofs.new20Layout?.rows===20&&c.proofs.max150Layout?.rows===150&&c.proofs.newV3SaveReopen?.answers===20&&c.proofs.newV3SaveReopen?.missingDateBlocked&&c.proofs.newV3SaveReopen?.receiptVerified&&c.proofs.newV3SaveReopen?.immutableRevisionReadback&&c.proofs.newV3SaveReopen?.catalogItems===14&&c.proofs.archivedReadOnly&&c.proofs.noLifecycleReadOnlyAndImportBlocked&&c.proofs.catalogRecovery&&c.proofs.explicitDiscard?.cancelPreserved&&c.proofs.explicitDiscard?.confirmedDiscard&&c.proofs.explicitDiscard?.localKeysAfterReload===0&&c.proofs.explicitDiscard?.catalogItems===10&&c.proofs.explicitDiscard?.writeRequests===0));
 console.log('COR-LIMPEZA-01 real editor / chooser / capture integration PASS',head);
