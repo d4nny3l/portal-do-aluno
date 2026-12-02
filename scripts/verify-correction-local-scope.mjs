@@ -388,23 +388,27 @@ export function verifyE3ReconciledScope(event=process.env.GITHUB_EVENT_NAME==='p
 
 // COR-LIMPEZA-01: separate exact nominal successor, never an expanded #177 classifier.
 // An empty identity commit was necessary because GitHub rejects a PR with no commits.
-// It has the published tree exactly; the candidate is its sole child.
+// It has the published tree exactly; FIX01 is the sole child of the authenticated first candidate.
 export const LIMPEZA_BASE='91980b585bcdf374924617154276abd578de99f2';
 export const LIMPEZA_PR=178;
 const limpezaBranch='fix/cor-limpeza-01',limpezaAnchor='409a95272991b0d304a38fe605633934639a0f41';
 const limpezaRec='1443b67a05b8f02c2cb8ab4eafd8c8af4627bb85',limpezaPublishedTree='f18b53e582f29c255f2b7bcf2b923f02af056314';
+const limpezaPrevious='001f9b0c5a09b7d57c95ccec0ba8ecbd1f7595da',limpezaPreviousTree='130b13237b6d81544b5fe382407ed478dae616e8',limpezaPreviousGuard='f114e35986e1aaffa8efea55f0f6f361d8f15a86';
+const limpezaFixPaths=Object.freeze(["corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs","plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs","scripts/verify-economy-browser.mjs","scripts/verify-direct-pdf-browser.mjs","scripts/verify-correction-local-scope.mjs"]);
 const limpezaPins=Object.freeze({
   "plataforma/corretor-v2.html": "2e4025bc6272e482dbb2b677014e88b845660517",
   "plataforma/avaliacoes-biblioteca.mjs": "d4f8cf4eddf387ad0710b3e3c22e32bd16a9b3b8",
   "plataforma/avaliacoes-biblioteca.css": "8dfdb5c07635306376297a4c08f6a8f21f5e58e3",
   "plataforma/salta-visual/corretor.css": "decf9253f29188d19895ca5cd9eaa570fbbe34aa",
   "plataforma/tests/corretor-interface.test.mjs": "db5528bf23414593617dbff5c0155ff97a481f9b",
-  "plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs": "9e4097e4a9190631047bd0dd71da99fba36bf3c6",
+  "plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs": "6e657f5d8955dcd3e56d0ca93481660685e77e96",
   "plataforma/tests/design-salta-09.test.mjs": "d83882cc053db631d7d65b8d514588e252e9faac",
   "corretor/v2/scan-safe/tests/protected-sources.test.mjs": "b7f742e73e4626748cd6d01f80e048e3d4e24e8d",
   "assessments-service/tests/lifecycle-browser.mjs": "96fbcf5cba2e33f4769397ec4f3b946c96cbdc86",
-  "corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs": "fec253ae7d1d31fbe267f3eac8b3cb87e8e1ce03",
+  "corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs": "f29d3842dabc4fc1dd14e22beb400533d99b6367",
   "scripts/verify-cor-limpeza-browser.mjs": "f6f1f645338c533122dfd1b6d62e31e955d97e1d",
+  "scripts/verify-economy-browser.mjs": "f380d67ed289dd5072957ee0087f8e3426fcfbf1",
+  "scripts/verify-direct-pdf-browser.mjs": "7c3f58dadd770cd43635832df6cde39da630fdf5",
   ".github/workflows/test-design-salta-09.yml": "208329e64c0ef259c2e3f0aa789b6c603a92ba1d"
 });
 const limpezaPaths=Object.freeze([...Object.keys(limpezaPins),e3Guard]);
@@ -418,11 +422,13 @@ function collectLimpezaEvidence(){
  const entries=fn=>Object.fromEntries(limpezaPaths.map(p=>[p,fn(p)]));
  return {
   headSha:git('rev-parse','HEAD'),parents:git('rev-list','--parents','-n','1','HEAD'),
-  ancestry:ancestor(E3_REC_BASE,limpezaRec)&&ancestor(limpezaRec,LIMPEZA_BASE)&&ancestor(LIMPEZA_BASE,limpezaAnchor)&&ancestor(limpezaAnchor,'HEAD'),
+  ancestry:ancestor(E3_REC_BASE,limpezaRec)&&ancestor(limpezaRec,LIMPEZA_BASE)&&ancestor(LIMPEZA_BASE,limpezaAnchor)&&ancestor(limpezaAnchor,limpezaPrevious)&&ancestor(limpezaPrevious,'HEAD'),
   baseParents:git('rev-list','--parents','-n','1',LIMPEZA_BASE),baseTree:git('rev-parse',LIMPEZA_BASE+'^{tree}'),
   recTree:git('rev-parse',limpezaRec+'^{tree}'),recGuard:blobAt(limpezaRec,e3Guard),
   anchorParents:git('rev-list','--parents','-n','1',limpezaAnchor),anchorTree:git('rev-parse',limpezaAnchor+'^{tree}'),
-  delta:diffNames(LIMPEZA_BASE,'HEAD'),
+  previousParents:git('rev-list','--parents','-n','1',limpezaPrevious),previousTree:git('rev-parse',limpezaPrevious+'^{tree}'),previousGuard:blobAt(limpezaPrevious,e3Guard),
+  historicalEconomy:blobAt(LIMPEZA_BASE,'scripts/verify-economy-browser.mjs'),historicalPdf:blobAt(LIMPEZA_BASE,'scripts/verify-direct-pdf-browser.mjs'),
+  delta:diffNames(LIMPEZA_BASE,'HEAD'),fromPrevious:diffNames(limpezaPrevious,'HEAD'),
   head:entries(p=>git('ls-tree','HEAD','--',p).split('\t')[0]),
   index:entries(p=>git('ls-files','--stage','--',p).split('\t')[0]),
   worktree:entries(p=>{const st=lstatSync(new URL('../'+p,import.meta.url));return(st.isFile()&&!(st.mode&0o111)?'100644 blob ':'invalid ')+fileBlob(p)}),
@@ -432,10 +438,12 @@ function collectLimpezaEvidence(){
  };
 }
 export function assertLimpezaEvidence(e){
- assert(e?.ancestry&&/^[a-f0-9]{40}$/.test(e.headSha||'')&&e.parents===e.headSha+' '+limpezaAnchor,'COR-LIMPEZA-01 exact candidate parent/ancestry');
+ assert(e?.ancestry&&/^[a-f0-9]{40}$/.test(e.headSha||'')&&e.parents===e.headSha+' '+limpezaPrevious,'COR-LIMPEZA-01 exact candidate parent/ancestry');
  assert(e.baseParents===LIMPEZA_BASE+' '+E3_REC_BASE+' '+limpezaRec&&e.baseTree===limpezaPublishedTree&&e.recTree===limpezaPublishedTree&&e.recGuard==='40a9abfb23663adf2bb0d62d7819b3a1087882f1','COR-LIMPEZA-01 exact published REC predecessor');
  assert(e.anchorParents===limpezaAnchor+' '+LIMPEZA_BASE&&e.anchorTree===limpezaPublishedTree,'COR-LIMPEZA-01 empty identity anchor');
- assert(limpezaPaths.length===13&&exactSet(e.delta,limpezaPaths),'COR-LIMPEZA-01 exact 13 paths');
+ assert(e.previousParents===limpezaPrevious+' '+limpezaAnchor&&e.previousTree===limpezaPreviousTree&&e.previousGuard===limpezaPreviousGuard,'COR-LIMPEZA-01 exact FIX01 predecessor');
+ assert(e.historicalEconomy==='ab84bdcad337e29bc77f8db8bf83b7f217ded522'&&e.historicalPdf==='7ed1e947e9ef192bae720ae9e2e747745c194db7','COR-LIMPEZA-01 historical PDF/economy runner pins');
+ assert(limpezaPaths.length===15&&exactSet(e.delta,limpezaPaths)&&exactSet(e.fromPrevious,limpezaFixPaths),'COR-LIMPEZA-01 exact FIX01 five paths and 15 total paths');
  assert(exactSet(Object.keys(e.head),limpezaPaths)&&exactSet(Object.keys(e.index),limpezaPaths)&&exactSet(Object.keys(e.worktree),limpezaPaths),'COR-LIMPEZA-01 exact evidence paths');
  for(const p of limpezaPaths){
   const v=e.head[p],pin=p===e3Guard?v?.split(' ')[2]:limpezaPins[p];

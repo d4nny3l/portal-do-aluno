@@ -3,6 +3,23 @@ import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {isLimpezaSuccessor,verifyLimpezaScope} from './verify-correction-local-scope.mjs';
+// Distinguish the exact authorized successor from the historical three-control contract.
+const limpeza=isLimpezaSuccessor();
+if(limpeza)assert.equal(verifyLimpezaScope(),true);
+async function accessIntegratedPreview(p){
+ assert.deepEqual(await p.locator('nav.module-nav button[data-view]').evaluateAll(bs=>bs.map(b=>b.dataset.view)),['criar','corrigir']);
+ assert.equal(await p.locator('nav.module-nav [data-view="cartoes"]').count(),0);
+ const criar=p.locator('nav.module-nav [data-view="criar"]');
+ if(await criar.getAttribute('aria-current')!=='page')await criar.click();
+ const preview=p.getByRole('region',{name:'Pré-visualização do cartão'});
+ await preview.waitFor({state:'visible'});
+ const svg=preview.locator('svg').first();await svg.waitFor({state:'visible'});
+ const hash=await svg.getAttribute('data-layout-hash');assert.ok(hash,'real generated optical preview');
+ await preview.scrollIntoViewIfNeeded();await preview.focus();
+ assert.equal(await preview.evaluate(el=>el===document.activeElement),true);
+ assert.equal(await svg.getAttribute('data-layout-hash'),hash,'navigation must not recompose manifest');
+}
 const pdfLib=await import(process.env.SALTA_PDFLIB_MODULE||'pdf-lib');
 const PDFDocument=pdfLib.PDFDocument||pdfLib.default?.PDFDocument;
 const {chromium}=await import(process.env.SALTA_PLAYWRIGHT_MODULE||'playwright');
@@ -104,7 +121,10 @@ async function downloadPdf(p,{button='printCard',filename,outputName,landscape=f
  assert.equal(await p.locator('#'+button).isDisabled(),false,'Busy state should be restored');
  return {name:outputName,filename,bytes:bytes.length,infos,manifestHash:before};
 }
-async function navigate(p,id){await p.locator('nav.module-nav [data-view="'+id+'"]').click();}
+async function navigate(p,id){
+ if(limpeza&&id==='cartoes')return accessIntegratedPreview(p);
+ await p.locator('nav.module-nav [data-view="'+id+'"]').click();
+}
 async function openIdentity(p){if(await p.locator('#identitySettings').getAttribute('open')===null)await p.locator('#identitySettings summary').click();}
 async function closeIdentity(p){if(await p.locator('#identitySettings').getAttribute('open')!==null)await p.locator('#identitySettings summary').click();}
 const ctx=await createContext();

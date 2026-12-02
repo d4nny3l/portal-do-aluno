@@ -365,6 +365,14 @@ async function mountedRaceFixture({onPut=async()=>{},onSelection=async()=>{},onO
  await tick();
  const top=host.children[0],scoring=host.children[1],actions=top.children[2];
  const button=label=>[...actions.children,...top.children[3].children].find(item=>item.textContent===label);
+ const putRetry=()=>{
+  const controls=[...actions.children,...top.children[3].children];
+  const put=controls.filter(item=>item.attrs['data-action-icon']==='recover'),catalog=controls.filter(item=>item.attrs['data-action-icon']==='refresh');
+  assert.equal(put.length,1,'one contextual PUT recovery control');
+  assert.equal(catalog.length,1,'one distinct catalog retry control');
+  assert.equal(put[0].textContent,'Tentar novamente');assert.notEqual(put[0],catalog[0]);
+  return put[0];
+ };
  const fill=async()=>{
   const area=scoring.children[2].children[0];
   area.value=m.sections.flatMap(s=>s.items).map(q=>q.number+' '+(q.number===2?'B':'A')).join('\n');
@@ -401,7 +409,7 @@ async function mountedRaceFixture({onPut=async()=>{},onSelection=async()=>{},onO
   else throw Error('Unknown native button '+kind);
   await tick();
  };
- return {mounted,m,host,top,scoring,records,selections,writeCalls,requests,button,fill,editTitle,silentClick,formatField,formatSelect,
+ return {mounted,m,host,top,scoring,records,selections,writeCalls,requests,button,putRetry,fill,editTitle,silentClick,formatField,formatSelect,
   freezeSnapshot:()=>{snapshotOverride=structuredClone(currentEditor)},
   getSelected:()=>selected,getEditor:()=>currentEditor,getPending:()=>mounted.controller.view().pending};
 }
@@ -901,21 +909,21 @@ test('UX-79B P0 recovery: two failures then contextual manual retry replays iden
   if(++tries<=2)throw Error('synthetic network unavailable');
  }});
  await f.fill();
- assert.equal(f.button('Tentar novamente').hidden,true);
+ assert.equal(f.putRetry().hidden,true);
  await f.button('Salvar avaliação').handlers.click();
  const original=f.getPending()?.requestId;assert.ok(original);
  assert.equal(timers.length,1,'only one automatic retry scheduled');
- assert.equal(f.button('Tentar novamente').hidden,true,'manual control waits for failed automatic retry');
+ assert.equal(f.putRetry().hidden,true,'manual control waits for failed automatic retry');
  timers.shift()();await tick();await tick();
  assert.equal(tries,2);
  assert.equal(f.getPending()?.requestId,original);
  assert.equal(timers.length,0,'no uncontrolled auto retry loop');
- assert.equal(f.button('Tentar novamente').hidden,false,'retry shown only after repeated failures');
- assert.equal(f.button('Tentar novamente').disabled,false);
- await f.button('Tentar novamente').handlers.click();
+ assert.equal(f.putRetry().hidden,false,'retry shown only after repeated failures');
+ assert.equal(f.putRetry().disabled,false);
+ await f.putRetry().handlers.click();
  assert.equal(tries,3);
  assert.equal(f.getPending(),null);
- assert.equal(f.button('Tentar novamente').hidden,true,'button disappears after confirmation');
+ assert.equal(f.putRetry().hidden,true,'button disappears after confirmation');
  assert.equal(f.mounted.controller.view().record.revision,1);
  assert.equal(f.writeCalls.length,3);
  assert.deepEqual(f.writeCalls[0],f.writeCalls[1]);
@@ -935,16 +943,16 @@ test('UX-79B P0 recovery: offline timer, one online attempt and eventual manual 
  assert.equal(timers.length,1);
  timers.shift()();await tick();
  assert.equal(tries,1,'no request during offline state');
- assert.equal(f.button('Tentar novamente').hidden,false);
+ assert.equal(f.putRetry().hidden,false);
  navigator.onLine=true;events.online();await tick();await tick();
  assert.equal(tries,2);
  events.online();await tick();
  assert.equal(tries,2,'repeated online events do not create retry loops');
  assert.equal(f.getPending()?.requestId,requestId);
- await f.button('Tentar novamente').handlers.click();
+ await f.putRetry().handlers.click();
  assert.equal(tries,3);
  assert.equal(f.getPending(),null);
- assert.equal(f.button('Tentar novamente').hidden,true);
+ assert.equal(f.putRetry().hidden,true);
  assert.deepEqual(f.writeCalls[0],f.writeCalls[2]);
 });
 
@@ -1378,7 +1386,7 @@ test('P1-87-F-02: PUT retry is separate and cannot unlock catalog refresh',async
  assert.ok(pending,'lost PUT response retains original requestId and pending operation');
  const aux=f.top.children[3];
  const catalogRetry=aux.children.find(x=>x.attrs['data-action-icon']==='refresh');
- const putRetry=aux.children.find(x=>x.textContent==='Tentar novamente'&&x.attrs['data-action-icon']==='recover');
+ const putRetry=f.putRetry();
  assert.equal(catalogRetry.hidden,true);
  assert.equal(catalogRetry.disabled,true);
  assert.equal(putRetry.hidden,false,'recovery of original PUT is still visible');

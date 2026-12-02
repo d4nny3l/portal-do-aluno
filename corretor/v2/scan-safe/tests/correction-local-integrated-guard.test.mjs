@@ -224,7 +224,7 @@ test('E2.01 exact published successor, no rollback to COR-VIS-02, with separate 
  assert.equal(expectedE2Css(baseline.e2.css),baseline.e3Rec?.bibCss??baseline.cv2HeadCss);
  if(baseline.e3){assert.equal(expectedE2Html(baseline.e2.html),baseline.e3.publishedHtml);assert.equal(expectedE2Css(baseline.e2.css),baseline.e3.publishedCss);}
  assert.throws(()=>expectedE2Html(baseline.headHtml),/Invalid E2 HTML slot/);
- assert.throws(()=>expectedE2Css(baseline.cv2HeadCss),/Invalid E2 CSS slot/);
+ assert.throws(()=>expectedE2Css(baseline.e3Rec?.bibCss??baseline.cv2HeadCss),/Invalid E2 CSS slot/);
  assert.throws(()=>expectedE2Html(baseline.e2.html+baseline.e2.html),/Invalid E2 HTML slot/);
  for(const k of ['tree','auditTree','parents'])rejects(e=>e.e2[k]='0'.repeat(40),/E2 published COR-VIS-02 ancestry\/tree/);
  rejects(e=>e.e2.ancestor=false,/E2 published COR-VIS-02 ancestry\/tree/);
@@ -324,7 +324,7 @@ test('COR-E3-02-REC all materialized paths, untouched BIB/E3 paths and self-guar
  }
 });
 
-test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, 13 paths and clean checkout',()=>{
+test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, 15 paths and clean checkout',()=>{
  const l=baseline.limpeza;assert.ok(l);assert.equal(assertLimpezaEvidence(l),true);
  const ev={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:LIMPEZA_PR,head:{ref:'fix/cor-limpeza-01',sha:l.headSha,repo:{full_name:'d4nny3l/portal-do-aluno'}},base:{ref:'main',sha:LIMPEZA_BASE,repo:{full_name:'d4nny3l/portal-do-aluno'}}}};
  assert.equal(assertLimpezaContext(ev,l.headSha),true);
@@ -333,10 +333,11 @@ test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, 13 paths 
  for(const mutate of [
   x=>x.repository.full_name='other/repo',x=>x.pull_request.number=177,x=>x.pull_request.head.ref='other',x=>x.pull_request.head.sha='0'.repeat(40),x=>x.pull_request.head.repo.full_name='other/repo',x=>x.pull_request.base.ref='other',x=>x.pull_request.base.sha=E3_REC_BASE,x=>x.pull_request.base.repo.full_name='other/repo'
  ]){const x=structuredClone(ev);mutate(x);assert.throws(()=>assertLimpezaContext(x,l.headSha),/COR-LIMPEZA-01 unauthorized context/);}
- assert.equal(l.delta.length,13);
+ assert.equal(l.delta.length,15);assert.equal(l.fromPrevious.length,5);
  for(const mutate of [
   x=>x.ancestry=false,x=>x.parents='bad',x=>x.baseParents='bad',x=>x.baseTree='0'.repeat(40),x=>x.recTree='0'.repeat(40),x=>x.anchorTree='0'.repeat(40),x=>x.anchorParents='bad',x=>x.recGuard='0'.repeat(40),
   x=>x.delta.pop(),x=>x.delta.push('corretor/v2/omr/reader.mjs'),x=>x.delta[0]=x.delta[1],
+  x=>x.previousParents='bad',x=>x.previousTree='0'.repeat(40),x=>x.previousGuard='0'.repeat(40),x=>x.fromPrevious.pop(),x=>x.fromPrevious.push('corretor/v2/omr/reader.mjs'),x=>x.historicalEconomy='0'.repeat(40),x=>x.historicalPdf='0'.repeat(40),
   x=>x.dirty.push('a'),x=>x.staged.push('a'),x=>x.untracked.push('a'),x=>x.head.extra='bad'
  ]){const x=structuredClone(l);mutate(x);assert.throws(()=>assertLimpezaEvidence(x),/COR-LIMPEZA-01/);}
  for(const p of Object.keys(l.head))for(const slot of ['head','index','worktree']){
