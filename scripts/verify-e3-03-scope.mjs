@@ -32,7 +32,9 @@ const pins=Object.freeze(/* PINS */{
   "plataforma/corretor-gabaritos.mjs": "558a7f1d9d46bbf4174b99204269b25b9ea62370",
   "plataforma/corretor-v2.html": "7a87cece35c7affaa427b91de71b81c82cc23725",
   "plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs": "c55a32fcb5670da4fc6924c0f41d4bd7ddf23c83",
+  "plataforma/tests/design-salta-09.test.mjs": "95c5ee91d41763cca22ac370c23f08fc0254c1e4",
   "plataforma/tests/multi-key-private.test.mjs": "a917cea00d5265ad1ed5f4232288b8e3f3ced425",
+  "plataforma/tests/piloto-avaliacoes-isolado.test.mjs": "2c78a08468dd3b6ccde5c1b53fe3393e83bb0235",
   "scripts/verify-correction-local-scope.mjs": "487c9b95a980e42b829feb73fc4680549baa1151"
 });
 export function isE303(){try{if(git('rev-parse','HEAD')===E303_BASE)return false;execFileSync('git',['merge-base','--is-ancestor',E303_BASE,'HEAD'],{cwd:root,stdio:'ignore'});return true}catch{return false}}

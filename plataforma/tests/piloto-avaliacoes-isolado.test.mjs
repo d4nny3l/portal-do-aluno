@@ -1,3 +1,4 @@
+import {isE303} from '../../scripts/verify-e3-03-scope.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
