@@ -12,8 +12,16 @@ async function accessIntegratedPreview(p){
  assert.equal(await p.locator('nav.module-nav [data-view="cartoes"]').count(),0);
  const criar=p.locator('nav.module-nav [data-view="criar"]');
  if(await criar.getAttribute('aria-current')!=='page')await criar.click();
- const preview=p.getByRole('region',{name:'Pré-visualização do cartão'});
+ const preview=p.locator('#preview');
  await preview.waitFor({state:'visible'});
+ assert.equal(await preview.count(),1);
+ assert.equal(await preview.getAttribute('role'),'region');
+ assert.equal(await preview.getAttribute('aria-labelledby'),'previewTitle');
+ const mode=await p.locator('#cardMode').inputValue();
+ assert.ok(['full-page','embedded'].includes(mode),'known card mode');
+ const title=mode==='embedded'?'Pré-visualização do quadro incorporado':'Pré-visualização do cartão A4';
+ assert.equal(await p.locator('#previewTitle').innerText(),title);
+ assert.equal(await p.getByRole('region',{name:title,exact:true}).getAttribute('id'),'preview');
  const svg=preview.locator('svg').first();await svg.waitFor({state:'visible'});
  const hash=await svg.getAttribute('data-layout-hash');assert.ok(hash,'real generated optical preview');
  await preview.scrollIntoViewIfNeeded();await preview.focus();

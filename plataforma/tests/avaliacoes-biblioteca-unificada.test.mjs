@@ -367,10 +367,14 @@ async function mountedRaceFixture({onPut=async()=>{},onSelection=async()=>{},onO
  const button=label=>[...actions.children,...top.children[3].children].find(item=>item.textContent===label);
  const putRetry=()=>{
   const controls=[...actions.children,...top.children[3].children];
-  const put=controls.filter(item=>item.attrs['data-action-icon']==='recover'),catalog=controls.filter(item=>item.attrs['data-action-icon']==='refresh');
+  const matching=(icon,label)=>controls.filter(item=>item.attrs['data-action-icon']===icon&&item.textContent===label);
+  const put=matching('recover','Tentar novamente');
+  const confirm=matching('recover','Conferir salvamento');
+  const catalog=matching('refresh','Tentar novamente');
   assert.equal(put.length,1,'one contextual PUT recovery control');
+  assert.equal(confirm.length,1,'one separate save confirmation control');
   assert.equal(catalog.length,1,'one distinct catalog retry control');
-  assert.equal(put[0].textContent,'Tentar novamente');assert.notEqual(put[0],catalog[0]);
+  assert.equal(new Set([put[0],confirm[0],catalog[0]]).size,3,'three distinct controls');
   return put[0];
  };
  const fill=async()=>{
