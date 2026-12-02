@@ -97,7 +97,8 @@ function verifyPublishedScope(){
  assert.equal(tree(head,[self]).length,1,'E303 published checker must be tracked');
  const index=recs(publishedGit('ls-files','--stage','-z','--',...publishedProtected,self)).sort();
  assert.deepEqual(index,indexExpected,'E303 published protected index bytes or modes changed');
- assert.deepEqual(recs(publishedGit('ls-files','--others','--exclude-standard','-z','--',...publishedProtected,self)),[],'E303 published protected untracked path');
+ // Keep historical Git cleanliness semantics: ignored dependency/build artifacts are not source.
+ assert.deepEqual(recs(publishedGit('ls-files','--others','--exclude-standard','-z','--',...publishedProtected,self)),[],'E303 published protected non-ignored untracked path');
  const realRoot=realpathSync(root);
  for(const entry of current){
   const [metadata,path]=splitEntry(entry);

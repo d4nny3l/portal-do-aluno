@@ -10,9 +10,9 @@ import {assertE303Context,verifyE303Scope} from '../../scripts/verify-e3-03-scop
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const protectedPath='plataforma/corretor-v2.html';
 const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
-const run=(cwd)=>spawnSync(process.execPath,['--input-type=module','-e',
+const run=(cwd,env=process.env)=>spawnSync(process.execPath,['--input-type=module','-e',
  "import {verifyE303Scope} from './scripts/verify-e3-03-scope.mjs'; if(verifyE303Scope()!==true)process.exitCode=1"
-],{cwd,encoding:'utf8'});
+],{cwd,env,encoding:'utf8'});
 const failed=(result,message)=>{
  assert.equal(result.error,undefined);
  assert.notEqual(result.status,0,result.stdout);
@@ -22,6 +22,17 @@ testRunner('E303 published-lineage guard accepts this real successor and retains
  assert.equal(verifyE303Scope(),true);
  assert.throws(()=>assertE303Context({pull_request:{number:181}}));
  assert.throws(()=>assertE303Context({pull_request:{number:180,head:{ref:'codex/cor-e3-03'}}}));
+});
+testRunner('E303 nominal #180 metadata cannot select the published lane',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'salta-e303-nominal-'));
+ try{
+  const eventPath=join(dir,'negative-event.json');
+  const env={...process.env,GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'pull_request',GITHUB_EVENT_PATH:eventPath};
+  for(const pull_request of [{number:180,head:{ref:'fix/other'}},{number:182,head:{ref:'codex/cor-e3-03'}}]){
+   writeFileSync(eventPath,JSON.stringify({pull_request}));
+   failed(run(root,env),/E303 CI complement exact candidate parent/);
+  }
+ }finally{rmSync(dir,{recursive:true,force:true})}
 });
 testRunner('E303 published-lineage guard rejects committed, indexed, local, mode and untracked protected changes',()=>{
  const dir=mkdtempSync(join(tmpdir(),'salta-e303-published-'));
@@ -44,7 +55,7 @@ testRunner('E303 published-lineage guard rejects committed, indexed, local, mode
   chmodSync(file,0o644);
   const extra=join(cwd,'corretor/v2/e303-synthetic-untracked.txt');
   writeFileSync(extra,'synthetic');
-  failed(run(cwd),/E303 published protected untracked path/);
+  failed(run(cwd),/E303 published protected non-ignored untracked path/);
   rmSync(extra);
   assert.equal(run(cwd).status,0);
   // Keep the new checker file in this disposable checkout, but move it to
