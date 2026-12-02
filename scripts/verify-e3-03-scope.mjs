@@ -11,6 +11,8 @@ const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['i
 export const E303_BASE='aa1c8faeef8003272b399679524f1ed1efd1c674';
 const historical='65875ce5716bf6164c5b5bfd43545845372a82e2';
 const self='scripts/verify-e3-03-scope.mjs';
+const ciPredecessor='ff7f134ffde68907c2ef791a544e8f5d77aba5cb',ciPredecessorTree='1830b698d76a84786d39b81fa62158c966215970',ciPredecessorGuard='db98e8e16f426df9371add92164105052b121f95';
+const ciPaths=Object.freeze(["scripts/verify-correction-local-scope.mjs",".github/workflows/test-design-salta-09.yml",".github/workflows/test-pilot-pages-isolated.yml","scripts/verify-cor-limpeza-browser.mjs","corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs","scripts/verify-e3-03-scope.mjs"]);
 const pins=Object.freeze(/* PINS */{
   ".github/workflows/test-assessments-embedded.yml": "2f45fd8862624137fe39e6b342589c8438883493",
   ".github/workflows/test-e3-03.yml": "aaab9c521f215f11a1ef679af37246e4c50701b0",
@@ -36,10 +38,14 @@ const pins=Object.freeze(/* PINS */{
   "plataforma/tests/design-salta-09.test.mjs": "95c5ee91d41763cca22ac370c23f08fc0254c1e4",
   "plataforma/tests/multi-key-private.test.mjs": "faffc0522953e3e538fecdc472378c07cf9caf51",
   "plataforma/tests/piloto-avaliacoes-isolado.test.mjs": "7f69e1e299f8f9ed81181d62cad737a4bff776cd",
-  "scripts/verify-correction-local-scope.mjs": "487c9b95a980e42b829feb73fc4680549baa1151"
+  "scripts/verify-correction-local-scope.mjs": "2f06726d881f9b61bb42ea4e622f8cbc1c919c63",
+  ".github/workflows/test-design-salta-09.yml": "aeeadd404f5f86d13abfe64ba605cfa5a9113122",
+  ".github/workflows/test-pilot-pages-isolated.yml": "77ebbe88042ec4a91cb2c202d1efead4599a8dd0",
+  "scripts/verify-cor-limpeza-browser.mjs": "e9a6eae7a2d840c396647f2618c58409cf0c9b1f",
+  "corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs": "380cdfb0da265850c93518af733f79deee8e4cb6"
 });
 export function isE303(){try{if(git('rev-parse','HEAD')===E303_BASE)return false;execFileSync('git',['merge-base','--is-ancestor',E303_BASE,'HEAD'],{cwd:root,stdio:'ignore'});return true}catch{return false}}
-export function assertE303Context(e){assert.equal(e?.repository?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.head?.ref,'codex/cor-e3-03');assert.equal(e?.pull_request?.head?.repo?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.base?.repo?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.base?.ref,'main');assert.equal(e?.pull_request?.base?.sha,E303_BASE);assert.equal(e?.pull_request?.head?.sha,git('rev-parse','HEAD'));}
+export function assertE303Context(e){assert.equal(e?.pull_request?.number,180);assert.equal(e?.repository?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.head?.ref,'codex/cor-e3-03');assert.equal(e?.pull_request?.head?.repo?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.base?.repo?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.base?.ref,'main');assert.equal(e?.pull_request?.base?.sha,E303_BASE);assert.equal(e?.pull_request?.head?.sha,git('rev-parse','HEAD'));}
 export function verifyE303Matrix(matrix){
  const before=JSON.parse(git('show',E303_BASE+':assessments-service/dependencies.json')),after=structuredClone(matrix);
  assert.equal(after.stage,'cor-e3-03');assert.equal(after.integrationBase,E303_BASE);
@@ -53,6 +59,10 @@ export function verifyE303Matrix(matrix){
 }
 export function verifyE303Scope(){
  assert.ok(isE303(),'E303 authorized base ancestry');
+ assert.equal(git('rev-parse',ciPredecessor+'^{tree}'),ciPredecessorTree,'E303 CI exact predecessor tree');
+ assert.equal(git('rev-parse',ciPredecessor+':'+self),ciPredecessorGuard,'E303 CI exact predecessor guard');
+ assert.equal(git('rev-list','--parents','-n','1','HEAD'),git('rev-parse','HEAD')+' '+ciPredecessor,'E303 CI exact candidate parent');
+ assert.deepEqual(git('diff','--no-renames','--name-only',ciPredecessor,'HEAD').split('\n').filter(Boolean).sort(),[...ciPaths].sort(),'E303 CI exact incremental delta');
  if(process.env.GITHUB_ACTIONS){assert.equal(process.env.GITHUB_EVENT_NAME,'pull_request');assertE303Context(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')));}
  const paths=git('diff','--name-only',E303_BASE,'HEAD').split('\n').filter(Boolean).sort();assert.deepEqual(paths,[...Object.keys(pins),self].sort(),'E303 exact delta');
  assert.equal(git('status','--porcelain','--untracked-files=all'),'','E303 clean candidate');

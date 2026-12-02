@@ -182,6 +182,7 @@ export function assertBibAccessEvidence(e){
 }
 export function verifyBibAccessScope(){
  // A new nominal successor, never an expanded #175 event classifier.
+ if(isE303())return verifyE303Scope();
  if(isLimpezaSuccessor())return verifyLimpezaScope();
  if(isE3ReconciledSuccessor())return verifyE3ReconciledScope();
  if(process.env.GITHUB_EVENT_NAME==='pull_request'){
@@ -478,6 +479,7 @@ export function assertLimpezaEvidence(e){
  return true;
 }
 export function verifyLimpezaScope(event=process.env.GITHUB_EVENT_NAME==='pull_request'?JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')):null){
+ if(isE303())return verifyE303Scope();
  if(isRefinoSuccessor())return verifyRefinoScope(event);
  if(event)assertLimpezaContext(event,git('rev-parse','HEAD'));
  else assert(!process.env.GITHUB_ACTIONS,'COR-LIMPEZA-01 unauthorized context: expected real pull_request event');
@@ -531,6 +533,7 @@ export function assertRefinoEvidence(e){
  assert(!e.dirty.length&&!e.staged.length&&!e.untracked.length,'COR-UI-REFINO-01 dirty/index/untracked');return true;
 }
 export function verifyRefinoScope(event=process.env.GITHUB_EVENT_NAME==='pull_request'?JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')):null){
+ if(isE303())return verifyE303Scope();
  if(event)assertRefinoContext(event,git('rev-parse','HEAD'));else assert(!process.env.GITHUB_ACTIONS,'COR-UI-REFINO-01 unauthorized CI context');
  assert(isRefinoSuccessor(),'COR-UI-REFINO-01 missing published ancestry');
  assert(verifyCorrectionLocalIntegrated()===true,'COR-UI-REFINO-01 integrated integrity');
