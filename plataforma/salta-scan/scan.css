@@ -1,0 +1,19 @@
+:root{color-scheme:light;font:100%/1.55 system-ui,sans-serif;color:#202039;background:#f6f6fb}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0}header{display:flex;align-items:center;gap:.65rem;background:white;border-bottom:1px solid #dce0ed;padding:.75rem max(1rem,calc((100% - 63rem)/2));font-weight:800}
+main{max-width:65rem;margin:auto;padding:clamp(.75rem,3vw,1.6rem);padding-bottom:max(1rem,env(safe-area-inset-bottom))}
+h1,h2,p{margin:.2em 0 .55em}h1{font-size:clamp(1.6rem,5vw,2.25rem)}h2{font-size:1.1rem}.sub{color:#52536f}
+section section{padding:clamp(.7rem,2vw,1.1rem);border:1px solid #dce0ed;background:white;border-radius:1rem;margin:.8rem 0}
+.row{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center}.options{margin-bottom:.8rem}
+button,.file,select,input[type=text]{min-height:44px;border:1px solid #6767a0;border-radius:.55rem;background:#fff;color:#2e2864;padding:.42rem .72rem;font:inherit;max-width:100%}button,.file{cursor:pointer;font-weight:700}button[disabled]{cursor:not-allowed;opacity:.52}
+#camera,#capture,#download{background:#4540a5;color:white}.file input{display:block;width:min(100%,17rem);padding:.2rem;font:inherit}
+:focus-visible{outline:3px solid #2449a4;outline-offset:2px}#quality{margin:.45rem 0}
+.view,.preview{position:relative;max-width:54rem;margin:.55rem auto;display:table;background:#181824}
+video,#preview{display:block;max-width:100%;max-height:58vh;object-fit:contain;margin:auto}
+#overlay,#preview-corners{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#pages{display:flex;gap:.6rem;overflow:auto;padding:.35rem .2rem;list-style:none}#pages button{display:grid;justify-items:center;min-width:55px;padding:.35rem}#pages button[aria-pressed=true]{background:#ece8ff;border:2px solid #4540a5}
+#pages canvas{object-fit:contain;max-width:52px;max-height:65px;margin:.25rem}
+#corners{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13em),1fr));gap:.5rem}
+#corners label{display:block}#corners input[type=range]{max-width:100%}.row label:not(.file){display:grid;gap:.14rem}
+#notice:not(:empty){padding:.5rem .7rem;background:#e9e8ff;border-radius:.55rem}output{font-weight:700}
+footer{margin-top:1rem}summary{cursor:pointer;padding:.65rem 0;font-weight:700}#count{font-weight:400;color:#52536f}

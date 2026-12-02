@@ -224,6 +224,11 @@ td:last-child,th:last-child{text-align:right}
    <div class="welcome-side"><div><div class="welcome-caption">Bimestre em foco</div><div class="welcome-stat" id="currentPeriod">—</div></div></div>
   </section>
 
+  <section class="panel" aria-labelledby="saltaStudentScanTitle">
+   <div class="panel-head"><div><h2 id="saltaStudentScanTitle">Digitalizar documentos</h2><p class="panel-sub">Digitalize fotos e páginas sem enviá-las à SALTA.</p></div></div>
+   <button id="saltaStudentScan" class="secondary-btn" type="button" disabled>Abrir SALTA Scan</button>
+   <p id="saltaStudentScanStatus" role="status"></p>
+  </section>
   <section class="metrics" aria-label="Resumo acadêmico">
    <article class="metric"><div class="metric-head"><span class="metric-label">Média em Matemática</span><span class="metric-icon">↗</span></div>
     <div class="metric-value" id="metricAverage">— <span class="metric-unit">/ 10</span></div><div class="metric-sub">Média dos bimestres que já têm nota</div><div class="mini-progress"><span id="averageProgress" style="width:0%"></span></div></article>
@@ -455,12 +460,23 @@ async function loadStudentCommunications(code){
   document.getElementById('noticeUnreadCountTop').textContent='—';document.getElementById('noticeUnreadCountTop').classList.add('zero');
  }
 }
-let studentLookupGeneration=0;
+let studentLookupGeneration=0, scanLookupGeneration=-1, studentScan;
+const studentScanButton=document.getElementById('saltaStudentScan');
+const studentScanStatus=document.getElementById('saltaStudentScanStatus');
+function revokeStudentScan(){scanLookupGeneration=-1;studentScan?.revoke();}
+import('./plataforma/salta-scan/channel.mjs').then(({launcher})=>{
+ studentScan=launcher({
+  button:studentScanButton,status:studentScanStatus,target:'./index.html',
+  grant:()=>scanLookupGeneration===studentLookupGeneration&&!document.getElementById('studentDashboard').hidden
+ });
+ studentScanButton.disabled=false;
+}).catch(()=>{studentScanStatus.textContent='Não consegui carregar o scanner. Atualize a página.';});
 async function lookupStudent(event){
  event.preventDefault();
  const input=document.getElementById('studentCode'),code=input.value.trim().toUpperCase(),status=document.getElementById('lookupStatus');
  const button=document.getElementById('lookupButton'),buttonText=document.getElementById('lookupButtonText'),spinner=document.getElementById('lookupSpinner');
  if(button.disabled)return;
+ revokeStudentScan();
  const generation=++studentLookupGeneration;
  document.getElementById('studentDashboard').hidden=true;
  if(!code){status.textContent='Digite seu código individual para continuar.';status.className='lookup-status error';input.focus();return;}
@@ -489,6 +505,7 @@ async function lookupStudent(event){
   }catch(_){/* A consulta de notas continua disponível sem o critério calculado. */}
   if(generation!==studentLookupGeneration)return;
   input.value=code;renderStudent(data,gradeRule);
+  scanLookupGeneration=generation;
   document.getElementById('studentDashboard').scrollIntoView({behavior:'smooth',block:'start'});
  }catch(error){
   if(generation!==studentLookupGeneration)return;
@@ -498,6 +515,7 @@ async function lookupStudent(event){
  }finally{if(window.turnstile&&studentTurnstileWidgetId!==null){window.turnstile.reset(studentTurnstileWidgetId);studentTurnstilePending=null;}button.disabled=false;buttonText.textContent='Consultar ficha';spinner.hidden=true;}
 }
 function clearStudent(){
+ revokeStudentScan();
  studentLookupGeneration++;
  document.getElementById('studentDashboard').hidden=true;document.getElementById('studentNav').hidden=true;document.getElementById('noticeBellTop').hidden=true;
  document.getElementById('studentHeaderInfo').hidden=true;document.getElementById('studentAvatar').hidden=true;

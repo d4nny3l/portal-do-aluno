@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; worker-src 'self'; media-src blob: mediastream:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SALTA Scan</title>
+<link rel="stylesheet" href="./scan.css">
+<script type="module" src="./scan.mjs"></script>
+</head>
+<body>
+<header><img src="../salta-visual/SALTA-logo-oficial.svg" alt="" width="36" height="36"> <span>SALTA Scan</span></header>
+<main>
+<h1>Digitalizar documentos</h1>
+<p id="access" role="status">Abra o scanner pela Área do Aluno ou do Professor.</p>
+<section id="editor" hidden aria-label="Scanner">
+<p class="sub">As imagens ficam somente nesta sessão. Nada é enviado à SALTA.</p>
+<div id="notice" role="status" aria-live="polite"></div>
+<section aria-labelledby="input-title">
+<h2 id="input-title">Capturar páginas</h2>
+<div class="row">
+<button id="camera" type="button">Abrir câmera</button>
+<label class="file">Importar fotos <input id="files" type="file" accept="image/jpeg,image/png" multiple></label>
+<button id="cancel-replace" type="button" hidden>Cancelar substituição</button>
+</div>
+<div id="camera-view" hidden>
+<div class="view"><video id="video" playsinline muted></video><canvas id="overlay" aria-hidden="true"></canvas></div>
+<p id="quality">Enquadre o documento.</p>
+<div class="row">
+<button id="capture" type="button">Capturar</button>
+<button id="torch" type="button" hidden aria-pressed="false">Luz da câmera</button>
+<label><input id="automatic" type="checkbox"> Captura automática</label>
+</div>
+</div>
+</section>
+<section aria-labelledby="pages-title">
+<h2 id="pages-title">Páginas <span id="count"></span></h2>
+<ol id="pages"></ol>
+<div id="page" hidden>
+<div class="row">
+<button id="previous" type="button">Mover para trás</button>
+<button id="next" type="button">Mover para frente</button>
+<button id="rotate" type="button">Girar 90°</button>
+<button id="duplicate" type="button">Duplicar</button>
+<button id="replace" type="button">Substituir</button>
+<button id="remove" type="button">Excluir</button>
+</div>
+<div class="preview"><canvas id="preview" role="img" aria-label="Prévia da página selecionada"></canvas>
+<canvas id="preview-corners" aria-hidden="true" hidden></canvas></div>
+<label><input id="original" type="checkbox"> Comparar com a imagem original</label>
+<div class="row">
+<label>Filtro <select id="filter"><option value="original">Sem filtro</option><option value="color">Cor aprimorada</option><option value="gray">Cinza</option><option value="bw">Preto e branco</option></select></label>
+<button id="apply-all" type="button">Aplicar filtro a todas</button>
+<label>Brilho <input id="brightness" type="range" min="-100" max="100" value="0"></label>
+<label>Contraste <input id="contrast" type="range" min="-100" max="100" value="0"></label>
+</div>
+<details id="crop"><summary>Ajustar cantos e recorte</summary>
+<p>Com a imagem inteira à vista, ajuste a posição horizontal e vertical de cada canto.</p>
+<div class="row"><button id="detect" type="button">Sugerir bordas</button><button id="full" type="button">Usar quadro inteiro</button></div>
+<div id="corners"></div><button id="apply-crop" type="button">Aplicar recorte</button></details>
+</div>
+</section>
+<section id="export" aria-labelledby="export-title" hidden>
+<h2 id="export-title">Exportar</h2>
+<div class="row options">
+<label>Nome do arquivo <input id="name" type="text" value="SALTA Scan" maxlength="100" autocomplete="off" spellcheck="false"></label>
+<label>Formato <select id="format"><option value="pdf">PDF (todas as páginas)</option><option value="jpeg">JPG (página selecionada)</option><option value="png">PNG (página selecionada)</option></select></label>
+<label>Tamanho do papel <select id="size"><option value="a4">A4</option><option value="carta">Carta</option><option value="original">Proporção original</option></select></label>
+<label>Orientação <select id="orientation"><option value="auto">Automática</option><option value="retrato">Retrato</option><option value="paisagem">Paisagem</option></select></label>
+<label>Resolução <select id="resolution"><option value="2200">Alta</option><option value="1600">Média</option><option value="1100">Econômica</option></select></label>
+<label>Qualidade JPG/PDF <select id="compression"><option value=".9">Alta</option><option value=".77">Equilibrada</option><option value=".58">Compacta</option></select></label>
+</div>
+<div class="row"><button id="prepare" type="button">Calcular tamanho</button><button id="download" type="button" hidden>Baixar</button><button id="share" type="button" hidden>Compartilhar</button><output id="bytes" aria-live="polite"></output></div>
+</section>
+<footer class="row"><button id="discard" type="button">Descartar páginas</button><button id="exit" type="button">Encerrar scanner</button></footer>
+</section>
+</main>
+</body>
+</html>
