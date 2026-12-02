@@ -27,6 +27,7 @@ const pins=Object.freeze(/* PINS */{
   "corretor/v2/assessments/private-client.mjs": "d2420e9a62dfe210b3507eb02fd4c29bfa9b93d7",
   "corretor/v2/assessments/private-contract-adapter.mjs": "4da0d7bb21c9e262fed8f36718f45b8a01023ad6",
   "corretor/v2/assessments/private-library.mjs": "8889a04c47ebd949efee7684f45e9e7c288b3176",
+  "corretor/v2/scan-safe/tests/protected-sources.test.mjs": "dcb01eef6979edcf1ed414b414c3262a3563c153",
   "docs/avaliacoes/COR_E3_KEY_SET.md": "d36c068535aa76e57d3be4f4ef0719f18a719e1f",
   "plataforma/avaliacoes-biblioteca.mjs": "486d709f652f19c50c6655134349a43338a01909",
   "plataforma/corretor-gabaritos.mjs": "558a7f1d9d46bbf4174b99204269b25b9ea62370",

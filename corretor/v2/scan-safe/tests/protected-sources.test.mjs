@@ -1,3 +1,4 @@
+import {isE303,E303_BASE} from '../../../../scripts/verify-e3-03-scope.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -20,6 +21,9 @@ test('frozen laboratory, optical engines, private library and all production ser
   // Library transport changed by #141; its pre-mission bytes must still match
   // the historical pin. The new dedicated scope guard checks the actual delta.
   let current=readFileSync(new URL(file,new URL('../../../../',import.meta.url)));
+  // Current backend v4 delta is exact-pinned by the unconditional guard above.
+  // Optical/library historical comparison still uses the original approved bytes.
+  if(isE303()&&file.startsWith('assessments-service/'))current=git('show',E303_BASE+':'+file);
   if(file==='plataforma/avaliacoes-biblioteca.mjs'){
    assert.notDeepEqual(current,git('show',base+':'+file),'#141 correction local rollback');
    current=git('show','d5eac2f4d6c0389058ba5061bf2851ec5680f55c:'+file);
