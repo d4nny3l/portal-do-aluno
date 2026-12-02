@@ -13,6 +13,8 @@ const historical='65875ce5716bf6164c5b5bfd43545845372a82e2';
 const self='scripts/verify-e3-03-scope.mjs';
 const ciPredecessor='ff7f134ffde68907c2ef791a544e8f5d77aba5cb',ciPredecessorTree='1830b698d76a84786d39b81fa62158c966215970',ciPredecessorGuard='db98e8e16f426df9371add92164105052b121f95';
 const ciPaths=Object.freeze(["scripts/verify-correction-local-scope.mjs",".github/workflows/test-design-salta-09.yml",".github/workflows/test-pilot-pages-isolated.yml","scripts/verify-cor-limpeza-browser.mjs","corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs","scripts/verify-e3-03-scope.mjs"]);
+const ciComplementPredecessor='49c74bf6930248da1b4caec9e145171d8b3b57a4',ciComplementTree='b466426004108261f51847ec27e5eccba141de10',ciComplementGuard='7747c432ececd952951d8d048e248a62090e9e94';
+const ciComplementPaths=Object.freeze(['assessments-service/tests/build.test.mjs',self]);
 const pins=Object.freeze(/* PINS */{
   ".github/workflows/test-assessments-embedded.yml": "2f45fd8862624137fe39e6b342589c8438883493",
   ".github/workflows/test-e3-03.yml": "aaab9c521f215f11a1ef679af37246e4c50701b0",
@@ -20,7 +22,7 @@ const pins=Object.freeze(/* PINS */{
   "assessments-service/definition.mjs": "5d6e66d9f60773b080e5348b7f32d929c5527c39",
   "assessments-service/dependencies.json": "4e3f146a44b09ad78e32609df52d13d258b5c795",
   "assessments-service/integrity.mjs": "72c06e1b69ec42f04f26eb280287aa59e2c51266",
-  "assessments-service/tests/build.test.mjs": "3554555c2765cddcb5bdea968f39765dda62105c",
+  "assessments-service/tests/build.test.mjs": "93b8774f4fd0cd285770c75a3ab30fb21c70433f",
   "assessments-service/tests/lifecycle-d1.integration.mjs": "09ce18615b82a9e9d05046b508fa3086abb4953d",
   "assessments-service/tests/multi-key-browser.mjs": "bf67e1482aa4d07c79f91f1304de80d1e65370f2",
   "assessments-service/tests/multi-key.test.mjs": "3a0c4257c9411e66b96d2a843ba35717fb567c86",
@@ -61,8 +63,12 @@ export function verifyE303Scope(){
  assert.ok(isE303(),'E303 authorized base ancestry');
  assert.equal(git('rev-parse',ciPredecessor+'^{tree}'),ciPredecessorTree,'E303 CI exact predecessor tree');
  assert.equal(git('rev-parse',ciPredecessor+':'+self),ciPredecessorGuard,'E303 CI exact predecessor guard');
- assert.equal(git('rev-list','--parents','-n','1','HEAD'),git('rev-parse','HEAD')+' '+ciPredecessor,'E303 CI exact candidate parent');
- assert.deepEqual(git('diff','--no-renames','--name-only',ciPredecessor,'HEAD').split('\n').filter(Boolean).sort(),[...ciPaths].sort(),'E303 CI exact incremental delta');
+ assert.equal(git('rev-list','--parents','-n','1',ciComplementPredecessor),ciComplementPredecessor+' '+ciPredecessor,'E303 CI exact historical candidate parent');
+ assert.deepEqual(git('diff','--no-renames','--name-only',ciPredecessor,ciComplementPredecessor).split('\n').filter(Boolean).sort(),[...ciPaths].sort(),'E303 CI exact historical incremental delta');
+ assert.equal(git('rev-parse',ciComplementPredecessor+'^{tree}'),ciComplementTree,'E303 CI complement exact predecessor tree');
+ assert.equal(git('rev-parse',ciComplementPredecessor+':'+self),ciComplementGuard,'E303 CI complement exact predecessor guard');
+ assert.equal(git('rev-list','--parents','-n','1','HEAD'),git('rev-parse','HEAD')+' '+ciComplementPredecessor,'E303 CI complement exact candidate parent');
+ assert.deepEqual(git('diff','--no-renames','--name-only',ciComplementPredecessor,'HEAD').split('\n').filter(Boolean).sort(),[...ciComplementPaths].sort(),'E303 CI complement exact incremental delta');
  if(process.env.GITHUB_ACTIONS){assert.equal(process.env.GITHUB_EVENT_NAME,'pull_request');assertE303Context(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')));}
  const paths=git('diff','--name-only',E303_BASE,'HEAD').split('\n').filter(Boolean).sort();assert.deepEqual(paths,[...Object.keys(pins),self].sort(),'E303 exact delta');
  assert.equal(git('status','--porcelain','--untracked-files=all'),'','E303 clean candidate');

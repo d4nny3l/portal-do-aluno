@@ -52,6 +52,6 @@ test('E3-03 exact matrix permits only worker/definition evolution and rejects un
   const changed=structuredClone(matrix);change(changed);assert.throws(()=>verifyE303Matrix(changed));
  }
  const head=execFileSync('git',['rev-parse','HEAD'],{cwd:ROOT,encoding:'utf8'}).trim(),repo={full_name:'d4nny3l/portal-do-aluno'};
- const event={repository:repo,pull_request:{head:{ref:'codex/cor-e3-03',sha:head,repo},base:{ref:'main',sha:E303_BASE,repo}}};assert.doesNotThrow(()=>assertE303Context(event));
- for(const change of [e=>e.pull_request.head.ref='other',e=>e.pull_request.base.sha='0'.repeat(40),e=>e.repository.full_name='other/repo']){const e=structuredClone(event);change(e);assert.throws(()=>assertE303Context(e));}
+ const event={repository:repo,pull_request:{number:180,head:{ref:'codex/cor-e3-03',sha:head,repo},base:{ref:'main',sha:E303_BASE,repo}}};assert.doesNotThrow(()=>assertE303Context(event));
+ for(const change of [e=>e.pull_request.number=179,e=>delete e.pull_request.number,e=>e.pull_request.head.ref='other',e=>e.pull_request.base.sha='0'.repeat(40),e=>e.repository.full_name='other/repo']){const e=structuredClone(event);change(e);assert.throws(()=>assertE303Context(e));}
 });
