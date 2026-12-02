@@ -2,7 +2,7 @@
   "schemaVersion": "salta-backend-source-matrix-v2",
   "main": "719c9f286e269f2b21b4c63f5b395fbc7b88542c",
   "backendSource": "719c9f286e269f2b21b4c63f5b395fbc7b88542c",
-  "expectedBundleSha256": "18f8516286f0e1a7f632559fe90fdebd07a6d914c02e200bd790b39ac73d67f2",
+  "expectedBundleSha256": "bfc2c307440738ed0b8c3596809b5d6d6842b8d28b0392b12d41372b1b11666e",
   "inputs": [
     {
       "path": "assessments-lab/crypto/crypto-format.js",
@@ -63,17 +63,17 @@
       "origin": "719c9f286e269f2b21b4c63f5b395fbc7b88542c",
       "originBlob": "979bf40fd5007f9b6362f4a1032e51c9e2e0bf33",
       "mainBlob": "979bf40fd5007f9b6362f4a1032e51c9e2e0bf33",
-      "candidateBlob": "979bf40fd5007f9b6362f4a1032e51c9e2e0bf33",
-      "sha256": "cd9f79412caa545da8d32ce1be2f0539cf4e95345c86c726314194100f727751",
-      "comparison": "identical"
+      "candidateBlob": "5d6e66d9f60773b080e5348b7f32d929c5527c39",
+      "sha256": "b0dd1f196acbae71e531d4fb199f765d91a174f2894dbee93732b95fe215df8b",
+      "comparison": "modified"
     },
     {
       "path": "assessments-service/worker.mjs",
       "origin": "719c9f286e269f2b21b4c63f5b395fbc7b88542c",
       "originBlob": "413ea85f92d07c980f52990035856d39e7dd8273",
       "mainBlob": "413ea85f92d07c980f52990035856d39e7dd8273",
-      "candidateBlob": "b577143d3cfccc631bd13a00b500d027f92db7db",
-      "sha256": "2a6de5b931129efef93a9cf226f8b9323cc9a227de2571134953ceba4e70f08b",
+      "candidateBlob": "60b038c66caa5860844886c2fe7d13032b749b00",
+      "sha256": "819715924a1d3abed6c5447b311e53b0e381553a8a52937cd240194da236fa22",
       "comparison": "modified"
     },
     {
@@ -184,5 +184,7 @@
       "sha256": "82a657dcc2b1c0ae7bbae3f1a24189ade943536fe3600121d1c8a927f5efba8a",
       "comparison": "identical"
     }
-  ]
+  ],
+  "stage": "cor-e3-03",
+  "integrationBase": "aa1c8faeef8003272b399679524f1ed1efd1c674"
 }

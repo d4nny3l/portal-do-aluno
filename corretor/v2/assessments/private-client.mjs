@@ -1,6 +1,7 @@
 // Explicitly configured private client. The public Corretor never enables this.
 // Do not put credentials, correct answers or student records in browser storage.
-import {isUUID,definitionFromLocalPlan,pinnedSelection,planFromPrivateRecord} from './private-contract-adapter.mjs';
+import {validateDefinition} from '../../../assessments-service/definition.mjs?v=20261202e303';
+import {isUUID,definitionFromLocalPlan,pinnedSelection,planFromPrivateRecord} from './private-contract-adapter.mjs?v=20261202e303';
 
 import {ASSESSMENT_LIFECYCLE_VERSION} from './lifecycle.mjs';
 
@@ -155,9 +156,9 @@ export function createPrivateAssessmentClient({enabled=false,baseUrl=null,fetchF
    if(data?.record?.id!==assessmentId||(revision!==null&&data.record.revision!==revision))fail('Revisão recuperada divergente.');
    planFromPrivateRecord(data.record);return data.record},
   async history(assessmentId){idCheck(assessmentId);const data=await read('/assessments/'+assessmentId+'/revisions');if(!Array.isArray(data?.revisions))fail('Histórico inválido.');return data.revisions},
-  prepareSave({plan,manifest,editorSnapshot,scope,assessmentId=null,expectedRevision=0,status='draft',lifecycleVersion=null}){
+  prepareSave({plan,manifest,editorSnapshot,definition:providedDefinition,scope,assessmentId=null,expectedRevision=0,status='draft',lifecycleVersion=null}){
    scopeCheck(scope);if(!['draft','issued'].includes(status)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)fail('Situação de revisão inválida.');
-   const idValue=assessmentId?idCheck(assessmentId):id(),definition=definitionFromLocalPlan(plan,manifest,editorSnapshot);
+   const idValue=assessmentId?idCheck(assessmentId):id(),definition=providedDefinition?validateDefinition(providedDefinition).definition:definitionFromLocalPlan(plan,manifest,editorSnapshot);
    if(status==='issued'&&!definition.date)fail('A data é obrigatória antes de emitir.');
    return operation('PUT','/assessments/'+idValue,{requestId:id(),expectedRevision,...scope,status,definition,...(lifecycleVersion?{lifecycleVersion}:{})});
   },

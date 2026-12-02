@@ -1,3 +1,4 @@
+import {isE303,verifyE303Scope} from '../scripts/verify-e3-03-scope.mjs';
 // #81 exact candidate scope: preserve all OMR, camera, PDF, Auth, Stats and crypto.
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -29,6 +30,7 @@ export function assertMatrixUpdate(before,after){
  return true;
 }
 export function verifyScope(){
+ if(isE303())return verifyE303Scope();
  const git=(...a)=>execFileSync('git',a,{cwd:ROOT,stdio:['ignore','pipe','pipe']}).toString().trim();
  if(matrix.main!==BASE||matrix.backendSource!==BASE)throw Error('Reference provenance changed');
  if(isBibAccessSuccessor()){

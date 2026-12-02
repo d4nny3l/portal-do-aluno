@@ -1,5 +1,5 @@
 import {custodyCall,prepareCustody,confirmCustody,finishCustody,certifyRollback} from './custody-client.mjs';
-import {exact,opaqueId,uuid,validateDefinition,printArtifact} from './definition.mjs';
+import {exact,opaqueId,uuid,validateDefinition,printArtifact,MULTI_KEY_SCHEMA,MULTI_KEY_CAPABILITY} from './definition.mjs';
 import {keyring,seal,open,operationMac} from './crypto.mjs';
 import {SCORE_FORMAT_VERSION} from '../corretor/v2/assessments/score-format.mjs';
 import {EDITOR_SNAPSHOT_CAPABILITY} from '../corretor/v2/assessments/editor-snapshot.mjs';
@@ -107,9 +107,15 @@ async function save(db,actor,ring,id,p,operation={kind:'save',id,p}) {
  const a=await db.prepare('SELECT * FROM av_assessments WHERE id=?').bind(id).first();
  if (a&&(a.owner_id!==actor.id || ['institutionId','classId','periodId'].some(k=>rowScope(a)[k]!==p[k]))) deny(404,'not_found','Avaliação não encontrada.');
  if ((a?.current_revision??0)!==p.expectedRevision || a?.state==='archived') deny(409,'revision_conflict','A avaliação mudou ou foi arquivada. Reabra antes de salvar.');
+ // Replay has already been resolved above: an old successful operation may be
+ // replayed, but a fresh old-client write must never erase a v4 key set.
+ const previous=a?await load(db,actor,ring,id,a.current_revision):null;
+ if(a){
+  if(previous.definition.schemaVersion===MULTI_KEY_SCHEMA&&definition.schemaVersion!==MULTI_KEY_SCHEMA)
+   deny(409,'multi_key_required','Reabra com um cliente compatível com todos os gabaritos.');
+ }
  // An older client must not silently erase saved presentation/editor choices.
- if (a&&(!Object.hasOwn(definition.display,'scoreDecimals')||!Object.hasOwn(definition,'editorSnapshot'))) {
-  const previous=await load(db,actor,ring,id,a.current_revision);
+ if (a&&definition.schemaVersion!==MULTI_KEY_SCHEMA&&(!Object.hasOwn(definition.display,'scoreDecimals')||!Object.hasOwn(definition,'editorSnapshot'))) {
   if (!Object.hasOwn(definition,'editorSnapshot')&&Object.hasOwn(previous.definition,'editorSnapshot'))
    deny(409,'editor_snapshot_required','Reabra com um cliente compatível antes de salvar as configurações completas.');
   if (!Object.hasOwn(definition.display,'scoreDecimals')&&Object.hasOwn(previous.definition.display,'scoreDecimals'))
@@ -226,7 +232,7 @@ async function route(request,env) {
   if(request.headers.get(LIFECYCLE_HEADER)!==ASSESSMENT_LIFECYCLE_VERSION)deny(503,'lifecycle_gateway_required','Gateway compatível ainda indisponível.');
  }
  if(ring.lifecycle&&(request.method==='GET'||path==='/assessments/v1/selections'))await custodyCall(ring,{action:'guard'});
- if (path==='/assessments/v1/session'&&request.method==='GET') return json({authenticated:true,principalId:actor.id,epoch:actor.epoch,cryptoModel:'server-managed',scoreFormatVersion:SCORE_FORMAT_VERSION,embeddedLibraryVersion:'salta-embedded-library-v1',editorSnapshotVersion:EDITOR_SNAPSHOT_CAPABILITY,catalogProjectionVersion:'salta-catalog-projection-v1',...(ring.lifecycle?{assessmentLifecycleVersion:ASSESSMENT_LIFECYCLE_VERSION}:{})});
+ if (path==='/assessments/v1/session'&&request.method==='GET') return json({authenticated:true,principalId:actor.id,epoch:actor.epoch,cryptoModel:'server-managed',multiKeyLibraryVersion:MULTI_KEY_CAPABILITY,scoreFormatVersion:SCORE_FORMAT_VERSION,embeddedLibraryVersion:'salta-embedded-library-v1',editorSnapshotVersion:EDITOR_SNAPSHOT_CAPABILITY,catalogProjectionVersion:'salta-catalog-projection-v1',...(ring.lifecycle?{assessmentLifecycleVersion:ASSESSMENT_LIFECYCLE_VERSION}:{})});
  if (path==='/assessments/v1/grants'&&request.method==='GET') return json({grants:(await db.prepare('SELECT institution_id AS institutionId,class_id AS classId,period_id AS periodId FROM av_grants WHERE principal_id=? AND enabled=1 AND expires_at>? ORDER BY institution_id,class_id,period_id').bind(actor.id,Date.now()).all()).results});
  if (path==='/assessments/v1/assessments'&&request.method==='GET') {
   const allowed=['after','institutionId','classId','periodId'];
@@ -264,7 +270,7 @@ async function route(request,env) {
     if (checked.definition.manifest.contentHash!==record.manifestHash) throw Error('Manifest binding mismatch');
    } catch { deny(503,'record_unavailable','Não foi possível autenticar ou recuperar esta revisão.'); }
    assessments.push({id:a.id,...rowScope(a),revision:a.current_revision,state:a.state,
-    title:checked.definition.title,subject:checked.definition.subject,className:checked.definition.manifest.header?.className??'',totalUnits:checked.totalUnits,scoreScale:checked.scoreScale});
+    title:checked.definition.title,subject:checked.definition.subject,className:checked.definition.manifest.header?.className??'',...(checked.totalUnits===null?{}:{totalUnits:checked.totalUnits}),scoreScale:checked.scoreScale});
   }
   return json({assessments,nextCursor:rows.length>10?rows[9].id:null});
  }

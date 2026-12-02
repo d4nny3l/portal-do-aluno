@@ -54,7 +54,10 @@ jobs:
       - name: Classify Scan Safe #138 against protected source trees
         id: scan_scope
         run: |
-          if node scripts/verify-correction-local-scope.mjs || node scripts/verify-scan-integration-scope.mjs; then
+          if [ "$GITHUB_HEAD_REF" = 'codex/cor-e3-03' ]; then
+            node scripts/verify-correction-local-scope.mjs
+            echo 'scan_only=false' >> "$GITHUB_OUTPUT"
+          elif node scripts/verify-correction-local-scope.mjs || node scripts/verify-scan-integration-scope.mjs; then
             echo 'scan_only=true' >> "$GITHUB_OUTPUT"
           else
             echo 'scan_only=false' >> "$GITHUB_OUTPUT"

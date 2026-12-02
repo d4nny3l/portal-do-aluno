@@ -1,3 +1,4 @@
+import {isE303,verifyE303Scope,e303HistoricalEvidence} from './verify-e3-03-scope.mjs';
 // Issue #141, post-squash baseline. No production deployment.
 import {execFileSync} from 'node:child_process';
 import {readFileSync,lstatSync} from 'node:fs';
@@ -586,6 +587,7 @@ export function assertCorrectionLocalIntegratedEvidence(e){
  return true;
 }
 export function collectCorrectionLocalIntegratedEvidence(){
+ if(isE303())return e303HistoricalEvidence();
  const combined=isE3ReconciledSuccessor(),e3=isE3Successor(),bib=isBibAccessSuccessor(),bibRec=isBibReconciledSuccessor(),limpeza=isLimpezaSuccessor(),refino=isRefinoSuccessor();
  const p='plataforma/corretor-v2.html';
  const blobs=fn=>Object.fromEntries(Object.keys(pins).map(p=>[p,fn(p)]));
@@ -624,6 +626,7 @@ export function collectCorrectionLocalIntegratedEvidence(){
  };
 }
 export function verifyCorrectionLocalIntegrated(){
+ if(isE303())return verifyE303Scope();
  if(isRefinoSuccessor()&&process.env.GITHUB_EVENT_NAME==='pull_request')assertRefinoContext(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),git('rev-parse','HEAD'));
  else if(isRefinoSuccessor())assert(!process.env.GITHUB_ACTIONS,'COR-UI-REFINO-01 unauthorized CI context');
  else if(isLimpezaSuccessor()&&process.env.GITHUB_EVENT_NAME==='pull_request')assertLimpezaContext(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),git('rev-parse','HEAD'));
@@ -675,5 +678,5 @@ export function verifyCorVis02Scope(event=JSON.parse(readFileSync(process.env.GI
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){try{
  const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
- if(event?.pull_request?.head?.ref===refinoBranch)verifyRefinoScope(event);else if(event?.pull_request?.head?.ref===limpezaBranch)verifyLimpezaScope(event);else if(event?.pull_request?.head?.ref===e3Branch&&event?.pull_request?.base?.sha===E3_REC_BASE)verifyE3ReconciledScope(event);else if(event?.pull_request?.head?.ref===e3Branch)verifyE3Scope(event);else if(event?.pull_request?.head?.ref===e2Branch)verifyE2Scope(event);else if(event?.pull_request?.head?.ref===cv2Branch)verifyCorVis02Scope(event);else if(event?.pull_request?.head?.ref==='feat/cor-vis-01-official-corretor')verifyCorVis01Scope(event);else verifyCorrectionLocalScope();
+ if(event?.pull_request?.head?.ref==='codex/cor-e3-03')verifyE303Scope();else if(event?.pull_request?.head?.ref===refinoBranch)verifyRefinoScope(event);else if(event?.pull_request?.head?.ref===limpezaBranch)verifyLimpezaScope(event);else if(event?.pull_request?.head?.ref===e3Branch&&event?.pull_request?.base?.sha===E3_REC_BASE)verifyE3ReconciledScope(event);else if(event?.pull_request?.head?.ref===e3Branch)verifyE3Scope(event);else if(event?.pull_request?.head?.ref===e2Branch)verifyE2Scope(event);else if(event?.pull_request?.head?.ref===cv2Branch)verifyCorVis02Scope(event);else if(event?.pull_request?.head?.ref==='feat/cor-vis-01-official-corretor')verifyCorVis01Scope(event);else verifyCorrectionLocalScope();
 }catch(e){console.error('Not correction-local scope:',e.message);process.exitCode=1}}

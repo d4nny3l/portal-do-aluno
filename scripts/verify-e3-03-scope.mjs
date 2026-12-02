@@ -1,0 +1,73 @@
+// COR-E3-03: exact successor, with real immutable historical checkout evidence.
+import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {readFileSync,mkdtempSync,rmSync,lstatSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+const root=fileURLToPath(new URL('../',import.meta.url));
+const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+export const E303_BASE='aa1c8faeef8003272b399679524f1ed1efd1c674';
+const historical='65875ce5716bf6164c5b5bfd43545845372a82e2';
+const self='scripts/verify-e3-03-scope.mjs';
+const pins=Object.freeze(/* PINS */{
+  ".github/workflows/test-assessments-embedded.yml": "2f45fd8862624137fe39e6b342589c8438883493",
+  ".github/workflows/test-e3-03.yml": "6b55e8483c09e4884a44ff18cd5759b5f977c9bc",
+  "assessments-service/build.mjs": "9679167a8211307ebc33ceb7088538e50331f523",
+  "assessments-service/definition.mjs": "5d6e66d9f60773b080e5348b7f32d929c5527c39",
+  "assessments-service/dependencies.json": "4e3f146a44b09ad78e32609df52d13d258b5c795",
+  "assessments-service/integrity.mjs": "72c06e1b69ec42f04f26eb280287aa59e2c51266",
+  "assessments-service/tests/build.test.mjs": "3554555c2765cddcb5bdea968f39765dda62105c",
+  "assessments-service/tests/lifecycle-d1.integration.mjs": "09ce18615b82a9e9d05046b508fa3086abb4953d",
+  "assessments-service/tests/multi-key-browser.mjs": "965575424d29c47362a032378d275b86f08452f4",
+  "assessments-service/tests/multi-key.test.mjs": "3a0c4257c9411e66b96d2a843ba35717fb567c86",
+  "assessments-service/worker.mjs": "60b038c66caa5860844886c2fe7d13032b749b00",
+  "corretor/v2/assessments/key-set.mjs": "3dd609282297284d1b296b8d24659521ebbe3a95",
+  "corretor/v2/assessments/private-client.mjs": "d2420e9a62dfe210b3507eb02fd4c29bfa9b93d7",
+  "corretor/v2/assessments/private-contract-adapter.mjs": "4da0d7bb21c9e262fed8f36718f45b8a01023ad6",
+  "corretor/v2/assessments/private-library.mjs": "8889a04c47ebd949efee7684f45e9e7c288b3176",
+  "docs/avaliacoes/COR_E3_KEY_SET.md": "d36c068535aa76e57d3be4f4ef0719f18a719e1f",
+  "plataforma/avaliacoes-biblioteca.mjs": "486d709f652f19c50c6655134349a43338a01909",
+  "plataforma/corretor-gabaritos.mjs": "558a7f1d9d46bbf4174b99204269b25b9ea62370",
+  "plataforma/corretor-v2.html": "7a87cece35c7affaa427b91de71b81c82cc23725",
+  "plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs": "c55a32fcb5670da4fc6924c0f41d4bd7ddf23c83",
+  "plataforma/tests/multi-key-private.test.mjs": "a917cea00d5265ad1ed5f4232288b8e3f3ced425",
+  "scripts/verify-correction-local-scope.mjs": "6409a0190d7e438ba45711f29a72657801c71f63"
+});
+export function isE303(){try{return git('rev-parse','HEAD')!==E303_BASE&&execFileSync('git',['merge-base','--is-ancestor',E303_BASE,'HEAD'],{cwd:root,stdio:'ignore'})!==null}catch{return false}}
+export function assertE303Context(e){assert.equal(e?.repository?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.head?.ref,'codex/cor-e3-03');assert.equal(e?.pull_request?.head?.repo?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.base?.repo?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.base?.ref,'main');assert.equal(e?.pull_request?.base?.sha,E303_BASE);assert.equal(e?.pull_request?.head?.sha,git('rev-parse','HEAD'));}
+export function verifyE303Matrix(matrix){
+ const before=JSON.parse(git('show',E303_BASE+':assessments-service/dependencies.json')),after=structuredClone(matrix);
+ assert.equal(after.stage,'cor-e3-03');assert.equal(after.integrationBase,E303_BASE);
+ assert.match(after.expectedBundleSha256,/^[0-9a-f]{64}$/);assert.notEqual(after.expectedBundleSha256,before.expectedBundleSha256);
+ delete after.stage;delete after.integrationBase;after.expectedBundleSha256=before.expectedBundleSha256;
+ for(const path of ['assessments-service/definition.mjs','assessments-service/worker.mjs']){
+  const a=after.inputs.find(r=>r.path===path),b=before.inputs.find(r=>r.path===path);assert.equal(a.comparison,'modified');assert.match(a.candidateBlob,/^[0-9a-f]{40}$/);assert.match(a.sha256,/^[0-9a-f]{64}$/);assert.equal(a.candidateBlob,git('hash-object',path));assert.equal(a.sha256,createHash('sha256').update(readFileSync(join(root,path))).digest('hex'));
+  a.comparison=b.comparison;a.candidateBlob=b.candidateBlob;a.sha256=b.sha256;
+ }
+ assert.deepEqual(after,before);return true;
+}
+export function verifyE303Scope(){
+ assert.ok(isE303(),'E303 authorized base ancestry');
+ if(process.env.GITHUB_ACTIONS){assert.equal(process.env.GITHUB_EVENT_NAME,'pull_request');assertE303Context(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')));}
+ const paths=git('diff','--name-only',E303_BASE,'HEAD').split('\n').filter(Boolean).sort();assert.deepEqual(paths,[...Object.keys(pins),self].sort(),'E303 exact delta');
+ assert.equal(git('status','--porcelain','--untracked-files=all'),'','E303 clean candidate');
+ for(const [path,pin] of Object.entries({...pins,[self]:git('rev-parse','HEAD:'+self)})){
+  assert.equal(git('rev-parse','HEAD:'+path),pin,'E303 HEAD '+path);assert.equal(git('rev-parse',':'+path),pin,'E303 index '+path);assert.equal(git('hash-object',path),pin,'E303 worktree '+path);assert.equal(git('ls-tree','HEAD','--',path).split(' ')[0],'100644');assert.ok(lstatSync(join(root,path)).isFile());
+ }
+ verifyE303Matrix(JSON.parse(readFileSync(join(root,'assessments-service/dependencies.json'),'utf8')));return true;
+}
+let historicalEvidence;
+export function e303HistoricalEvidence(){
+ if(historicalEvidence)return structuredClone(historicalEvidence);
+ const dir=mkdtempSync(join(tmpdir(),'salta-e303-history-')),checkout=join(dir,'approved');
+ try{
+  assert.equal(git('rev-parse',E303_BASE+'^2'),historical);assert.equal(git('rev-parse',E303_BASE+'^{tree}'),git('rev-parse',historical+'^{tree}'));
+  execFileSync('git',['worktree','add','--detach',checkout,historical],{cwd:root,stdio:'pipe'});
+  const uri=pathToFileURL(join(checkout,'scripts/verify-correction-local-scope.mjs')).href;
+  const script=`import {collectCorrectionLocalIntegratedEvidence,assertCorrectionLocalIntegratedEvidence} from ${JSON.stringify(uri)};const e=collectCorrectionLocalIntegratedEvidence();assertCorrectionLocalIntegratedEvidence(e);process.stdout.write(JSON.stringify(e));`;
+  historicalEvidence=JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',script],{cwd:checkout,encoding:'utf8',maxBuffer:30_000_000}));
+  return structuredClone(historicalEvidence);
+ }finally{try{execFileSync('git',['worktree','remove',checkout],{cwd:root,stdio:'pipe'})}finally{rmSync(dir,{recursive:true,force:true});}}
+}
