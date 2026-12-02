@@ -79,7 +79,7 @@ export function scannerAccess(onAuthorize, onRevoke, onRenewal) {
   };
   const beat = () => {
     if (closed || Date.now()-lastBeat<2500) return;
-    lastBeat=Date.now(); outstanding=key(); channel.postMessage({ type:'ping', peer, challenge:outstanding });
+    lastBeat=Date.now(); outstanding ||= key(); channel.postMessage({ type:'ping', peer, challenge:outstanding });
   };
   timer = setTimeout(close, 20000);
   ping = setInterval(()=>{if(!active||Date.now()-lastBeat>=19000)beat();},3500);

@@ -235,7 +235,7 @@ function resetQuality(){stable=0;previousCorners=null;latched=false;dropped=0;dr
 function stopTracks(s){s?.getTracks().forEach(t=>t.stop());}
 function stopCamera(){
   ++cameraGeneration;clearTimeout(loopTimer);stopTracks(stream);stream=null;v.pause();v.srcObject=null;
-  $('camera').textContent='Abrir câmera';show('camera-view',false);show('torch',false);$('torch').setAttribute('aria-pressed','false'); resetQuality();
+  $('camera').textContent='Abrir câmera';$('camera').disabled=false;show('camera-view',false);show('torch',false);$('torch').setAttribute('aria-pressed','false'); resetQuality();
 }
 async function startCamera(){
   if(stream){stopCamera();return;}
@@ -244,14 +244,14 @@ async function startCamera(){
   $('camera').disabled=true;
   try{
     opened=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}},audio:false});
-    if(!access||g!==generation||k!==cameraGeneration){stopTracks(opened);return;}
+    if(!access||g!==generation||k!==cameraGeneration||document.hidden){stopTracks(opened);return;}
     stream=opened;const track=opened.getVideoTracks()[0];track?.addEventListener('ended',()=>{if(stream===opened)stopCamera();},{once:true});
     v.srcObject=opened;v.muted=true;show('camera-view',true);await v.play();
     if(g!==generation||k!==cameraGeneration)return;
     $('camera').textContent='Fechar câmera';show('torch',track?.getCapabilities?.().torch===true);msg('');
     void qualityLoop(k,g);
   }catch{stopTracks(opened);if(g===generation&&k===cameraGeneration){stopCamera();msg('Não consegui acessar a câmera. Confira a permissão ou importe fotos.');}}
-  finally{$('camera').disabled=false;}
+  finally{if(k===cameraGeneration)$('camera').disabled=false;}
 }
 function captureImage(max){
   if(v.readyState<2||!v.videoWidth||!v.videoHeight)throw new Error('A câmera ainda não está pronta.');
@@ -442,7 +442,8 @@ $('exit').onclick=()=>{
     closeAccess?.();window.close();
   }
 };
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)stopCamera();});
+// Invalidate in-flight permission as well as any already established stream.
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCamera();});
 addEventListener('pagehide',()=>{if(access)revoked();});
 addEventListener('pageshow',e=>{if(e.persisted&&access)revoked();});
 const waiting=scannerAccess(close=>{

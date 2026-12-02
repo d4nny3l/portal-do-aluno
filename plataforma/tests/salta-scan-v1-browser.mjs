@@ -19,7 +19,15 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const origin='http://127.0.0.1:'+server.address().port;
 const scanner=origin+'/plataforma/salta-scan/';
 const click = (page,id) => page.locator('#'+id).click();
-const idle=page=>page.waitForFunction(()=>!document.querySelector('#editor').hasAttribute('aria-busy'));
+// Playwright waitForFunction uses in-page eval. Keep the real scanner CSP enabled.
+async function poll(page, predicate, timeout=15000){
+  const end=Date.now()+timeout;do {
+    if(await page.evaluate(predicate))return;
+    await new Promise(resolve=>setTimeout(resolve,70));
+  }while(Date.now()<end);
+  throw new Error('Browser condition did not become true: '+predicate);
+}
+const idle=page=>poll(page,()=>!document.querySelector('#editor').hasAttribute('aria-busy'));
 async function visible(page,id){await page.locator('#'+id).waitFor({state:'visible',timeout:id==='lease'?28000:15000});}
 async function hidden(page,id){await page.locator('#'+id).waitFor({state:'hidden',timeout:id==='lease'?28000:15000});}
 async function open(page,id) {
@@ -48,11 +56,12 @@ for(const [kind,engine] of [['chromium',chromium],['webkit',webkit]]){
   const browser=await engine.launch({headless:true});
   try{
     const ctx=await browser.newContext({viewport:{width:390,height:840},acceptDownloads:true,serviceWorkers:'block'});
-    let verifiedTeacher=true, validStudent=true, uncertainTeacher=false;
+    let verifiedTeacher=true, validStudent=true, uncertainTeacher=false, delayTeacher=false;
     const extraneous=[];
     await ctx.addInitScript(() => {
       Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{
         if(!window.__scanCamera)throw new DOMException('Fixture','NotAllowedError');
+        if(window.__scanHoldPermission)await new Promise(resolve=>{window.__scanReleasePermission=resolve;});
         const canvas=document.createElement('canvas');canvas.width=320;canvas.height=440;
         const g=canvas.getContext('2d'),paint=()=>{
           g.fillStyle='#323039';g.fillRect(0,0,320,440);
@@ -91,7 +100,10 @@ for(const [kind,engine] of [['chromium',chromium],['webkit',webkit]]){
       if(url.hostname.endsWith('.workers.dev')){
         const headers={'access-control-allow-origin':origin,'access-control-allow-credentials':'true','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'content-type'};
         if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
-        if(url.pathname==='/auth/session')return route.fulfill({status:uncertainTeacher?503:200,json:{authenticated:verifiedTeacher},headers});
+        if(url.pathname==='/auth/session'){
+          if(delayTeacher)await new Promise(resolve=>setTimeout(resolve,4400));
+          return route.fulfill({status:uncertainTeacher?503:200,json:{authenticated:verifiedTeacher},headers});
+        }
         if(url.pathname==='/auth/logout'){verifiedTeacher=false;return route.fulfill({json:{ok:true},headers});}
         if(url.pathname==='/public/student-lookup')return validStudent?
           route.fulfill({json:{nome:'Aluno Sintético',turma:'8A'},headers}):route.fulfill({status:404,json:{},headers});
@@ -101,7 +113,8 @@ for(const [kind,engine] of [['chromium',chromium],['webkit',webkit]]){
     });
     const direct=await ctx.newPage();await direct.goto(scanner);await hidden(direct,'editor');await direct.close();
     const teacher=await ctx.newPage();await teacher.goto(origin+'/plataforma/professor.html');
-    const one=await open(teacher,'saltaTeacherScan');
+    await visible(teacher,'saltaTeacherScan');delayTeacher=true;
+    const one=await open(teacher,'saltaTeacherScan');delayTeacher=false;
     const requests=[];one.on('request',req=>requests.push({url:req.url(),method:req.method(),body:req.postData()}));
     const storage=page=>page.evaluate(async()=>{
       const snapshot=s=>Object.keys(s).sort().map(k=>[k,s.getItem(k)]);
@@ -114,13 +127,23 @@ for(const [kind,engine] of [['chromium',chromium],['webkit',webkit]]){
       return [snapshot(localStorage),snapshot(sessionStorage),cacheState,databases,document.cookie];
     });
     const originalStorage=await storage(one);
-    await click(one,'camera');await one.waitForFunction(()=>document.querySelector('#notice').textContent.includes('permissão'));
-    await one.evaluate(()=>window.__scanCamera=true);
-    await click(one,'camera');await one.waitForFunction(()=>document.querySelector('video').readyState>=2,{},{timeout:12000});
+    await click(one,'camera');await poll(one,()=>document.querySelector('#notice').textContent.includes('permissão'));
+    await one.evaluate(()=>{window.__scanCamera=true;window.__scanHoldPermission=true;});
+    await click(one,'camera');
+    await poll(one,()=>typeof window.__scanReleasePermission==='function');
+    await one.evaluate(()=>{
+      Object.defineProperty(document,'hidden',{configurable:true,value:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.__scanHoldPermission=false;window.__scanReleasePermission();
+    });
+    await poll(one,()=>window.__scanTrack?.readyState==='ended'&&document.querySelector('video').srcObject===null);
+    await one.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});
+    await hidden(one,'camera-view');
+    await click(one,'camera');await poll(one,()=>document.querySelector('video').readyState>=2,12000);
     await click(one,'capture');await one.locator('#pages li').first().waitFor();await idle(one);
-    await click(one,'camera');await one.waitForFunction(()=>window.__scanTrack.readyState==='ended');
+    await click(one,'camera');await poll(one,()=>window.__scanTrack.readyState==='ended');
     await click(one,'remove');
-    await click(one,'camera');await one.waitForFunction(()=>document.querySelector('video').readyState>=2);
+    await click(one,'camera');await poll(one,()=>document.querySelector('video').readyState>=2);
     await one.locator('#automatic').check();
     await one.locator('#pages li').first().waitFor({timeout:18000});await idle(one);
     await one.waitForTimeout(1900);assert.equal(await one.locator('#pages li').count(),1,'automatic shutter must not duplicate a stationary sheet');
@@ -133,15 +156,15 @@ for(const [kind,engine] of [['chromium',chromium],['webkit',webkit]]){
     await click(one,'replace');
     await one.evaluate(()=>window.__scanHold=true);
     await one.locator('#files').setInputFiles({name:'cancel-canary.png',mimeType:'image/png',buffer:a});
-    await one.waitForFunction(()=>typeof window.__scanResume==='function');
+    await poll(one,()=>typeof window.__scanResume==='function');
     await click(one,'cancel-replace');await one.evaluate(()=>window.__scanResume());
     await idle(one);
-    await one.waitForFunction(()=>document.querySelector('#notice').textContent.includes('Substituição cancelada'));
+    await poll(one,()=>document.querySelector('#notice').textContent.includes('Substituição cancelada'));
     assert.equal(await thumb(),prior);
     await one.locator('#crop summary').click();
     await one.evaluate(()=>window.__scanHold=true);
     await click(one,'detect');
-    await one.waitForFunction(()=>typeof window.__scanResume==='function');
+    await poll(one,()=>typeof window.__scanResume==='function');
     await one.locator('#pages li button').first().click();
     const corners=()=>one.locator('#corners input').evaluateAll(inputs=>inputs.map(input=>input.value));
     const before=await corners();
@@ -201,7 +224,7 @@ for(const [kind,engine] of [['chromium',chromium],['webkit',webkit]]){
     const student=await ctx.newPage();await student.goto(origin+'/index.html');
     await hidden(student,'saltaStudentScan');validStudent=false;
     await student.locator('#studentCode').fill('TESTE01');await click(student,'lookupButton');
-    await student.waitForFunction(()=>document.querySelector('#lookupStatus').textContent.includes('Código não encontrado'));await hidden(student,'saltaStudentScan');
+    await poll(student,()=>document.querySelector('#lookupStatus').textContent.includes('Código não encontrado'));await hidden(student,'saltaStudentScan');
     validStudent=true;await click(student,'lookupButton');await visible(student,'saltaStudentScan');
     const two=await open(student,'saltaStudentScan');
     await two.locator('#files').setInputFiles({name:'two.png',mimeType:'image/png',buffer:a});
