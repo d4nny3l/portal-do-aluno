@@ -33,7 +33,7 @@ const pins=Object.freeze(/* PINS */{
   "plataforma/corretor-v2.html": "7a87cece35c7affaa427b91de71b81c82cc23725",
   "plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs": "c55a32fcb5670da4fc6924c0f41d4bd7ddf23c83",
   "plataforma/tests/multi-key-private.test.mjs": "a917cea00d5265ad1ed5f4232288b8e3f3ced425",
-  "scripts/verify-correction-local-scope.mjs": "6409a0190d7e438ba45711f29a72657801c71f63"
+  "scripts/verify-correction-local-scope.mjs": "487c9b95a980e42b829feb73fc4680549baa1151"
 });
 export function isE303(){try{if(git('rev-parse','HEAD')===E303_BASE)return false;execFileSync('git',['merge-base','--is-ancestor',E303_BASE,'HEAD'],{cwd:root,stdio:'ignore'});return true}catch{return false}}
 export function assertE303Context(e){assert.equal(e?.repository?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.head?.ref,'codex/cor-e3-03');assert.equal(e?.pull_request?.head?.repo?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.base?.repo?.full_name,'d4nny3l/portal-do-aluno');assert.equal(e?.pull_request?.base?.ref,'main');assert.equal(e?.pull_request?.base?.sha,E303_BASE);assert.equal(e?.pull_request?.head?.sha,git('rev-parse','HEAD'));}
