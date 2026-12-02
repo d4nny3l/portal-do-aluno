@@ -149,8 +149,24 @@ for(const engine of [chromium,webkit]){
     };
    });
    const p=await c.newPage();p.setDefaultTimeout(12000);p.on('pageerror',e=>rec.errors.push(e.message));
-   let acceptNextDialog=false;
-   p.on('dialog',d=>acceptNextDialog?(acceptNextDialog=false,d.accept()):d.dismiss());
+   // Only an explicitly armed, exact confirmation may be accepted.
+   // The application's beforeunload protection remains untouched.
+   let expectedDialog=null;
+   p.on('dialog',async d=>{
+    const expected=expectedDialog;expectedDialog=null;
+    if(!expected||d.type()!=='confirm'||d.message()!==expected.message){
+     rec.errors.push('Unexpected dialog '+d.type()+': '+d.message());
+     await d.dismiss();return;
+    }
+    await (expected.accept?d.accept():d.dismiss());
+   });
+   const confirmAction=async(message,accept,action)=>{
+    assert.equal(expectedDialog,null,'no pending dialogue expectation');
+    expectedDialog={message,accept};
+    const observed=p.waitForEvent('dialog',{predicate:d=>d.type()==='confirm'&&d.message()===message});
+    try{await Promise.all([observed,action()]);assert.equal(expectedDialog,null,'expected dialogue consumed');}
+    finally{expectedDialog=null;}
+   };
    await p.goto(origin+'/after/plataforma/corretor-v2.html');
    await p.waitForFunction(()=>document.body.classList.contains('salta-auth-ready'));
    await p.locator('#savedAssessments').waitFor();
@@ -225,7 +241,7 @@ for(const engine of [chromium,webkit]){
    assert.equal(await btn('Usar na correção').isDisabled(),true,'incomplete key cannot be selected');
    await name.fill('C renomeado');await btn('Renomear gabarito').click();
    assert.match(await editor.locator('option:checked').innerText(),/^C renomeado · 0\/3/);
-   acceptNextDialog=true;await btn('Excluir gabarito').click();
+   await confirmAction('Excluir definitivamente o gabarito local C renomeado?',true,()=>btn('Excluir gabarito').click());
    assert.equal(await editor.locator('option').filter({hasText:'C renomeado'}).count(),0);
    await name.fill('C');await btn('Novo gabarito').click();
    rec.proofs.keyCrudAndIncomplete=true;
@@ -395,7 +411,42 @@ for(const engine of [chromium,webkit]){
     await p.waitForFunction(()=>{const s=document.querySelector('#savedAssessments select[aria-label="Minhas avaliações"]');return s&&!s.disabled&&s.options.length===11;});
     await nav();return p.locator('#savedAssessments select[aria-label="Minhas avaliações"]');
    };
+   // FIX03: use the real explicit discard interaction before attempting navigation.
+   // First decline it and prove that the existing local key set is protected.
+   await showAnswers();
+   const discardLocal=btn('Descartar gabaritos locais');
+   const keyOptions=()=>editor.locator('option').evaluateAll(es=>es.map(e=>({value:e.value,text:e.textContent})));
+   const protectedOptions=await keyOptions(),protectedGrid=await grid(),protectedKey=await editor.inputValue();
+   assert.equal(protectedOptions.filter(o=>o.value).length,3,'three local keys before explicit discard');
+   assert.equal(await discardLocal.isVisible(),true);assert.equal(await discardLocal.isEnabled(),true);
+   assert.equal(await btn('Salvar avaliação').isDisabled(),true);
+   const beforeDiscard=rec.requests.length,recordCount=records.size;
+   const discardPrompt='Descartar todos os gabaritos desta sessão?';
+   await confirmAction(discardPrompt,false,()=>discardLocal.click());
+   assert.deepEqual(await keyOptions(),protectedOptions,'cancel must preserve all local keys');
+   assert.deepEqual(await grid(),protectedGrid,'cancel must preserve marked answers');
+   assert.equal(await editor.inputValue(),protectedKey);
+   assert.equal(await discardLocal.isVisible(),true);assert.equal(await btn('Salvar avaliação').isDisabled(),true);
+   await confirmAction(discardPrompt,true,()=>discardLocal.click());
+   assert.equal(await discardLocal.isHidden(),true);
+   assert.deepEqual(await keyOptions(),[{value:'',text:'Gabarito único'}]);
+   assert.equal(await answersGrid.locator('[data-e3-answer]').count(),0);
+   assert.equal(await answersGrid.locator('[aria-pressed=true]').count(),0,'discard clears local answers rather than converting to a saved key');
+   assert.equal(rec.requests.length,beforeDiscard,'discard must not contact backend');
+   assert.equal(records.size,recordCount);
+   await p.screenshot({path:prefix+'-explicit-discard.png',fullPage:true});
+   const beforeReload=rec.requests.length;
    let cat=await reloadCatalog();const retry=p.locator('#savedAssessments button[data-action-icon="refresh"]');
+   assert.equal(await cat.locator('option').count(),11);
+   assert.deepEqual(await keyOptions(),[{value:'',text:'Gabarito único'}]);
+   assert.equal(await discardLocal.isHidden(),true);
+   assert.equal(await answersGrid.locator('[data-e3-answer]').count(),0);
+   assert.equal(await answersGrid.locator('[aria-pressed=true]').count(),0);
+   const reloadRequests=rec.requests.slice(beforeReload).filter(r=>r.method!=='OPTIONS');
+   assert.deepEqual(reloadRequests.filter(r=>r.path.startsWith('/assessments/v1/')).map(r=>[r.method,r.path]),[['GET','/assessments/v1/session'],['GET','/assessments/v1/grants'],['GET','/assessments/v1/assessments']]);
+   assert.ok(reloadRequests.every(r=>r.method==='GET'),'reload must not write');
+   assert.equal(records.size,recordCount);assert.equal(expectedDialog,null);
+   rec.proofs.explicitDiscard={cancelPreserved:true,confirmedDiscard:true,localKeysAfterReload:0,catalogItems:10,requests:reloadRequests,writeRequests:0};
    failNextPage=true;await btn('Carregar mais avaliações').click();await retry.waitFor({state:'visible'});
    assert.equal(await cat.locator('option').count(),11);assert.equal(await retry.innerText(),'Tentar novamente');
    failNextPage=false;await retry.click();await p.waitForFunction(()=>document.querySelector('#savedAssessments select[aria-label="Minhas avaliações"]').options.length===14);assert.equal(await retry.isHidden(),true);
@@ -403,7 +454,7 @@ for(const engine of [chromium,webkit]){
    rec.proofs.restoredV3Grid=await layout(20);assert.equal(await answersGrid.locator('[aria-pressed=true]').count(),20);assert.equal(await answersGrid.locator('[data-e3-answer]').count(),0);assert.equal(await btn('Novo gabarito').isDisabled(),true);
    await answer(1,'B').click();assert.equal(await answer(1,'B').getAttribute('aria-pressed'),'true');assert.equal(await answer(1,'A').getAttribute('aria-pressed'),'false');
    await p.screenshot({path:prefix+'-legacy-grid.png',fullPage:true});
-   acceptNextDialog=true;await cat.selectOption(archived.id);
+   await confirmAction('Há alterações não salvas. Deseja descartá-las e carregar outra avaliação?',true,()=>cat.selectOption(archived.id));
    await p.waitForFunction(t=>document.querySelector('#assessmentTitle').value===t,archived.definition.title);
    await layout(20);assert.equal(await answersGrid.locator('button:not([disabled])').count(),0);assert.equal(await btn('Aplicar gabarito').isDisabled(),true);assert.equal(await answersGrid.locator('[aria-pressed=true]').count(),20);
    rec.proofs.archivedReadOnly=true;
@@ -454,5 +505,5 @@ for(const engine of [chromium,webkit]){
 }
 writeFileSync(out+'/browser.json',JSON.stringify(report,null,2));
 assert.equal(report.cases.length,6);assert.equal(report.blockedExternalRequests,0);assert.deepEqual(report.failures,[]);
-assert.ok(report.cases.every(c=>c.proofs.bibProgressive?.selectionVerified&&c.proofs.bibProgressive.total===13&&c.proofs.requestsPerCard===0&&c.proofs.fileChooser?.realWorker&&c.proofs.new20Layout?.rows===20&&c.proofs.max150Layout?.rows===150&&c.proofs.newV3SaveReopen?.answers===20&&c.proofs.archivedReadOnly&&c.proofs.noLifecycleReadOnlyAndImportBlocked&&c.proofs.catalogRecovery));
+assert.ok(report.cases.every(c=>c.proofs.bibProgressive?.selectionVerified&&c.proofs.bibProgressive.total===13&&c.proofs.requestsPerCard===0&&c.proofs.fileChooser?.realWorker&&c.proofs.new20Layout?.rows===20&&c.proofs.max150Layout?.rows===150&&c.proofs.newV3SaveReopen?.answers===20&&c.proofs.archivedReadOnly&&c.proofs.noLifecycleReadOnlyAndImportBlocked&&c.proofs.catalogRecovery&&c.proofs.explicitDiscard?.cancelPreserved&&c.proofs.explicitDiscard?.confirmedDiscard&&c.proofs.explicitDiscard?.localKeysAfterReload===0&&c.proofs.explicitDiscard?.catalogItems===10&&c.proofs.explicitDiscard?.writeRequests===0));
 console.log('COR-LIMPEZA-01 real editor / chooser / capture integration PASS',head);

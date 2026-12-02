@@ -324,7 +324,7 @@ test('COR-E3-02-REC all materialized paths, untouched BIB/E3 paths and self-guar
  }
 });
 
-test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, FIX02 exact 17 paths and clean checkout',()=>{
+test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, FIX03 exact 17 paths and clean checkout',()=>{
  const l=baseline.limpeza;assert.ok(l);assert.equal(assertLimpezaEvidence(l),true);
  const ev={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:LIMPEZA_PR,head:{ref:'fix/cor-limpeza-01',sha:l.headSha,repo:{full_name:'d4nny3l/portal-do-aluno'}},base:{ref:'main',sha:LIMPEZA_BASE,repo:{full_name:'d4nny3l/portal-do-aluno'}}}};
  assert.equal(assertLimpezaContext(ev,l.headSha),true);
@@ -339,13 +339,19 @@ test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, FIX02 exa
  const fix02Increment=["plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs","scripts/verify-economy-browser.mjs","scripts/verify-direct-pdf-browser.mjs","scripts/verify-direct-pdf-mobile.mjs",".github/workflows/test-economy-print.yml","scripts/verify-correction-local-scope.mjs","corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs"];
  const fix02Paths=[...fix01Paths,'scripts/verify-direct-pdf-mobile.mjs','.github/workflows/test-economy-print.yml'];
  const samePaths=(actual,expected)=>assert.deepEqual([...actual].sort(),[...expected].sort());
- assert.equal(l.delta.length,17);assert.equal(l.fromPrevious.length,7);
- samePaths(l.delta,fix02Paths);samePaths(l.fromPrevious,fix02Increment);
+ const fix03Increment=['scripts/verify-cor-limpeza-browser.mjs','corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs','scripts/verify-correction-local-scope.mjs'];
+ assert.equal(l.delta.length,17);assert.equal(l.fromPrevious.length,3);
+ samePaths(l.delta,fix02Paths);samePaths(l.fromPrevious,fix03Increment);
+ assert.equal(l.fix02Delta.length,17);assert.equal(l.fix02FromFix01.length,7);
+ samePaths(l.fix02Delta,fix02Paths);samePaths(l.fix02FromFix01,fix02Increment);
+ assert.equal(l.previousParents,'9acfa0b57d961c27f6fd26c667973b20fbd820c1 f42c276258a8436e03366619a6386d7e82a4059e');
+ assert.equal(l.previousTree,'0bd114ad46b245b19fbedbd70d5585264bb13f3a');
+ assert.equal(l.previousGuard,'b4f0985d5b429901340c045171d0b74658a807d4');
  assert.equal(l.fix01Delta.length,15);assert.equal(l.fix01FromInitial.length,5);
  samePaths(l.fix01Delta,fix01Paths);samePaths(l.fix01FromInitial,fix01Increment);
- assert.equal(l.previousParents,'f42c276258a8436e03366619a6386d7e82a4059e 001f9b0c5a09b7d57c95ccec0ba8ecbd1f7595da');
- assert.equal(l.previousTree,'7cebc91da511d43bd174c91626a77e72ef143ad4');
- assert.equal(l.previousGuard,'e2f981d3efa78c7331f373c8f553c7c9c5863b49');
+ assert.equal(l.fix01Parents,'f42c276258a8436e03366619a6386d7e82a4059e 001f9b0c5a09b7d57c95ccec0ba8ecbd1f7595da');
+ assert.equal(l.fix01Tree,'7cebc91da511d43bd174c91626a77e72ef143ad4');
+ assert.equal(l.fix01Guard,'e2f981d3efa78c7331f373c8f553c7c9c5863b49');
  assert.equal(l.initialParents,'001f9b0c5a09b7d57c95ccec0ba8ecbd1f7595da 409a95272991b0d304a38fe605633934639a0f41');
  assert.equal(l.initialTree,'130b13237b6d81544b5fe382407ed478dae616e8');
  assert.equal(l.initialGuard,'f114e35986e1aaffa8efea55f0f6f361d8f15a86');
@@ -358,8 +364,13 @@ test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, FIX02 exa
   x=>x.historicalMobile='0'.repeat(40),x=>x.historicalEconomyWorkflow='0'.repeat(40),
   x=>x.delta=x.delta.filter(p=>p!=='scripts/verify-direct-pdf-mobile.mjs'),
   x=>x.delta=x.delta.filter(p=>p!=='.github/workflows/test-economy-print.yml'),
-  x=>x.fromPrevious=x.fromPrevious.map(p=>p==='scripts/verify-direct-pdf-mobile.mjs'?'scripts/verify-cor-limpeza-browser.mjs':p),
-  x=>x.fromPrevious=x.fromPrevious.map(p=>p==='.github/workflows/test-economy-print.yml'?'.github/workflows/test-design-salta-09.yml':p),
+  x=>x.fix02FromFix01=x.fix02FromFix01.map(p=>p==='scripts/verify-direct-pdf-mobile.mjs'?'scripts/verify-cor-limpeza-browser.mjs':p),
+  x=>x.fix02FromFix01=x.fix02FromFix01.map(p=>p==='.github/workflows/test-economy-print.yml'?'.github/workflows/test-design-salta-09.yml':p),
+  x=>x.fix01Parents='bad',x=>x.fix01Tree='0'.repeat(40),x=>x.fix01Guard='0'.repeat(40),
+  x=>x.fix02Delta.pop(),x=>x.fix02FromFix01.pop(),x=>x.fix02Delta[0]=x.fix02Delta[1],x=>x.fix02FromFix01[0]=x.fix02FromFix01[1],
+  x=>x.fromPrevious=x.fromPrevious.filter(p=>p!=='scripts/verify-cor-limpeza-browser.mjs'),
+  x=>x.fromPrevious=x.fromPrevious.map(p=>p==='scripts/verify-cor-limpeza-browser.mjs'?'plataforma/avaliacoes-biblioteca.mjs':p),
+  x=>x.fromPrevious=x.fromPrevious.map(p=>p==='corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs'?'scripts/verify-direct-pdf-mobile.mjs':p),
   x=>x.dirty.push('a'),x=>x.staged.push('a'),x=>x.untracked.push('a'),x=>x.head.extra='bad'
  ]){const x=structuredClone(l);mutate(x);assert.throws(()=>assertLimpezaEvidence(x),/COR-LIMPEZA-01/);}
  for(const p of Object.keys(l.head))for(const slot of ['head','index','worktree']){

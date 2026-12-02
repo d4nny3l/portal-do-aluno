@@ -388,15 +388,17 @@ export function verifyE3ReconciledScope(event=process.env.GITHUB_EVENT_NAME==='p
 
 // COR-LIMPEZA-01: separate exact nominal successor, never an expanded #177 classifier.
 // An empty identity commit was necessary because GitHub rejects a PR with no commits.
-// It has the published tree exactly; FIX01 and FIX02 extend the exact authenticated candidate chain.
+// It has the published tree exactly; FIX01, FIX02 and FIX03 extend the exact authenticated candidate chain.
 export const LIMPEZA_BASE='91980b585bcdf374924617154276abd578de99f2';
 export const LIMPEZA_PR=178;
 const limpezaBranch='fix/cor-limpeza-01',limpezaAnchor='409a95272991b0d304a38fe605633934639a0f41';
 const limpezaRec='1443b67a05b8f02c2cb8ab4eafd8c8af4627bb85',limpezaPublishedTree='f18b53e582f29c255f2b7bcf2b923f02af056314';
 const limpezaInitial='001f9b0c5a09b7d57c95ccec0ba8ecbd1f7595da',limpezaInitialTree='130b13237b6d81544b5fe382407ed478dae616e8',limpezaInitialGuard='f114e35986e1aaffa8efea55f0f6f361d8f15a86';
-const limpezaPrevious='f42c276258a8436e03366619a6386d7e82a4059e',limpezaPreviousTree='7cebc91da511d43bd174c91626a77e72ef143ad4',limpezaPreviousGuard='e2f981d3efa78c7331f373c8f553c7c9c5863b49';
+const limpezaFix01='f42c276258a8436e03366619a6386d7e82a4059e',limpezaFix01Tree='7cebc91da511d43bd174c91626a77e72ef143ad4',limpezaFix01Guard='e2f981d3efa78c7331f373c8f553c7c9c5863b49';
+const limpezaPrevious='9acfa0b57d961c27f6fd26c667973b20fbd820c1',limpezaPreviousTree='0bd114ad46b245b19fbedbd70d5585264bb13f3a',limpezaPreviousGuard='b4f0985d5b429901340c045171d0b74658a807d4';
 const limpezaFix01Paths=Object.freeze(["corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs","plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs","scripts/verify-economy-browser.mjs","scripts/verify-direct-pdf-browser.mjs","scripts/verify-correction-local-scope.mjs"]);
 const limpezaFix02Paths=Object.freeze(["plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs","scripts/verify-economy-browser.mjs","scripts/verify-direct-pdf-browser.mjs","scripts/verify-direct-pdf-mobile.mjs",".github/workflows/test-economy-print.yml","corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs","scripts/verify-correction-local-scope.mjs"]);
+const limpezaFix03Paths=Object.freeze(["scripts/verify-cor-limpeza-browser.mjs","corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs","scripts/verify-correction-local-scope.mjs"]);
 const limpezaPins=Object.freeze({
   "plataforma/corretor-v2.html": "2e4025bc6272e482dbb2b677014e88b845660517",
   "plataforma/avaliacoes-biblioteca.mjs": "d4f8cf4eddf387ad0710b3e3c22e32bd16a9b3b8",
@@ -407,8 +409,8 @@ const limpezaPins=Object.freeze({
   "plataforma/tests/design-salta-09.test.mjs": "d83882cc053db631d7d65b8d514588e252e9faac",
   "corretor/v2/scan-safe/tests/protected-sources.test.mjs": "b7f742e73e4626748cd6d01f80e048e3d4e24e8d",
   "assessments-service/tests/lifecycle-browser.mjs": "96fbcf5cba2e33f4769397ec4f3b946c96cbdc86",
-  "corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs": "0c33ccee6dc313e23ccb4849b03a1d245d7175d5",
-  "scripts/verify-cor-limpeza-browser.mjs": "f6f1f645338c533122dfd1b6d62e31e955d97e1d",
+  "corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs": "9f2dbdad335f6ebba91452ebf5393b51dea24cc6",
+  "scripts/verify-cor-limpeza-browser.mjs": "44d8ab2a61412a74bc486988087aac75f16df12c",
   "scripts/verify-economy-browser.mjs": "b127e79a504e8cca8e7ea6f60f479ce4a122a591",
   "scripts/verify-direct-pdf-browser.mjs": "abeabe3b2186e9ff36c693f70a53156d232c039a",
   ".github/workflows/test-design-salta-09.yml": "208329e64c0ef259c2e3f0aa789b6c603a92ba1d",
@@ -427,15 +429,17 @@ function collectLimpezaEvidence(){
  const entries=fn=>Object.fromEntries(limpezaPaths.map(p=>[p,fn(p)]));
  return {
   headSha:git('rev-parse','HEAD'),parents:git('rev-list','--parents','-n','1','HEAD'),
-  ancestry:ancestor(E3_REC_BASE,limpezaRec)&&ancestor(limpezaRec,LIMPEZA_BASE)&&ancestor(LIMPEZA_BASE,limpezaAnchor)&&ancestor(limpezaAnchor,limpezaInitial)&&ancestor(limpezaInitial,limpezaPrevious)&&ancestor(limpezaPrevious,'HEAD'),
+  ancestry:ancestor(E3_REC_BASE,limpezaRec)&&ancestor(limpezaRec,LIMPEZA_BASE)&&ancestor(LIMPEZA_BASE,limpezaAnchor)&&ancestor(limpezaAnchor,limpezaInitial)&&ancestor(limpezaInitial,limpezaFix01)&&ancestor(limpezaFix01,limpezaPrevious)&&ancestor(limpezaPrevious,'HEAD'),
   baseParents:git('rev-list','--parents','-n','1',LIMPEZA_BASE),baseTree:git('rev-parse',LIMPEZA_BASE+'^{tree}'),
   recTree:git('rev-parse',limpezaRec+'^{tree}'),recGuard:blobAt(limpezaRec,e3Guard),
   anchorParents:git('rev-list','--parents','-n','1',limpezaAnchor),anchorTree:git('rev-parse',limpezaAnchor+'^{tree}'),
   initialParents:git('rev-list','--parents','-n','1',limpezaInitial),initialTree:git('rev-parse',limpezaInitial+'^{tree}'),initialGuard:blobAt(limpezaInitial,e3Guard),
+  fix01Parents:git('rev-list','--parents','-n','1',limpezaFix01),fix01Tree:git('rev-parse',limpezaFix01+'^{tree}'),fix01Guard:blobAt(limpezaFix01,e3Guard),
   previousParents:git('rev-list','--parents','-n','1',limpezaPrevious),previousTree:git('rev-parse',limpezaPrevious+'^{tree}'),previousGuard:blobAt(limpezaPrevious,e3Guard),
   historicalEconomy:blobAt(LIMPEZA_BASE,'scripts/verify-economy-browser.mjs'),historicalPdf:blobAt(LIMPEZA_BASE,'scripts/verify-direct-pdf-browser.mjs'),
   historicalMobile:blobAt(LIMPEZA_BASE,'scripts/verify-direct-pdf-mobile.mjs'),historicalEconomyWorkflow:blobAt(LIMPEZA_BASE,'.github/workflows/test-economy-print.yml'),
-  fix01Delta:diffNames(LIMPEZA_BASE,limpezaPrevious),fix01FromInitial:diffNames(limpezaInitial,limpezaPrevious),
+  fix01Delta:diffNames(LIMPEZA_BASE,limpezaFix01),fix01FromInitial:diffNames(limpezaInitial,limpezaFix01),
+  fix02Delta:diffNames(LIMPEZA_BASE,limpezaPrevious),fix02FromFix01:diffNames(limpezaFix01,limpezaPrevious),
   delta:diffNames(LIMPEZA_BASE,'HEAD'),fromPrevious:diffNames(limpezaPrevious,'HEAD'),
   head:entries(p=>git('ls-tree','HEAD','--',p).split('\t')[0]),
   index:entries(p=>git('ls-files','--stage','--',p).split('\t')[0]),
@@ -450,11 +454,13 @@ export function assertLimpezaEvidence(e){
  assert(e.baseParents===LIMPEZA_BASE+' '+E3_REC_BASE+' '+limpezaRec&&e.baseTree===limpezaPublishedTree&&e.recTree===limpezaPublishedTree&&e.recGuard==='40a9abfb23663adf2bb0d62d7819b3a1087882f1','COR-LIMPEZA-01 exact published REC predecessor');
  assert(e.anchorParents===limpezaAnchor+' '+LIMPEZA_BASE&&e.anchorTree===limpezaPublishedTree,'COR-LIMPEZA-01 empty identity anchor');
  assert(e.initialParents===limpezaInitial+' '+limpezaAnchor&&e.initialTree===limpezaInitialTree&&e.initialGuard===limpezaInitialGuard,'COR-LIMPEZA-01 exact initial predecessor');
- assert(e.previousParents===limpezaPrevious+' '+limpezaInitial&&e.previousTree===limpezaPreviousTree&&e.previousGuard===limpezaPreviousGuard,'COR-LIMPEZA-01 exact FIX02 predecessor FIX01');
+ assert(e.fix01Parents===limpezaFix01+' '+limpezaInitial&&e.fix01Tree===limpezaFix01Tree&&e.fix01Guard===limpezaFix01Guard,'COR-LIMPEZA-01 exact historical FIX01 predecessor');
+ assert(e.previousParents===limpezaPrevious+' '+limpezaFix01&&e.previousTree===limpezaPreviousTree&&e.previousGuard===limpezaPreviousGuard,'COR-LIMPEZA-01 exact FIX03 predecessor FIX02');
  assert(limpezaFix01Total.length===15&&limpezaFix01Paths.length===5&&exactSet(e.fix01Delta,limpezaFix01Total)&&exactSet(e.fix01FromInitial,limpezaFix01Paths),'COR-LIMPEZA-01 historical FIX01 exact 15 total / 5 incremental');
  assert(e.historicalEconomy==='ab84bdcad337e29bc77f8db8bf83b7f217ded522'&&e.historicalPdf==='7ed1e947e9ef192bae720ae9e2e747745c194db7','COR-LIMPEZA-01 historical PDF/economy runner pins');
  assert(e.historicalMobile==='2d500a6d7f3f67c7936b49180dcbb8a2cee20bbc'&&e.historicalEconomyWorkflow==='30211e2682dfcb05926eb31a7a28e43d2b25b43e','COR-LIMPEZA-01 historical mobile/economy workflow pins');
- assert(limpezaPaths.length===17&&limpezaFix02Paths.length===7&&exactSet(e.delta,limpezaPaths)&&exactSet(e.fromPrevious,limpezaFix02Paths),'COR-LIMPEZA-01 exact FIX02 seven paths and 17 total paths');
+ assert(limpezaPaths.length===17&&limpezaFix02Paths.length===7&&exactSet(e.fix02Delta,limpezaPaths)&&exactSet(e.fix02FromFix01,limpezaFix02Paths),'COR-LIMPEZA-01 historical FIX02 exact 17 total / 7 incremental');
+ assert(limpezaPaths.length===17&&limpezaFix03Paths.length===3&&exactSet(e.delta,limpezaPaths)&&exactSet(e.fromPrevious,limpezaFix03Paths),'COR-LIMPEZA-01 exact FIX03 three paths and 17 total paths');
  assert(exactSet(Object.keys(e.head),limpezaPaths)&&exactSet(Object.keys(e.index),limpezaPaths)&&exactSet(Object.keys(e.worktree),limpezaPaths),'COR-LIMPEZA-01 exact evidence paths');
  for(const p of limpezaPaths){
   const v=e.head[p],pin=p===e3Guard?v?.split(' ')[2]:limpezaPins[p];
