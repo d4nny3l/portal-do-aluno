@@ -634,6 +634,10 @@ export function mountAssessmentLibrary({
   keySelect.onchange=()=>{if(!localActive()||!keySelect.value)return;pasteDrafts.set(localKeys.editorId(),paste.value);localKeys.edit(keySelect.value);renderScoring();};
   keyMode.onchange=()=>{try{localKeys.scoring(keyMode.value);markEdited();renderScoring();render();}catch(e){status.textContent=e.message;renderLocalControls();}};
   keyPrecision.onchange=()=>{try{localKeys.changeScoring({scoreDecimals:Number(keyPrecision.value)});markEdited();renderScoring();render();}catch(e){status.textContent=e.message;renderLocalControls();}};
+  // Presentation only: keep accessible full names and the existing handlers/disabled state.
+  for(const [button,action,label,accessible] of [[newKey,'new','Novo gabarito','Novo gabarito'],[copyKey,'duplicate','Duplicar','Duplicar gabarito'],[renameKey,'rename','Renomear','Renomear gabarito'],[removeKey,'delete','Excluir','Excluir gabarito'],[useLocal,'use','Usar na correção','Usar na correção']]){
+   button.setAttribute('data-key-action',action);button.setAttribute('aria-label',accessible);button.textContent=label;
+  }
   localActions.append(newKey,copyKey,renameKey,removeKey,useLocal,discardPending,keepSingle,discardLocal);
   keyControls.append(field(document,'Gabarito em edição',keySelect),field(document,'Nome para criar, duplicar ou renomear',keyName),localActions,keyNotice);
   scoring.append(keyControls);

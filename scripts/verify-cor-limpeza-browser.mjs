@@ -5,13 +5,13 @@ import {resolve,extname,relative,sep} from 'node:path';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
-import {LIMPEZA_BASE,verifyLimpezaScope} from './verify-correction-local-scope.mjs';
+import {LIMPEZA_BASE,REFINO_BASE,isRefinoSuccessor,verifyLimpezaScope} from './verify-correction-local-scope.mjs';
 import {createTemplate} from '../corretor/v2/omr/template.mjs';
 import {createCardManifest,DEFAULT_CARD_HEADER} from '../corretor/v2/omr/render.mjs';
 import {createLibraryPlan} from '../plataforma/avaliacoes-biblioteca.mjs';
 import {definitionFromLocalPlan} from '../corretor/v2/assessments/private-contract-adapter.mjs';
 import {validateDefinition,exact,uuid} from '../assessments-service/definition.mjs';
-const reconciled=true;
+const reconciled=true,refino=isRefinoSuccessor();
 verifyLimpezaScope();
 const head=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const out='tmp/cor-limpeza-evidence';mkdirSync(out,{recursive:true});
@@ -75,7 +75,7 @@ const rows=Array.from({length:13},(_,i)=>({id:'00000000-0000-4000-8000-'+String(
 const selectedRow=rows.at(-1);
 const privateRecord=catalogRecord(selectedRow,make({counts:[2],types:['A-E'],h:{...header(),title:selectedRow.title}}));
 const origin='https://salta-e3.test';
-const report={head,base:LIMPEZA_BASE,proof:'COR-LIMPEZA-01-integrated-candidate',synthetic:true,productionRequests:0,blockedExternalRequests:0,cases:[],failures:[]};
+const report={head,base:refino?REFINO_BASE:LIMPEZA_BASE,proof:refino?'COR-UI-REFINO-01':'COR-LIMPEZA-01-integrated-candidate',synthetic:true,productionRequests:0,blockedExternalRequests:0,cases:[],failures:[]};
 for(const engine of [chromium,webkit]){
  const browser=await engine.launch();
  try{for(const [width,height] of [[320,568],[390,844],[1440,900]]){
@@ -204,7 +204,16 @@ for(const engine of [chromium,webkit]){
    const layout=async(expected)=>{
     await showAnswers();await p.waitForFunction(n=>document.querySelectorAll('#savedAssessments .e3-key-question').length===n,expected);
     const measured=await answersGrid.evaluate(g=>{const gr=g.getBoundingClientRect(),rows=[...g.querySelectorAll('.e3-key-question')];const clips=rows.flatMap(r=>[...r.querySelectorAll('button')].filter(b=>{const x=b.getBoundingClientRect(),rr=r.getBoundingClientRect();return x.left<rr.left-1||x.right>rr.right+1||x.left<gr.left-1||x.right>gr.right+1||x.width<=0||x.height<=0||b.scrollWidth>b.clientWidth+1;}).map(b=>b.getAttribute('aria-label')));return {rows:rows.length,clips,overflowX:document.documentElement.scrollWidth-innerWidth,innerScroll:g.scrollHeight-g.clientHeight,overflowY:getComputedStyle(g).overflowY};});
-    assert.equal(measured.rows,expected);assert.deepEqual(measured.clips,[]);assert.ok(measured.overflowX<=1,'document overflow');assert.ok(measured.innerScroll<=1,'grid internal scroll');assert.equal(measured.overflowY,'visible');return measured;
+    assert.equal(measured.rows,expected);assert.deepEqual(measured.clips,[]);assert.ok(measured.overflowX<=1,'document overflow');assert.ok(measured.innerScroll<=1,'grid internal scroll');assert.equal(measured.overflowY,'visible');
+    if(refino){
+     const geometry=await answersGrid.evaluate(g=>{
+      const rows=[...g.querySelectorAll('.e3-key-question')],first=rows[0].getBoundingClientRect(),firstButton=rows[0].querySelector('button').getBoundingClientRect();
+      return rows.map(r=>{const rr=r.getBoundingClientRect(),n=r.querySelector('span').getBoundingClientRect(),bs=[...r.querySelectorAll('button')].map(b=>b.getBoundingClientRect());return {number:r.querySelector('span').textContent,left:rr.left,top:rr.top,bottom:rr.bottom,width:rr.width,sameWidth:Math.abs(rr.width-first.width)<=1,aligned:Math.abs(rr.left-first.left)<=1,numberFits:n.width>=24&&r.querySelector('span').scrollWidth<=r.querySelector('span').clientWidth+1,horizontal:bs.every(b=>Math.abs(b.top-bs[0].top)<=1&&b.height>=44&&b.width>0&&Math.abs(b.width-firstButton.width)<=1)&&bs[0].left>=n.right,baseline:bs.every((b,i)=>i===0||b.left>=bs[i-1].right-1)};});
+     });
+     assert.ok(geometry.every((r,i)=>r.sameWidth&&r.aligned&&r.numberFits&&r.horizontal&&r.baseline&&(i===0||r.top>=geometry[i-1].bottom-1)),'one horizontal row per question: '+JSON.stringify(geometry.filter((r,i)=>!r.sameWidth||!r.aligned||!r.numberFits||!r.horizontal||!r.baseline||(i>0&&r.top<geometry[i-1].bottom-1))));
+     measured.linearRows=geometry.length;measured.first=geometry[0];measured.last=geometry.at(-1);
+    }
+    return measured;
    };
    const nav=async()=>{assert.deepEqual(await p.locator('nav.module-nav button').evaluateAll(bs=>bs.map(b=>b.dataset.view)),['criar','corrigir']);assert.equal(await p.locator('#e2LibraryAccess,[data-view="cartoes"]').count(),0);};
    const importPhoto=async(file,key=null)=>{
@@ -285,6 +294,22 @@ for(const engine of [chromium,webkit]){
    assert.equal(await p.locator('#preview').innerHTML(),before,'key changes altered printed card');
    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'editor overflow');
    const grid=()=>p.locator('.e3-key-question button').evaluateAll(bs=>bs.map(b=>({question:b.dataset.e3Answer,choice:b.dataset.e3Choice,pressed:b.getAttribute('aria-pressed'),background:getComputedStyle(b).backgroundColor,color:getComputedStyle(b).color,border:getComputedStyle(b).borderColor})));
+   if(refino){
+    rec.proofs.refinoMultiLayout=await layout(3);
+    const controls=p.locator('#savedAssessments .e3-key-actions');
+    const buttons=await controls.evaluate(el=>[...el.querySelectorAll('button[data-key-action]')].map(b=>{const r=b.getBoundingClientRect(),cs=getComputedStyle(b),before=getComputedStyle(b,'::before'),after=getComputedStyle(b,'::after');return {action:b.dataset.keyAction,label:b.textContent,accessible:b.getAttribute('aria-label'),x:r.x,y:r.y,w:r.width,h:r.height,bottom:r.bottom,clipped:b.scrollWidth>b.clientWidth+1,flow:cs.flexDirection,bg:cs.backgroundColor,fg:cs.color,icon:before.maskImage!=='none'||before.webkitMaskImage!=='none',arrow:after.maskImage!=='none'||after.webkitMaskImage!=='none',disabled:b.disabled};}));
+    assert.deepEqual(buttons.map(b=>b.action),['new','duplicate','rename','delete','use']);
+    assert.deepEqual(buttons.map(b=>b.label),['Novo gabarito','Duplicar','Renomear','Excluir','Usar na correção']);
+    assert.deepEqual(buttons.map(b=>b.accessible),['Novo gabarito','Duplicar gabarito','Renomear gabarito','Excluir gabarito','Usar na correção']);
+    const [add,copy,rename,remove,use]=buttons;
+    assert.ok(buttons.every(b=>b.h>=44&&!b.clipped&&b.icon));
+    assert.ok([copy,rename,remove].every(b=>b.flow==='column'&&Math.abs(b.y-copy.y)<=1&&Math.abs(b.w-copy.w)<=1));
+    assert.ok(copy.x<rename.x&&rename.x<remove.x&&add.bottom<=copy.y&&remove.bottom<=use.y&&Math.abs(add.w-use.w)<=1);
+    assert.equal(add.bg,'rgb(22, 106, 166)');assert.equal(remove.fg,'rgb(165, 43, 50)');assert.equal(use.bg,'rgb(229, 239, 248)');assert.equal(use.arrow,true);
+    rec.proofs.refinoActions=buttons;
+    await controls.screenshot({path:prefix+'-refino-actions.png'});
+    await answersGrid.screenshot({path:prefix+'-refino-multi.png'});
+   }
    const initialGrid=await grid();
    const selected=initialGrid.filter(b=>b.pressed==='true');
    assert.deepEqual(selected.map(b=>b.choice),['A','B','C']);
@@ -496,6 +521,7 @@ for(const engine of [chromium,webkit]){
     await p.locator('#type').selectOption(type);await p.locator('#count').fill(String(count));await p.locator('#sectionLabel').fill(label);await click('#add');
    }
    rec.proofs.new20Layout=await layout(20);
+   if(refino)await answersGrid.screenshot({path:prefix+'-refino-single20.png'});
    const choiceNames=async n=>answersGrid.locator('.e3-key-question').nth(n-1).locator('button').allTextContents();
    assert.deepEqual(await choiceNames(1),['A','B','C','D']);assert.deepEqual(await choiceNames(9),['A','B','C','D','E']);assert.deepEqual(await choiceNames(15),['C','E']);
    assert.equal(await answersGrid.locator('[data-e3-answer]').count(),0);
@@ -561,6 +587,7 @@ for(const engine of [chromium,webkit]){
     await p.locator('#type').selectOption(type);await p.locator('#count').fill(String(count));await p.locator('#sectionLabel').fill(label);await click('#add');
    }
    rec.proofs.max150Layout=await layout(150);
+   if(refino)assert.equal(rec.proofs.max150Layout.linearRows,150);
    assert.deepEqual(await choiceNames(1),['A','B','C','D']);assert.deepEqual(await choiceNames(41),['A','B','C','D','E']);assert.deepEqual(await choiceNames(81),['C','E']);assert.deepEqual(await choiceNames(121),['C','D','U']);
    assert.equal(await answersGrid.locator('[data-e3-answer]').count(),0);await answer(150,'U').click();assert.equal(await answer(150,'U').getAttribute('aria-pressed'),'true');
    await p.screenshot({path:prefix+'-grid150.png',fullPage:true});
@@ -573,4 +600,5 @@ for(const engine of [chromium,webkit]){
 writeFileSync(out+'/browser.json',JSON.stringify(report,null,2));
 assert.equal(report.cases.length,6);assert.equal(report.blockedExternalRequests,0);assert.deepEqual(report.failures,[]);
 assert.ok(report.cases.every(c=>c.proofs.bibProgressive?.selectionVerified&&c.proofs.bibProgressive.total===13&&c.proofs.requestsPerCard===0&&c.proofs.fileChooser?.realWorker&&c.proofs.new20Layout?.rows===20&&c.proofs.max150Layout?.rows===150&&c.proofs.newV3SaveReopen?.answers===20&&c.proofs.newV3SaveReopen?.missingDateBlocked&&c.proofs.newV3SaveReopen?.receiptVerified&&c.proofs.newV3SaveReopen?.immutableRevisionReadback&&c.proofs.newV3SaveReopen?.catalogItems===14&&c.proofs.archivedReadOnly&&c.proofs.noLifecycleReadOnlyAndImportBlocked&&c.proofs.catalogRecovery&&c.proofs.explicitDiscard?.cancelPreserved&&c.proofs.explicitDiscard?.confirmedDiscard&&c.proofs.explicitDiscard?.localKeysAfterReload===0&&c.proofs.explicitDiscard?.catalogItems===10&&c.proofs.explicitDiscard?.writeRequests===0));
-console.log('COR-LIMPEZA-01 real editor / chooser / capture integration PASS',head);
+if(refino)assert.ok(report.cases.every(c=>c.proofs.refinoMultiLayout?.linearRows===3&&c.proofs.refinoActions?.length===5&&c.proofs.new20Layout?.linearRows===20&&c.proofs.max150Layout?.linearRows===150));
+console.log(refino?'COR-UI-REFINO-01 linear grid and model C PASS':'COR-LIMPEZA-01 real editor / chooser / capture integration PASS',head);
