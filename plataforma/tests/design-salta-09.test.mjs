@@ -10,7 +10,7 @@ test('E3 historical exact successor and independent versioned academic assets',(
 test('COR-LIMPEZA-01: independent current assets and immutable BIB/E3 transitive caches',()=>{
  assert.equal(verifyCorrectionLocalIntegrated(),true);
  const html=readFileSync(p,'utf8'),library=readFileSync('plataforma/avaliacoes-biblioteca.mjs','utf8');
- for(const asset of ['./salta-visual/corretor.css?v=20261201limpeza01','./avaliacoes-biblioteca.css?v=20261201limpeza01','./avaliacoes-biblioteca.mjs?v=20261201limpeza01','./corretor-gabaritos.mjs?v=20261201e302'])assert.equal(html.split(asset).length,2,asset);
+ for(const asset of ['./salta-visual/corretor.css?v=20261202uirefino01','./avaliacoes-biblioteca.css?v=20261201limpeza01','./avaliacoes-biblioteca.mjs?v=20261202uirefino01','./corretor-gabaritos.mjs?v=20261201e302'])assert.equal(html.split(asset).length,2,asset);
  assert.doesNotMatch(html,/avaliacoes-biblioteca\.mjs\?v=20261201e302rec|salta-visual\/corretor\.css\?v=20261201e302/);
  for(const asset of ['private-client.mjs?v=20261130bib01','private-library.mjs?v=20261130bib01','catalogo-avaliacoes.mjs?v=20261130bib01'])assert.ok(library.includes(asset),asset);
  const gridCss=readFileSync('plataforma/avaliacoes-biblioteca.css','utf8');

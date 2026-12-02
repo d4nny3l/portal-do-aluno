@@ -2,7 +2,7 @@
 // No event/environment rewrite, no worktree mutation and no fake passing CI.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertCorVis02Context,assertCorVis02Delta,expectedCorVis02Html,expectedCorVis02Css,assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated,expectedBibAccessHtml,assertBibAccessEvidence,isBibAccessSuccessor,BIB_ACCESS_BASE,expectedE2Html,expectedE2Css,assertE2Context,assertE2Delta,E2_BASE,e2Paths,assertBibReconciledEvidence,assertBibReconciledContext,BIB_RECONCILED_BASE,assertE3Context,assertE3Evidence,E3_BASE,assertE3ReconciledContext,assertE3ReconciledEvidence,E3_REC_BASE,assertLimpezaContext,assertLimpezaEvidence,LIMPEZA_BASE,LIMPEZA_PR} from '../../../../scripts/verify-correction-local-scope.mjs';
+import {assertCorVis02Context,assertCorVis02Delta,expectedCorVis02Html,expectedCorVis02Css,assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated,expectedBibAccessHtml,assertBibAccessEvidence,isBibAccessSuccessor,BIB_ACCESS_BASE,expectedE2Html,expectedE2Css,assertE2Context,assertE2Delta,E2_BASE,e2Paths,assertBibReconciledEvidence,assertBibReconciledContext,BIB_RECONCILED_BASE,assertE3Context,assertE3Evidence,E3_BASE,assertE3ReconciledContext,assertE3ReconciledEvidence,E3_REC_BASE,assertLimpezaContext,assertLimpezaEvidence,LIMPEZA_BASE,LIMPEZA_PR,assertRefinoContext,assertRefinoEvidence,REFINO_BASE} from '../../../../scripts/verify-correction-local-scope.mjs';
 const baseline=collectCorrectionLocalIntegratedEvidence();
 const validContext={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:142,head:{ref:'feat/correction-local-01'},base:{ref:'main',sha:'d5eac2f4d6c0389058ba5061bf2851ec5680f55c'}}};
 function rejects(change,pattern){const e=structuredClone(baseline);change(e);assert.throws(()=>assertCorrectionLocalIntegratedEvidence(e),pattern);}
@@ -392,4 +392,26 @@ test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, FIX04 exa
  }
  rejects(x=>x.limpeza=null,/HTML rollback|CSS transformation|module changed|protected sources/);
  rejects(x=>x.e3Rec=null,/COR-LIMPEZA-01|E3-02-REC/);
+});
+
+test('COR-UI-REFINO-01 exact published LIMPEZA predecessor, nominal branch, current pins and tamper rejection',()=>{
+ const e=baseline.refino;assert.ok(e);assert.equal(assertRefinoEvidence(e),true);
+ assert.equal(baseline.limpeza.headSha,'b2f0208ba625e94a6b99a2b6d5829fd2d7341b6f');
+ const paths=['plataforma/salta-visual/corretor.css','plataforma/avaliacoes-biblioteca.mjs','plataforma/corretor-v2.html','plataforma/tests/design-salta-09.test.mjs','scripts/verify-cor-limpeza-browser.mjs','corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs','scripts/verify-correction-local-scope.mjs','.github/workflows/test-design-salta-09.yml'];
+ assert.deepEqual([...e.delta].sort(),paths.sort());
+ const ctx={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:179,head:{ref:'fix/cor-ui-refino-01',sha:e.headSha,repo:{full_name:'d4nny3l/portal-do-aluno'}},base:{ref:'main',sha:REFINO_BASE,repo:{full_name:'d4nny3l/portal-do-aluno'}}}};
+ assert.equal(assertRefinoContext(ctx,e.headSha),true);
+ for(const mutate of [x=>x.repository.full_name='foreign/repo',x=>x.pull_request.number=178,x=>x.pull_request.head.ref='other',x=>x.pull_request.head.sha='0'.repeat(40),x=>x.pull_request.head.repo.full_name='foreign/repo',x=>x.pull_request.base.ref='other',x=>x.pull_request.base.sha=LIMPEZA_BASE,x=>x.pull_request.base.repo.full_name='foreign/repo']){
+  const x=structuredClone(ctx);mutate(x);assert.throws(()=>assertRefinoContext(x,e.headSha),/COR-UI-REFINO-01 unauthorized context/);
+ }
+ for(const mutate of [x=>x.ancestry=false,x=>x.parents='bad',x=>x.baseParents='bad',x=>x.baseTree='0'.repeat(40),x=>x.auditTree='0'.repeat(40),x=>x.auditGuard='0'.repeat(40),x=>x.delta.pop(),x=>x.delta.push('corretor/v2/omr/reader.mjs'),x=>x.delta[0]=x.delta[1],x=>x.dirty.push('a'),x=>x.staged.push('a'),x=>x.untracked.push('a'),x=>x.head.extra='bad']){
+  const x=structuredClone(e);mutate(x);assert.throws(()=>assertRefinoEvidence(x),/COR-UI-REFINO-01/);
+ }
+ for(const p of paths)for(const slot of ['head','index','worktree']){
+  const x=structuredClone(e);x[slot][p]=x[slot][p].replace(/[0-9a-f]{40}/,'0'.repeat(40));
+  if(p==='scripts/verify-correction-local-scope.mjs'&&slot==='head')x[slot][p]='100755 blob '+'0'.repeat(40);
+  assert.throws(()=>assertRefinoEvidence(x),/COR-UI-REFINO-01/);
+ }
+ rejects(x=>x.refino=null,/HTML rollback|CSS transformation|module changed/);
+ rejects(x=>x.limpeza=null,/protected sources/);
 });

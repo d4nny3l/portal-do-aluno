@@ -427,11 +427,11 @@ export function assertLimpezaContext(event,head){
  assert(/^[a-f0-9]{40}$/.test(head||'')&&event?.repository?.full_name===repo&&pr?.number===LIMPEZA_PR&&pr?.head?.ref===limpezaBranch&&pr?.head?.sha===head&&pr?.head?.repo?.full_name===repo&&pr?.base?.ref==='main'&&pr?.base?.sha===LIMPEZA_BASE&&pr?.base?.repo?.full_name===repo,'COR-LIMPEZA-01 unauthorized context');
  return true;
 }
-function collectLimpezaEvidence(){
+function collectLimpezaEvidence(rev='HEAD'){
  const entries=fn=>Object.fromEntries(limpezaPaths.map(p=>[p,fn(p)]));
  return {
-  headSha:git('rev-parse','HEAD'),parents:git('rev-list','--parents','-n','1','HEAD'),
-  ancestry:ancestor(E3_REC_BASE,limpezaRec)&&ancestor(limpezaRec,LIMPEZA_BASE)&&ancestor(LIMPEZA_BASE,limpezaAnchor)&&ancestor(limpezaAnchor,limpezaInitial)&&ancestor(limpezaInitial,limpezaFix01)&&ancestor(limpezaFix01,limpezaFix02)&&ancestor(limpezaFix02,limpezaPrevious)&&ancestor(limpezaPrevious,'HEAD'),
+  headSha:git('rev-parse',rev),parents:git('rev-list','--parents','-n','1',rev),
+  ancestry:ancestor(E3_REC_BASE,limpezaRec)&&ancestor(limpezaRec,LIMPEZA_BASE)&&ancestor(LIMPEZA_BASE,limpezaAnchor)&&ancestor(limpezaAnchor,limpezaInitial)&&ancestor(limpezaInitial,limpezaFix01)&&ancestor(limpezaFix01,limpezaFix02)&&ancestor(limpezaFix02,limpezaPrevious)&&ancestor(limpezaPrevious,rev),
   baseParents:git('rev-list','--parents','-n','1',LIMPEZA_BASE),baseTree:git('rev-parse',LIMPEZA_BASE+'^{tree}'),
   recTree:git('rev-parse',limpezaRec+'^{tree}'),recGuard:blobAt(limpezaRec,e3Guard),
   anchorParents:git('rev-list','--parents','-n','1',limpezaAnchor),anchorTree:git('rev-parse',limpezaAnchor+'^{tree}'),
@@ -445,13 +445,13 @@ function collectLimpezaEvidence(){
   fix01Delta:diffNames(LIMPEZA_BASE,limpezaFix01),fix01FromInitial:diffNames(limpezaInitial,limpezaFix01),
   fix02Delta:diffNames(LIMPEZA_BASE,limpezaFix02),fix02FromFix01:diffNames(limpezaFix01,limpezaFix02),
   fix03Delta:diffNames(LIMPEZA_BASE,limpezaPrevious),fix03FromFix02:diffNames(limpezaFix02,limpezaPrevious),
-  delta:diffNames(LIMPEZA_BASE,'HEAD'),fromPrevious:diffNames(limpezaPrevious,'HEAD'),
-  head:entries(p=>git('ls-tree','HEAD','--',p).split('\t')[0]),
-  index:entries(p=>git('ls-files','--stage','--',p).split('\t')[0]),
-  worktree:entries(p=>{const st=lstatSync(new URL('../'+p,import.meta.url));return(st.isFile()&&!(st.mode&0o111)?'100644 blob ':'invalid ')+fileBlob(p)}),
-  dirty:list('diff','--no-ext-diff','--no-renames','--name-only','-z','HEAD','--'),
-  staged:list('diff','--cached','--no-ext-diff','--no-renames','--name-only','-z','HEAD','--'),
-  untracked:list('ls-files','--others','--exclude-standard','-z')
+  delta:diffNames(LIMPEZA_BASE,rev),fromPrevious:diffNames(limpezaPrevious,rev),
+  head:entries(p=>git('ls-tree',rev,'--',p).split('\t')[0]),
+  index:entries(p=>rev==='HEAD'?git('ls-files','--stage','--',p).split('\t')[0]:'100644 '+blobAt(rev,p)+' 0'),
+  worktree:entries(p=>{if(rev!=='HEAD')return git('ls-tree',rev,'--',p).split('\t')[0];const st=lstatSync(new URL('../'+p,import.meta.url));return(st.isFile()&&!(st.mode&0o111)?'100644 blob ':'invalid ')+fileBlob(p)}),
+  dirty:rev==='HEAD'?list('diff','--no-ext-diff','--no-renames','--name-only','-z',rev,'--'):[],
+  staged:rev==='HEAD'?list('diff','--cached','--no-ext-diff','--no-renames','--name-only','-z',rev,'--'):[],
+  untracked:rev==='HEAD'?list('ls-files','--others','--exclude-standard','-z'):[]
  };
 }
 export function assertLimpezaEvidence(e){
@@ -477,6 +477,7 @@ export function assertLimpezaEvidence(e){
  return true;
 }
 export function verifyLimpezaScope(event=process.env.GITHUB_EVENT_NAME==='pull_request'?JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')):null){
+ if(isRefinoSuccessor())return verifyRefinoScope(event);
  if(event)assertLimpezaContext(event,git('rev-parse','HEAD'));
  else assert(!process.env.GITHUB_ACTIONS,'COR-LIMPEZA-01 unauthorized context: expected real pull_request event');
  assert(isLimpezaSuccessor(),'COR-LIMPEZA-01 missing nominal successor ancestry');
@@ -486,6 +487,55 @@ export function verifyLimpezaScope(event=process.env.GITHUB_EVENT_NAME==='pull_r
 
 // Pure evidence validation for isolated counterexamples. The production
 // entry point always collects its own evidence from the actual checkout.
+
+ // COR-UI-REFINO-01: single nominal successor of the published LIMPEZA tree.
+export const REFINO_BASE='81018d32ac15d39215d396d8327db4cf6522b9a0';
+const refinoAudit='b2f0208ba625e94a6b99a2b6d5829fd2d7341b6f',refinoTree='33b5cf6f9f9a35ef52dd26739139643f3a4eeff3',refinoBranch='fix/cor-ui-refino-01';
+const refinoPins=Object.freeze({
+  "plataforma/salta-visual/corretor.css": "67dc98b5a498d5a0d1ff22bc12f594976bc03705",
+  "plataforma/avaliacoes-biblioteca.mjs": "c8c2c39180f26f3168b22bef40cf0a69d5624620",
+  "plataforma/corretor-v2.html": "f2428f12c705b1496960b024d4730dec15644924",
+  "plataforma/tests/design-salta-09.test.mjs": "6a8cd29353970d104123d1b5654720eb5d28b54f",
+  ".github/workflows/test-design-salta-09.yml": "5c645d7828c0a197750895c7f1fb8a9cf1055102",
+  "scripts/verify-cor-limpeza-browser.mjs": "b1bf790ac7157e0f10f06d448caaf8b9f873ab85",
+  "corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs": "1da2b0124ea388c9d3c8c0d046f5be8840c1de3d"
+});
+const refinoPaths=Object.freeze([...Object.keys(refinoPins),e3Guard]);
+export const isRefinoSuccessor=()=>ancestor(REFINO_BASE,'HEAD')&&git('rev-parse','HEAD')!==REFINO_BASE;
+export function assertRefinoContext(event,head){
+ const pr=event?.pull_request,repo='d4nny3l/portal-do-aluno';
+ assert(/^[a-f0-9]{40}$/.test(head||'')&&event?.repository?.full_name===repo&&Number.isSafeInteger(pr?.number)&&pr.number>178&&pr.head?.ref===refinoBranch&&pr.head.sha===head&&pr.head.repo?.full_name===repo&&pr.base?.ref==='main'&&pr.base.sha===REFINO_BASE&&pr.base.repo?.full_name===repo,'COR-UI-REFINO-01 unauthorized context');
+ return true;
+}
+function collectRefinoEvidence(){
+ const entries=fn=>Object.fromEntries(refinoPaths.map(p=>[p,fn(p)]));
+ return {headSha:git('rev-parse','HEAD'),parents:git('rev-list','--parents','-n','1','HEAD'),
+  ancestry:ancestor(refinoAudit,REFINO_BASE)&&ancestor(REFINO_BASE,'HEAD'),
+  baseParents:git('rev-list','--parents','-n','1',REFINO_BASE),baseTree:git('rev-parse',REFINO_BASE+'^{tree}'),
+  auditTree:git('rev-parse',refinoAudit+'^{tree}'),auditGuard:blobAt(refinoAudit,e3Guard),
+  delta:diffNames(REFINO_BASE,'HEAD'),
+  head:entries(p=>git('ls-tree','HEAD','--',p).split('\t')[0]),
+  index:entries(p=>git('ls-files','--stage','--',p).split('\t')[0]),
+  worktree:entries(p=>{const st=lstatSync(new URL('../'+p,import.meta.url));return(st.isFile()&&!(st.mode&0o111)?'100644 blob ':'invalid ')+fileBlob(p)}),
+  dirty:list('diff','--no-ext-diff','--no-renames','--name-only','-z','HEAD','--'),
+  staged:list('diff','--cached','--no-ext-diff','--no-renames','--name-only','-z','HEAD','--'),
+  untracked:list('ls-files','--others','--exclude-standard','-z')};
+}
+export function assertRefinoEvidence(e){
+ assert(e?.ancestry&&/^[a-f0-9]{40}$/.test(e.headSha||'')&&e.parents===e.headSha+' '+REFINO_BASE,'COR-UI-REFINO-01 exact candidate parent/ancestry');
+ assert(e.baseParents===REFINO_BASE+' '+LIMPEZA_BASE+' '+refinoAudit&&e.baseTree===refinoTree&&e.auditTree===refinoTree&&e.auditGuard==='4f81861ed323d0ad02f4f5c1e70e5476fe41d762','COR-UI-REFINO-01 exact published LIMPEZA predecessor');
+ assert(refinoPaths.length===8&&exactSet(e.delta,refinoPaths),'COR-UI-REFINO-01 exact eight-path delta');
+ assert(exactSet(Object.keys(e.head),refinoPaths)&&exactSet(Object.keys(e.index),refinoPaths)&&exactSet(Object.keys(e.worktree),refinoPaths),'COR-UI-REFINO-01 exact evidence paths');
+ for(const p of refinoPaths){const v=e.head[p],pin=p===e3Guard?v?.split(' ')[2]:refinoPins[p];assert(/^[a-f0-9]{40}$/.test(pin||'')&&v==='100644 blob '+pin&&e.index[p]==='100644 '+pin+' 0'&&e.worktree[p]===v,'COR-UI-REFINO-01 exact blob/index/worktree/mode: '+p);}
+ assert(!e.dirty.length&&!e.staged.length&&!e.untracked.length,'COR-UI-REFINO-01 dirty/index/untracked');return true;
+}
+export function verifyRefinoScope(event=process.env.GITHUB_EVENT_NAME==='pull_request'?JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')):null){
+ if(event)assertRefinoContext(event,git('rev-parse','HEAD'));else assert(!process.env.GITHUB_ACTIONS,'COR-UI-REFINO-01 unauthorized CI context');
+ assert(isRefinoSuccessor(),'COR-UI-REFINO-01 missing published ancestry');
+ assert(verifyCorrectionLocalIntegrated()===true,'COR-UI-REFINO-01 integrated integrity');
+ console.log('COR-UI-REFINO-01 exact nominal successor PASS');return true;
+}
+
 export function assertCorrectionLocalIntegratedEvidence(e){
  assert(e.squashParents===squash+' '+base&&e.baseAncestor&&e.squashAncestor,'Invalid #141 integrated ancestry');
  assert(e.historicalDelta.length===allowed.size&&new Set(e.historicalDelta).size===allowed.size&&e.historicalDelta.every(p=>allowed.has(p)),'Invalid #141 historical delta (expected exact 18 paths)');
@@ -497,7 +547,8 @@ export function assertCorrectionLocalIntegratedEvidence(e){
  assert(e.cv2Ancestor&&e.cv2Parents===cv2Base+' '+e1Base+' '+e1Audit&&e.cv2BaseTree===e1Tree&&e.cv2AuditTree===e1Tree,'COR-VIS-02 published E1 ancestry/tree');
  assert(e.cv2HistoricalHtml===visual&&e.cv2HistoricalHtmlBlob===e1HtmlPin&&e.cv2HistoricalCssBlob===e1CssPin&&e.cv2HistoricalModes.length===2&&e.cv2HistoricalModes.every(x=>x==='100644'),'COR-VIS-02 historical E1 pins');
  const visualSuccessor=expectedCorVis02Html(visual),successorCss=expectedCorVis02Css(e.cv2HistoricalCss);
- const bib=e.bib!=null,rec=e.rec!=null,e3=e.e3!=null,combined=e.e3Rec!=null,limpeza=e.limpeza!=null;
+ const bib=e.bib!=null,rec=e.rec!=null,e3=e.e3!=null,combined=e.e3Rec!=null,limpeza=e.limpeza!=null,refino=e.refino!=null;
+ if(refino){assert(limpeza&&e.limpeza.headSha===refinoAudit,'COR-UI-REFINO-01 protected sources missing historical LIMPEZA');assertRefinoEvidence(e.refino);}
  if(limpeza){assert(combined,'COR-LIMPEZA-01 missing REC historical evidence');assertLimpezaEvidence(e.limpeza);}
  if(combined){assert(bib&&rec&&e3&&e.e2,'E3-02-REC missing predecessor evidence');assertE3ReconciledEvidence(e.e3Rec);}
  assert(!(bib&&e3)||combined,'E3-02-REC missing combined evidence');
@@ -507,15 +558,15 @@ export function assertCorrectionLocalIntegratedEvidence(e){
  const successorHtml=rec?expectedE2Html(expectedBibAccessHtml(visualSuccessor)):e3?expectedE2Html(visualSuccessor):bib?expectedBibAccessHtml(visualSuccessor):visualSuccessor;
  const currentCss=rec||e3?expectedE2Css(successorCss):successorCss;
  if(combined)assert(e.e3Rec.bibHtml===successorHtml&&e.e3Rec.bibCss===currentCss,'E3-02-REC historical BIB/E2 transformations');
- const activeHtmlPin=limpeza?limpezaPins[e1Html]:combined?recPins[e1Html]:e3?e3Pins[e1Html]:rec?reconciledHtmlPin():bib?bibPins[e1Html]:cv2HtmlPin;
- const activeCssPin=limpeza?limpezaPins[e1Css]:combined?recPins[e1Css]:e3?e3Pins[e1Css]:rec?e2CssPin:cv2CssPin;
+ const activeHtmlPin=refino?refinoPins[e1Html]:limpeza?limpezaPins[e1Html]:combined?recPins[e1Html]:e3?e3Pins[e1Html]:rec?reconciledHtmlPin():bib?bibPins[e1Html]:cv2HtmlPin;
+ const activeCssPin=refino?refinoPins[e1Css]:limpeza?limpezaPins[e1Css]:combined?recPins[e1Css]:e3?e3Pins[e1Css]:rec?e2CssPin:cv2CssPin;
  assert(e3?textBlob(e.headHtml)===activeHtmlPin&&textBlob(e.worktreeHtml)===activeHtmlPin:e.headHtml===successorHtml&&e.worktreeHtml===successorHtml,'Integrated correction HTML rollback or unauthorized slot change');
  assert(e3?textBlob(e.cv2HeadCss)===activeCssPin&&textBlob(e.cv2WorktreeCss)===activeCssPin:e.cv2HeadCss===currentCss&&e.cv2WorktreeCss===currentCss,'COR-VIS-02 CSS transformation changed or rolled back');
  assert(e.e1CssHead===activeCssPin&&e.e1CssIndex===activeCssPin&&e.e1CssWorktree===activeCssPin,'COR-VIS-01 CSS changed or rolled back: COR-VIS-02 exact successor required');
  assert(e.e1HtmlIndex===activeHtmlPin&&e.e1Modes.length===5&&e.e1Modes.every(x=>x==='100644'),'COR-VIS-01 index or mode changed');
  for(const [p,pin] of Object.entries(pins)){
   assert(e.squashBlobs[p]===pin,'Invalid #141 squash pin: '+p);
-  const current=limpeza&&Object.hasOwn(limpezaPins,p)?limpezaPins[p]:combined&&Object.hasOwn(recPins,p)?recPins[p]:e3&&Object.hasOwn(e3Pins,p)?e3Pins[p]:rec&&Object.hasOwn(reconciledPins,p)?reconciledPins[p]:bib&&Object.hasOwn(bibPins,p)?bibPins[p]:p===e1Html?activeHtmlPin:pin;
+  const current=refino&&Object.hasOwn(refinoPins,p)?refinoPins[p]:limpeza&&Object.hasOwn(limpezaPins,p)?limpezaPins[p]:combined&&Object.hasOwn(recPins,p)?recPins[p]:e3&&Object.hasOwn(e3Pins,p)?e3Pins[p]:rec&&Object.hasOwn(reconciledPins,p)?reconciledPins[p]:bib&&Object.hasOwn(bibPins,p)?bibPins[p]:p===e1Html?activeHtmlPin:pin;
   assert(e.headBlobs[p]===current&&e.worktreeBlobs[p]===current,'Integrated correction module changed or rolled back: '+p);
  }
  assert(e.harnessAnchorAncestor&&e.harnessSquashBlob===harnessOld&&e.harnessAnchorBlob===harnessOld,'Invalid watchdog historical harness pin or ancestry');
@@ -535,7 +586,7 @@ export function assertCorrectionLocalIntegratedEvidence(e){
  return true;
 }
 export function collectCorrectionLocalIntegratedEvidence(){
- const combined=isE3ReconciledSuccessor(),e3=isE3Successor(),bib=isBibAccessSuccessor(),bibRec=isBibReconciledSuccessor(),limpeza=isLimpezaSuccessor();
+ const combined=isE3ReconciledSuccessor(),e3=isE3Successor(),bib=isBibAccessSuccessor(),bibRec=isBibReconciledSuccessor(),limpeza=isLimpezaSuccessor(),refino=isRefinoSuccessor();
  const p='plataforma/corretor-v2.html';
  const blobs=fn=>Object.fromEntries(Object.keys(pins).map(p=>[p,fn(p)]));
  return {
@@ -544,7 +595,8 @@ export function collectCorrectionLocalIntegratedEvidence(){
   rec:bibRec?collectBibReconciledEvidence(combined?e3RecBibAudit:'HEAD'):null,
   e3:e3?collectE3Evidence(combined?e3RecApproved:'HEAD'):null,
   e3Rec:combined?collectE3ReconciledEvidence(limpeza?limpezaRec:'HEAD'):null,
-  limpeza:limpeza?collectLimpezaEvidence():null,
+  limpeza:limpeza?collectLimpezaEvidence(refino?refinoAudit:'HEAD'):null,
+  refino:refino?collectRefinoEvidence():null,
   squashParents:git('rev-list','--parents','-n','1',squash),
   baseAncestor:ancestor(base,squash),squashAncestor:ancestor(squash,'HEAD'),
   historicalDelta:diffNames(base,squash),historicalProtectedDelta:diffNames(base,squash,historicProtected),
@@ -572,7 +624,9 @@ export function collectCorrectionLocalIntegratedEvidence(){
  };
 }
 export function verifyCorrectionLocalIntegrated(){
- if(isLimpezaSuccessor()&&process.env.GITHUB_EVENT_NAME==='pull_request')assertLimpezaContext(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),git('rev-parse','HEAD'));
+ if(isRefinoSuccessor()&&process.env.GITHUB_EVENT_NAME==='pull_request')assertRefinoContext(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),git('rev-parse','HEAD'));
+ else if(isRefinoSuccessor())assert(!process.env.GITHUB_ACTIONS,'COR-UI-REFINO-01 unauthorized CI context');
+ else if(isLimpezaSuccessor()&&process.env.GITHUB_EVENT_NAME==='pull_request')assertLimpezaContext(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),git('rev-parse','HEAD'));
  else if(isLimpezaSuccessor())assert(!process.env.GITHUB_ACTIONS,'COR-LIMPEZA-01 unauthorized CI context');
  else if(isE3ReconciledSuccessor()&&process.env.GITHUB_EVENT_NAME==='pull_request')assertE3ReconciledContext(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),git('rev-parse','HEAD'));
  else if(isE3Successor()&&process.env.GITHUB_EVENT_NAME==='pull_request'){const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));assertE3Context(event);assert(git('rev-parse','HEAD')===event.pull_request.head.sha,'Foreign E3 HEAD');}
@@ -621,5 +675,5 @@ export function verifyCorVis02Scope(event=JSON.parse(readFileSync(process.env.GI
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){try{
  const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
- if(event?.pull_request?.head?.ref===limpezaBranch)verifyLimpezaScope(event);else if(event?.pull_request?.head?.ref===e3Branch&&event?.pull_request?.base?.sha===E3_REC_BASE)verifyE3ReconciledScope(event);else if(event?.pull_request?.head?.ref===e3Branch)verifyE3Scope(event);else if(event?.pull_request?.head?.ref===e2Branch)verifyE2Scope(event);else if(event?.pull_request?.head?.ref===cv2Branch)verifyCorVis02Scope(event);else if(event?.pull_request?.head?.ref==='feat/cor-vis-01-official-corretor')verifyCorVis01Scope(event);else verifyCorrectionLocalScope();
+ if(event?.pull_request?.head?.ref===refinoBranch)verifyRefinoScope(event);else if(event?.pull_request?.head?.ref===limpezaBranch)verifyLimpezaScope(event);else if(event?.pull_request?.head?.ref===e3Branch&&event?.pull_request?.base?.sha===E3_REC_BASE)verifyE3ReconciledScope(event);else if(event?.pull_request?.head?.ref===e3Branch)verifyE3Scope(event);else if(event?.pull_request?.head?.ref===e2Branch)verifyE2Scope(event);else if(event?.pull_request?.head?.ref===cv2Branch)verifyCorVis02Scope(event);else if(event?.pull_request?.head?.ref==='feat/cor-vis-01-official-corretor')verifyCorVis01Scope(event);else verifyCorrectionLocalScope();
 }catch(e){console.error('Not correction-local scope:',e.message);process.exitCode=1}}
