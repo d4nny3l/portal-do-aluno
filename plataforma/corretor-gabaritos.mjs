@@ -13,8 +13,10 @@ export const PENDING_EDIT_MESSAGE='Edição acadêmica pendente: corrija e apliq
 export const LOCAL_ONLY_MESSAGE='Gabaritos locais: todas as versões ficam somente nesta sessão. O salvamento de múltiplos gabaritos ainda não está disponível.';
 export function createLocalKeyBridge({idFactory=()=>crypto.randomUUID(),onChange=()=>{}}={}){
  const pending=new Map();
- let core=null,state=null,model=null,readerTemplate=null,editorId=null,capture=null,open=false,privateDirty=false;
+ let core=null,state=null,model=null,readerTemplate=null,editorId=null,capture=null,open=false,privateDirty=false,privateReadOnly=false;
  const requireCore=()=>need(core,'Ative os gabaritos locais.');
+ const assertEditable=()=>{requireCore();need(!privateReadOnly,'Avaliação somente leitura.');};
+ const canEdit=()=>active()&&!privateReadOnly;
  const key=id=>state?.keys.find(k=>k.keyId===id);
  const edited=()=>{requireCore();const k=key(editorId);need(k,'Selecione um gabarito no editor.');return k;};
  const update=(academic=false)=>{state=core?.view()??null;if(academic&&isPrivate())privateDirty=true;onChange();return state;};
@@ -33,6 +35,7 @@ export function createLocalKeyBridge({idFactory=()=>crypto.randomUUID(),onChange
  // Rejected submissions are distinct from the core's applied (possibly incomplete)
  // drafts. Never mutate the applied key or invalidate a photograph already in flight.
  function submit(fields,action,input){
+  assertEditable();
   const k=edited(),ids=fields.map(field=>k.keyId+':'+field);
   try{action();}
   catch(error){
@@ -52,20 +55,20 @@ export function createLocalKeyBridge({idFactory=()=>crypto.randomUUID(),onChange
   const id=idFactory();next.create({keyId:id,name:'Gabarito A'});next.replaceAnswers(id,answers);
   core=next;model=manifest;readerTemplate=template;editorId=id;capture=null;open=false;return update();
  }
- function restorePrivate(record,manifest,template){
+ function restorePrivate(record,manifest,template,{readOnly=false}={}){
   need(!core,'Encerre o contexto anterior antes de restaurar.');
   const next=projectPrivateKeySet(record);
   const shape=t=>JSON.stringify([t?.templateId,t?.revision,t?.widthMm,t?.heightMm,t?.mode,t?.pageCount,t?.identity?.mode,t?.questions?.map(q=>[q.questionId,q.number,q.type,q.sectionId,q.choices])]);
   need(shape(template)===shape(next.view().template),'Template óptico incompatível com o conjunto.');
-  privateDirty=false;core=next;model=manifest;readerTemplate=template;editorId=next.view().keys[0]?.keyId??null;capture=null;open=false;return update();
+  privateReadOnly=Boolean(record.archived||readOnly);privateDirty=false;core=next;model=manifest;readerTemplate=template;editorId=next.view().keys[0]?.keyId??null;capture=null;open=false;return update();
  }
  function exportDefinition(snapshot){requireCore();need(pending.size===0,'Corrija ou descarte a edição pendente.');need(compatible(model),'Modelo incompatível.');return definitionFromKeySet(state,snapshot);}
  const isPrivate=()=>state?.source?.kind==='private-draft';
  function edit(id){requireCore();need(key(id),'Gabarito inexistente.');editorId=id;onChange();}
- function create(name){requireCore();const k=core.create({keyId:idFactory(),name});editorId=k.keyId;return update(true);}
- function duplicate(name){const k=edited(),next=core.duplicate(k.keyId,{keyId:idFactory(),name});editorId=next.keyId;return update(true);}
- function rename(name){core.rename(edited().keyId,name);return update(true);}
- function remove(confirm){const id=edited().keyId;core.remove(id,{confirm});editorId=null;return update(true);}
+ function create(name){assertEditable();const k=core.create({keyId:idFactory(),name});editorId=k.keyId;return update(true);}
+ function duplicate(name){assertEditable();const k=edited(),next=core.duplicate(k.keyId,{keyId:idFactory(),name});editorId=next.keyId;return update(true);}
+ function rename(name){assertEditable();core.rename(edited().keyId,name);return update(true);}
+ function remove(confirm){assertEditable();const id=edited().keyId;core.remove(id,{confirm});editorId=null;return update(true);}
  function toggle(id,choice){return submit(['answer:'+id],()=>core.toggleAnswer(edited().keyId,id,choice));}
  function paste(raw){return submit(['answers'],()=>core.paste(edited().keyId,raw),raw);}
  function scoring(mode){return submit(['scoringMode'],()=>core.setKeyScoring(edited().keyId,mode));}
@@ -97,7 +100,7 @@ export function createLocalKeyBridge({idFactory=()=>crypto.randomUUID(),onChange
  }
  function invalidate(){capture=null;open=false;}
  function blockModel(){if(core){model=null;invalidate();onChange();}}
- function dispose(){privateDirty=false;pending.clear();core?.dispose();core=null;state=null;model=null;readerTemplate=null;editorId=null;capture=null;open=false;onChange();}
+ function dispose(){privateReadOnly=false;privateDirty=false;pending.clear();core?.dispose();core=null;state=null;model=null;readerTemplate=null;editorId=null;capture=null;open=false;onChange();}
  // Explicit conversion only, after user consent. Never call this to serialize
  // a multi-key save or to change an authorized private record.
  function singleDraft(){
@@ -111,5 +114,5 @@ export function createLocalKeyBridge({idFactory=()=>crypto.randomUUID(),onChange
   const max=k.status.totalUnits===null?'valor inválido':formatScore(BigInt(k.status.totalUnits),POINT_SCALE,s.scoreDecimals)+' pts';
   return k.name+' · '+k.status.filled+'/'+k.status.count+' · '+max;
  }
- return Object.freeze({active,current,isPrivate,restorePrivate,exportDefinition,pendingEdits,discardPendingEdits,editorId:()=>editorId,edited,compatible,canCapture,assertCanCapture,start,edit,create,duplicate,rename,remove,toggle,paste,scoring,changeScoring,amount,select,expand,begin,realign,score,invalidate,blockModel,dispose,singleDraft,label});
+ return Object.freeze({active,current,isPrivate,canEdit,restorePrivate,exportDefinition,pendingEdits,discardPendingEdits,editorId:()=>editorId,edited,compatible,canCapture,assertCanCapture,start,edit,create,duplicate,rename,remove,toggle,paste,scoring,changeScoring,amount,select,expand,begin,realign,score,invalidate,blockModel,dispose,singleDraft,label});
 }

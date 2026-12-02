@@ -38,3 +38,11 @@ test('F01 pending edit never exports a partial private bundle',()=>{
  const f=setup();assert.throws(()=>f.keys.paste('Z Z Z'));assert.ok(f.keys.pendingEdits().length);assert.throws(()=>f.keys.exportDefinition(f.definition.editorSnapshot),/pendente/);
  f.keys.discardPendingEdits(true);assert.deepEqual(f.keys.exportDefinition(f.definition.editorSnapshot),f.definition);
 });
+test('FIX01 F02: private read-only contexts reject every academic mutation but allow inspection',()=>{
+ for(const reason of ['archived','no-lifecycle']){
+  const f=setup();f.keys.dispose();f.keys.restorePrivate({...f.record,archived:reason==='archived'},f.manifest,f.template,{readOnly:reason==='no-lifecycle'});
+  const original=f.keys.current();f.keys.edit(f.definition.keys[1].keyId);
+  for(const mutate of [()=>f.keys.create('D'),()=>f.keys.duplicate('D'),()=>f.keys.rename('D'),()=>f.keys.remove(true),()=>f.keys.toggle(f.template.questions[0].questionId,'A'),()=>f.keys.paste('A A A'),()=>f.keys.scoring('shared'),()=>f.keys.changeScoring({scoreDecimals:0}),()=>f.keys.amount(original.sections[0].sectionId,'1')])assert.throws(mutate,/somente leitura/);
+  assert.deepEqual(f.keys.current(),original);assert.deepEqual(f.keys.pendingEdits(),[]);
+ }
+});
