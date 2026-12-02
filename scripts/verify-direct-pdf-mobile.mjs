@@ -3,6 +3,31 @@ import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync,writeFileSync,existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
+import {isLimpezaSuccessor,verifyLimpezaScope} from './verify-correction-local-scope.mjs';
+// Distinguish the exact authorized successor from the historical three-control contract.
+const limpeza=isLimpezaSuccessor();
+if(limpeza)assert.equal(verifyLimpezaScope(),true);
+async function accessIntegratedPreview(p){
+ assert.deepEqual(await p.locator('nav.module-nav button[data-view]').evaluateAll(bs=>bs.map(b=>b.dataset.view)),['criar','corrigir']);
+ assert.equal(await p.locator('nav.module-nav [data-view="cartoes"]').count(),0);
+ const criar=p.locator('nav.module-nav [data-view="criar"]');
+ if(await criar.getAttribute('aria-current')!=='page')await criar.click();
+ const preview=p.locator('#preview');
+ await preview.waitFor({state:'visible'});
+ assert.equal(await preview.count(),1);
+ assert.equal(await preview.getAttribute('role'),'region');
+ assert.equal(await preview.getAttribute('aria-labelledby'),'previewTitle');
+ const mode=await p.locator('#cardMode').inputValue();
+ assert.ok(['full-page','embedded'].includes(mode),'known card mode');
+ const title=mode==='embedded'?'Pré-visualização do quadro incorporado':'Pré-visualização do cartão A4';
+ assert.equal(await p.locator('#previewTitle').innerText(),title);
+ assert.equal(await p.getByRole('region',{name:title,exact:true}).getAttribute('id'),'preview');
+ const svg=preview.locator('svg').first();await svg.waitFor({state:'visible'});
+ const hash=await svg.getAttribute('data-layout-hash');assert.ok(hash,'real generated optical preview');
+ await preview.scrollIntoViewIfNeeded();await preview.focus();
+ assert.equal(await preview.evaluate(el=>el===document.activeElement),true);
+ assert.equal(await svg.getAttribute('data-layout-hash'),hash,'navigation must not recompose manifest');
+}
 const {chromium,webkit,devices}=await import(process.env.SALTA_PLAYWRIGHT_MODULE||'playwright');
 const root=path.resolve(fileURLToPath(new URL('../',import.meta.url)));
 const out=path.join(root,'tmp/direct-pdf-mobile');
@@ -65,7 +90,8 @@ for(const profile of [
   await page.locator('#type').selectOption('A-D');
   await page.locator('#count').fill('3');
   await page.locator('#add').click();
-  await page.locator('nav.module-nav [data-view="cartoes"]').click();
+  if(limpeza)await accessIntegratedPreview(page);
+  else await page.locator('nav.module-nav [data-view="cartoes"]').click();
   await page.locator('details.export-options').first().locator('summary').click();
   await page.locator('#economyCopies').selectOption('2');
   const event=page.waitForEvent('download',{timeout:120000});

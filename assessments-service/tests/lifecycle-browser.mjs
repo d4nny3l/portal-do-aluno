@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync,existsSync,mkdirSync,writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';import path from 'node:path';
 import {harness,packet} from './helpers.mjs';
+import {isLimpezaSuccessor,verifyCorrectionLocalIntegrated} from '../../scripts/verify-correction-local-scope.mjs';
+const limpeza=isLimpezaSuccessor();if(limpeza)assert.equal(verifyCorrectionLocalIntegrated(),true);
 const {chromium}=await import(process.env.SALTA_PLAYWRIGHT_MODULE||'playwright');
 const root=fileURLToPath(new URL('../../',import.meta.url)),out=path.join(root,'assessments-service/dist/lifecycle-browser');mkdirSync(out,{recursive:true});
 const h=await harness({lifecycle:true}),trace=[],errors=[],blocked=[],report={syntheticOnly:true,productionRequests:0,cases:[]};
@@ -58,7 +60,15 @@ async function exportRegression(definition){
   const c=await context({mobile,actor:'second'}),p=await page(c),downloads=[];
   p.on('download',d=>downloads.push(d));
   await catalog(p).selectOption(id);await p.waitForFunction(()=>!document.querySelector('#savedAssessments button[data-action-icon="delete"]').disabled);
-  await p.locator('[data-view="cartoes"]').click();
+  if(limpeza){
+    assert.equal(await p.locator('nav.module-nav button').count(),2);
+    assert.equal(await p.locator('[data-view="cartoes"]').count(),0);
+    const preview=p.getByRole('region',{name:'Pré-visualização do cartão'});
+    await preview.waitFor({state:'visible'});
+    await preview.scrollIntoViewIfNeeded();
+    await preview.focus();
+    assert.equal(await preview.evaluate(el=>el===document.activeElement),true);
+   }else await p.locator('[data-view="cartoes"]').click();
   const control=await openExport(p,format);assert.equal(await control.isEnabled(),true);
   // Positive control exercises the original SVG/JSON download handlers and content.
   const downloadEvent=p.waitForEvent('download');await control.click();const downloaded=await downloadEvent;

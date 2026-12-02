@@ -149,7 +149,7 @@ export function mountAssessmentLibrary({
   selectedScoreDecimals=DEFAULT_SCORE_DECIMALS;scoreFormatExplicit=false;
   restoredUnits.clear();editedAmountIds.clear();syncScoreFormatUi();
  }
- let allRows=[],selectedCatalogId='',catalogFilter='',catalogFailedMore=false;
+ let allRows=[],selectedCatalogId='',catalogFailedMore=false;
  let catalogGeneration=0,catalogBusy=false,catalogReady=false,catalogLoadError=false;
  let catalogErrorContext='',catalogErrorGeneration=-1;
  let authorizedContext='',manualRetryNeeded=false,privateEditorLoaded=false,legacyEditorActive=false;
@@ -176,11 +176,11 @@ export function mountAssessmentLibrary({
  const scope=el(document,'select','',{'aria-label':'Turma autorizada'});
  const catalog=el(document,'select','',{'aria-label':'Minhas avaliações'});
  const revisions=el(document,'select','',{'aria-label':'Versão da avaliação'});
- const filter=el(document,'input','',{type:'text',placeholder:'Filtrar avaliações carregadas','aria-label':'Filtrar avaliações carregadas'});
  const pageStatus=el(document,'p','',{'aria-live':'polite'});
  const summary=el(document,'p','',{'aria-live':'polite'});
  const scoreBox=el(document,'div','',{class:'library-scoring'});
- const choicesBox=el(document,'div','',{class:'library-choices'});
+ const choicesBox=el(document,'div','',{class:'library-choices e3-key-grid'});
+ let answerButtons=[];
  const pasteDrafts=new Map();
  const paste=el(document,'textarea','',{placeholder:'1 A\n2 C\n3 D',rows:'4',spellcheck:'false'});
  const actions=el(document,'div','',{class:'omr-actions library-actions'});
@@ -218,7 +218,7 @@ export function mountAssessmentLibrary({
   // No catalog/metadata/answer key may survive revocation or a new principal.
   catalogGeneration++;catalogBusy=false;catalogReady=false;catalogLoadError=false;
   catalogErrorContext='';catalogErrorGeneration=-1;
-  allRows=[];selectedCatalogId='';catalogFilter='';filter.value='';catalogFailedMore=false;
+  allRows=[];selectedCatalogId='';catalogFailedMore=false;
   const hadPrivateEditor=privateEditorLoaded;privateEditorLoaded=false;legacyEditorActive=false;
   if(!localActive())resetScores();pendingSave=null;selectionAttempt=null;openAttempt=null;
   unsaved=localActive();confirmedEarlierSave=false;
@@ -435,7 +435,7 @@ export function mountAssessmentLibrary({
  };
  const prev=btn('Anterior',()=>controller.previousPage(),'previous'); // hidden: accumulated pages
  const next=catalogButton('Carregar mais avaliações',()=>loadCatalog({more:true}),'next');
- const refresh=catalogButton('Atualizar',()=>loadCatalog({more:catalogLoadError&&catalogFailedMore}),'refresh');
+ const catalogRetry=catalogButton('Tentar novamente',()=>catalogLoadError?loadCatalog({more:catalogFailedMore}):undefined,'refresh');
  let scheduledRequestId=null,autoAttemptedRequestId=null,onlineAttemptedRequestId=null;
  function scheduleRecovery(){
   const pending=controller.view().pending;
@@ -493,6 +493,7 @@ export function mountAssessmentLibrary({
  },'recover');
  const apply=btn('Aplicar gabarito',()=>{
   if(localActive()){const id=localKeys.editorId();pasteDrafts.set(id,paste.value);localKeys.paste(paste.value);pasteDrafts.delete(id);markEdited();paste.value='';renderScoring();status.textContent='Gabarito preenchido. Confira as alternativas.';return;}
+  if(singleReadOnly())return;
   answers={...applyKeyPaste(paste.value,getSections(),answers)};
   markEdited();paste.value='';
   renderScoring();
@@ -569,11 +570,10 @@ export function mountAssessmentLibrary({
   controller.revokeAuthorization();correctionContext.clear();
  });
  window.addEventListener?.('pageshow',event=>{if(event.persisted)void connectAndList().catch(()=>{});});
- open.hidden=true;refresh.hidden=true;prev.hidden=true;next.hidden=true;retry.hidden=true;
+ open.hidden=true;catalogRetry.hidden=true;prev.hidden=true;next.hidden=true;retry.hidden=true;
  manualRetry.hidden=true;
- aux.append(connect,refresh,prev,next,retry,manualRetry);
- top.append(title,choose,actions,aux,status,summary,field(document,'Filtrar avaliações carregadas',filter),pageStatus);
- filter.oninput=()=>{catalogFilter=String(filter.value||'').trim().toLocaleLowerCase('pt-BR');render({preserveError:true});};
+ aux.append(connect,catalogRetry,prev,next,retry,manualRetry);
+ top.append(title,choose,actions,aux,status,summary,pageStatus);
  if(scoreFormatSelect)scoreFormatSelect.onchange=event=>{
    event?.stopPropagation?.();
    if(!ready||!hasScoreFormat()){syncScoreFormatUi();return;}
@@ -655,9 +655,43 @@ export function mountAssessmentLibrary({
   keyNotice.textContent=active?LOCAL_ONLY_MESSAGE+(compatible?'':' Modelo alterado: versões preservadas, captura e salvamento bloqueados.'):(controller.view().record?'Avaliação privada: gabarito único no contrato vigente.':'Para corrigir sem salvar, use o gabarito local. Crie outras versões quando necessário.');
   if(active&&pending.length)keyNotice.textContent+=' Edição acadêmica pendente ('+[...new Set(pending.map(p=>p.keyName))].join(', ')+'): corrija e aplique a entrada ou descarte explicitamente as edições pendentes. Novas capturas bloqueadas.';
  }
+ // One visual renderer, two academic owners: legacy answers and RAM key-set.
+ // Rendering never changes the selected academic mode.
+ const singleReadOnly=()=>{const record=controller.view().record;return Boolean(record&&(record.archived||!hasLifecycle()));};
+ const answerLocked=local=>local?(operationBusy||Boolean(controller.view().pending)):singleReadOnly();
+ function syncAnswerLocks(){
+  for(const item of answerButtons)item.button.disabled=answerLocked(item.local);
+  if(!localActive())paste.disabled=apply.disabled=singleReadOnly();
+ }
+ function appendAnswerRow(q,choices,source,local){
+  const row=el(document,'div','',{class:'e3-key-question',role:'group','aria-label':'Questão '+q.number+(local?'':' · '+q.type)});
+  row.append(el(document,'span',String(q.number)));
+  const items=[];
+  for(const choice of choices){
+   const selected=Object.hasOwn(source,q.questionId)&&source[q.questionId]===choice;
+   const button=el(document,'button',choice,{type:'button','aria-label':'Questão '+q.number+' alternativa '+choice,'aria-pressed':String(selected),'data-answer-id':q.questionId,'data-answer-choice':choice});
+   if(local){button.setAttribute('data-e3-answer',q.questionId);button.setAttribute('data-e3-choice',choice);}
+   button.disabled=answerLocked(local);
+   const item={button,id:q.questionId,choice,local};items.push(item);answerButtons.push(item);
+   button.onclick=()=>{
+    if(button.disabled||answerLocked(local)||localActive()!==local)return;
+    if(local){
+     localKeys.toggle(q.questionId,choice);markEdited();renderScoring();
+     answerButtons.find(x=>x.local&&x.id===q.questionId&&x.choice===choice)?.button.focus?.();
+    }else{
+     if(answers[q.questionId]===choice)delete answers[q.questionId];else answers[q.questionId]=choice;
+     markEdited();
+     for(const current of items)current.button.setAttribute('aria-pressed',String(answers[q.questionId]===current.choice));
+     updateSummary();
+    }
+   };
+   row.append(button);
+  }
+  choicesBox.append(row);
+ }
  function renderLocalGrid(){
   const state=localKeys.current(),id=localKeys.editorId(),k=state.keys.find(k=>k.keyId===id);
-  scoreBox.replaceChildren();choicesBox.replaceChildren();choicesBox.classList.add('e3-key-grid');
+  scoreBox.replaceChildren();choicesBox.replaceChildren();answerButtons=[];
   paste.value=pasteDrafts.get(id)??localKeys.pendingEdits().find(p=>p.keyId===id&&p.field==='answers')?.input??'';
   renderLocalControls();paste.disabled=apply.disabled=!k||operationBusy||Boolean(controller.view().pending);
   if(!k){updateSummary();return;}
@@ -668,17 +702,7 @@ export function mountAssessmentLibrary({
    const val=el(document,'input','',{type:'text',value:cfg.values[b.sectionId],inputmode:'decimal','aria-label':'Valor '+b.label});
    val.oninput=()=>{try{localKeys.amount(b.sectionId,String(val.value));markEdited();updateSummary();renderLocalControls();}catch(e){status.textContent=e.message;renderLocalControls();}};
    scoreBox.append(field(document,b.label+' · '+b.questions.length+' questão(ões)',val));
-   for(const q of b.questions){
-    const row=el(document,'div','',{class:'e3-key-question',role:'group','aria-label':'Questão '+q.number});
-    row.append(el(document,'span',String(q.number)));
-    for(const choice of q.choices){
-     const selected=Object.hasOwn(k.answers,q.questionId)&&k.answers[q.questionId]===choice;
-     const button=el(document,'button',choice,{type:'button','aria-label':'Questão '+q.number+' alternativa '+choice,'aria-pressed':String(selected)});
-     button.setAttribute('data-e3-answer',q.questionId);button.setAttribute('data-e3-choice',choice);
-     button.onclick=()=>{if(operationBusy||controller.view().pending)return;localKeys.toggle(q.questionId,choice);markEdited();renderScoring();for(const item of choicesBox.querySelectorAll('button'))if(item.getAttribute('data-e3-answer')===q.questionId&&item.getAttribute('data-e3-choice')===choice)item.focus();};
-     row.append(button);
-    }choicesBox.append(row);
-   }
+   for(const q of b.questions)appendAnswerRow(q,q.choices,k.answers,true);
   }
   updateSummary();
  }
@@ -720,10 +744,10 @@ export function mountAssessmentLibrary({
   const sections=getSections();
   lastScoringSections=JSON.stringify(sections.map(s=>({id:s.sectionId,items:s.items.map(q=>({id:q.questionId,n:q.number,t:q.type})),label:s.label})));
   if(localActive()){renderLocalGrid();return;}
-  if(localKeys){pasteDrafts.clear();choicesBox.classList.remove('e3-key-grid');paste.disabled=apply.disabled=false;renderLocalControls();}
+  if(localKeys){pasteDrafts.clear();renderLocalControls();}
   const existing=new Set(sections.flatMap(s=>s.items.map(q=>q.questionId)));
   for(const id of Object.keys(answers))if(!existing.has(id))delete answers[id];
-  scoreBox.replaceChildren();choicesBox.replaceChildren();
+  scoreBox.replaceChildren();choicesBox.replaceChildren();answerButtons=[];
   for(const section of sections){
    const id=section.sectionId;
     const shown=restoredUnits.has(id)&&!editedAmountIds.has(id)?
@@ -746,14 +770,8 @@ export function mountAssessmentLibrary({
    };
    scoreBox.append(field(document,section.label+' · '+section.items.length+' questão(ões)',val));
   }
-  for(const q of sections.flatMap(s=>s.items)){
-   const select=el(document,'select','',{'aria-label':'Gabarito da questão '+q.number});
-   select.append(option(document,'','—'));
-   for(const c of QUESTION_TYPES[q.type]||[])select.append(option(document,c,c));
-   select.value=answers[q.questionId]||'';
-   select.onchange=()=>{if(select.value)answers[q.questionId]=select.value;else delete answers[q.questionId];markEdited();updateSummary()};
-   choicesBox.append(field(document,'Questão '+q.number+' · '+q.type,select));
-  }
+  for(const q of sections.flatMap(s=>s.items))appendAnswerRow(q,QUESTION_TYPES[q.type]||[],answers,false);
+  syncAnswerLocks();
   updateSummary();
  }
  function updateSummary(){
@@ -784,7 +802,7 @@ export function mountAssessmentLibrary({
   const grantIdx=s.grants.findIndex(g=>scopeEquals(g,s.scope));
   if(grantIdx>=0)scope.value=String(grantIdx);
   scopeWrap.hidden=s.grants.length<=1;
-  const rows=(catalogReady?allRows:[]).map(x=>({value:x.id,label:assessmentLabel(x)||'Avaliação sem título'})).filter(x=>!catalogFilter||x.value===selectedCatalogId||x.label.toLocaleLowerCase('pt-BR').includes(catalogFilter));
+  const rows=(catalogReady?allRows:[]).map(x=>({value:x.id,label:assessmentLabel(x)||'Avaliação sem título'}));
   fillOptions(catalog,[{value:'',label:catalogBusy?'Carregando avaliações…':'Selecione uma avaliação'},...rows]);
   if(current&&rows.some(x=>x.value===current.id))selectedCatalogId=current.id;
   catalog.value=rows.some(x=>x.value===selectedCatalogId)?selectedCatalogId:'';
@@ -799,14 +817,11 @@ export function mountAssessmentLibrary({
   deletion.disabled=operationBusy||!hasLifecycle()||!opened||current?.id!==catalog.value||Boolean(s.pending);
   open.disabled=operationBusy||!ready||!catalog.value||Boolean(s.pending);
   duplicate.disabled=localActive()||operationBusy||!ready||!opened||current.id!==catalog.value||Boolean(s.pending);
-  refresh.textContent=catalogLoadError?'Tentar novamente':'Atualizar';
-  refresh.setAttribute('aria-label',refresh.textContent);
-  refresh.hidden=!ready||catalogBusy||Boolean(s.pending);
-  refresh.disabled=operationBusy||!ready||catalogBusy||Boolean(s.pending);
+  catalogRetry.hidden=!ready||!catalogLoadError||catalogBusy||Boolean(s.pending);
+  catalogRetry.disabled=operationBusy||!ready||!catalogLoadError||catalogBusy||Boolean(s.pending);
   prev.hidden=true;prev.disabled=true;
   next.hidden=!ready||!catalogReady||!s.nextCursor;
   next.disabled=operationBusy||catalogBusy||!ready||!catalogReady||!s.nextCursor||Boolean(s.pending);
-  filter.disabled=!ready||!catalogReady;
   pageStatus.textContent=ready?(allRows.length+' avaliação(ões) carregada(s)'+(s.nextCursor?' · Mais resultados disponíveis':'')+(s.session?.catalogProjectionVersion!==CATALOG_PROJECTION_VERSION?' · Servidor anterior: metadados podem estar incompletos.':'')):'';
   retry.disabled=operationBusy||!s.pending;
   manualRetry.hidden=!(ready&&s.pending&&manualRetryNeeded);
@@ -841,7 +856,7 @@ export function mountAssessmentLibrary({
   if(ready&&embeddedBlocked&&!s.pending&&!catalogLoadError){
    status.dataset.state='unsupported';status.textContent=embeddedUnavailable;
   }
-  updateSummary();renderLocalControls();
+  updateSummary();renderLocalControls();syncAnswerLocks();
   if(deletionFocusPending&&deletionFocusPending!==contextKey())deletionFocusPending=false;
   if(deletionFocusPending&&!operationBusy&&!create.disabled){
    deletionFocusPending=false;create.focus?.();

@@ -8,6 +8,31 @@ import {createTemplate} from '../corretor/v2/omr/template.mjs';
 import {createCardManifest,renderTemplateSvg,DEFAULT_CARD_HEADER} from '../corretor/v2/omr/render.mjs';
 import {buildPrintDocument} from '../corretor/v2/omr/export.mjs';
 import {planEconomySheet} from '../corretor/v2/omr/print-economy.mjs';
+import {isLimpezaSuccessor,verifyLimpezaScope} from './verify-correction-local-scope.mjs';
+// Distinguish the exact authorized successor from the historical three-control contract.
+const limpeza=isLimpezaSuccessor();
+if(limpeza)assert.equal(verifyLimpezaScope(),true);
+async function accessIntegratedPreview(p){
+ assert.deepEqual(await p.locator('nav.module-nav button[data-view]').evaluateAll(bs=>bs.map(b=>b.dataset.view)),['criar','corrigir']);
+ assert.equal(await p.locator('nav.module-nav [data-view="cartoes"]').count(),0);
+ const criar=p.locator('nav.module-nav [data-view="criar"]');
+ if(await criar.getAttribute('aria-current')!=='page')await criar.click();
+ const preview=p.locator('#preview');
+ await preview.waitFor({state:'visible'});
+ assert.equal(await preview.count(),1);
+ assert.equal(await preview.getAttribute('role'),'region');
+ assert.equal(await preview.getAttribute('aria-labelledby'),'previewTitle');
+ const mode=await p.locator('#cardMode').inputValue();
+ assert.ok(['full-page','embedded'].includes(mode),'known card mode');
+ const title=mode==='embedded'?'Pré-visualização do quadro incorporado':'Pré-visualização do cartão A4';
+ assert.equal(await p.locator('#previewTitle').innerText(),title);
+ assert.equal(await p.getByRole('region',{name:title,exact:true}).getAttribute('id'),'preview');
+ const svg=preview.locator('svg').first();await svg.waitFor({state:'visible'});
+ const hash=await svg.getAttribute('data-layout-hash');assert.ok(hash,'real generated optical preview');
+ await preview.scrollIntoViewIfNeeded();await preview.focus();
+ assert.equal(await preview.evaluate(el=>el===document.activeElement),true);
+ assert.equal(await svg.getAttribute('data-layout-hash'),hash,'navigation must not recompose manifest');
+}
 const {chromium}=await import(process.env.SALTA_PLAYWRIGHT_MODULE||'playwright');
 const root=path.resolve(fileURLToPath(new URL('../',import.meta.url))); // strip trailing separator for safe asset-path containment
 const out=process.argv[2]||path.join(root,'tmp/economy-print-evidence');
@@ -131,7 +156,8 @@ try{
   await p.locator('#type').selectOption('A-D');
   await p.locator('#count').fill('3');
   await p.locator('#add').click();
-  await p.locator('nav.module-nav [data-view="cartoes"]').click();
+  if(limpeza)await accessIntegratedPreview(p);
+  else await p.locator('nav.module-nav [data-view="cartoes"]').click();
   assert.equal(await p.locator('#economyOptions').isVisible(),false,'options remain inside closed Others formats');
   await p.locator('details.export-options').first().locator('summary').click();
   assert.equal(await p.locator('#economyOptions').isVisible(),true,'embedded options visible');

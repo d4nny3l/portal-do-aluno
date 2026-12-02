@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {legacyOpticalSource,SCOPED_OPTICS} from '../validation/legacy-optical-source.mjs';
-import {verifyCorrectionLocalIntegrated,isBibAccessSuccessor,bibAccessPaths,BIB_ACCESS_BASE} from '../../../../scripts/verify-correction-local-scope.mjs';
+import {verifyCorrectionLocalIntegrated,isLimpezaSuccessor,LIMPEZA_BASE,isBibAccessSuccessor,bibAccessPaths,BIB_ACCESS_BASE} from '../../../../scripts/verify-correction-local-scope.mjs';
 const root=fileURLToPath(new URL('../../../../',import.meta.url));
 const base='195585572bdcefee809981aada4ee7614b7e023f';
 const git=(...args)=>execFileSync('git',args,{cwd:root,maxBuffer:30*1024*1024});
@@ -23,6 +23,16 @@ test('frozen laboratory, optical engines, private library and all production ser
   if(file==='plataforma/avaliacoes-biblioteca.mjs'){
    assert.notDeepEqual(current,git('show',base+':'+file),'#141 correction local rollback');
    current=git('show','d5eac2f4d6c0389058ba5061bf2851ec5680f55c:'+file);
+  }
+  if(isLimpezaSuccessor()&&file==='plataforma/avaliacoes-biblioteca.css'){
+   assert.equal(git('hash-object','--no-filters','--',file).toString().trim(),'8dfdb5c07635306376297a4c08f6a8f21f5e58e3');
+   assert.equal(git('rev-parse',LIMPEZA_BASE+':'+file).toString().trim(),'af8de96f63f8cbe4dc9b759945f39c85e8a89bef');
+   current=git('show',LIMPEZA_BASE+':'+file);
+  }
+  if(isLimpezaSuccessor()&&file==='assessments-service/tests/lifecycle-browser.mjs'){
+   // The exact candidate test pin is enforced by the unconditional successor guard.
+   assert.equal(git('rev-parse',LIMPEZA_BASE+':'+file).toString().trim(),'e140ca37b0cb2ba2632efb21f97566416f853921');
+   current=git('show',LIMPEZA_BASE+':'+file);
   }
   // The successor guard above verifies current blobs/modes and clean index.
   // Compare the historical backend bytes separately, never exempt an optics file.

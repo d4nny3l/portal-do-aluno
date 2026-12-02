@@ -2,7 +2,7 @@
 // No event/environment rewrite, no worktree mutation and no fake passing CI.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertCorVis02Context,assertCorVis02Delta,expectedCorVis02Html,expectedCorVis02Css,assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated,expectedBibAccessHtml,assertBibAccessEvidence,isBibAccessSuccessor,BIB_ACCESS_BASE,expectedE2Html,expectedE2Css,assertE2Context,assertE2Delta,E2_BASE,e2Paths,assertBibReconciledEvidence,assertBibReconciledContext,BIB_RECONCILED_BASE,assertE3Context,assertE3Evidence,E3_BASE,assertE3ReconciledContext,assertE3ReconciledEvidence,E3_REC_BASE} from '../../../../scripts/verify-correction-local-scope.mjs';
+import {assertCorVis02Context,assertCorVis02Delta,expectedCorVis02Html,expectedCorVis02Css,assertCorVis01Context,assertHistoricalCorrectionContext,assertCorrectionLocalIntegratedEvidence,collectCorrectionLocalIntegratedEvidence,verifyCorrectionLocalIntegrated,expectedBibAccessHtml,assertBibAccessEvidence,isBibAccessSuccessor,BIB_ACCESS_BASE,expectedE2Html,expectedE2Css,assertE2Context,assertE2Delta,E2_BASE,e2Paths,assertBibReconciledEvidence,assertBibReconciledContext,BIB_RECONCILED_BASE,assertE3Context,assertE3Evidence,E3_BASE,assertE3ReconciledContext,assertE3ReconciledEvidence,E3_REC_BASE,assertLimpezaContext,assertLimpezaEvidence,LIMPEZA_BASE,LIMPEZA_PR} from '../../../../scripts/verify-correction-local-scope.mjs';
 const baseline=collectCorrectionLocalIntegratedEvidence();
 const validContext={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:142,head:{ref:'feat/correction-local-01'},base:{ref:'main',sha:'d5eac2f4d6c0389058ba5061bf2851ec5680f55c'}}};
 function rejects(change,pattern){const e=structuredClone(baseline);change(e);assert.throws(()=>assertCorrectionLocalIntegratedEvidence(e),pattern);}
@@ -224,7 +224,7 @@ test('E2.01 exact published successor, no rollback to COR-VIS-02, with separate 
  assert.equal(expectedE2Css(baseline.e2.css),baseline.e3Rec?.bibCss??baseline.cv2HeadCss);
  if(baseline.e3){assert.equal(expectedE2Html(baseline.e2.html),baseline.e3.publishedHtml);assert.equal(expectedE2Css(baseline.e2.css),baseline.e3.publishedCss);}
  assert.throws(()=>expectedE2Html(baseline.headHtml),/Invalid E2 HTML slot/);
- assert.throws(()=>expectedE2Css(baseline.cv2HeadCss),/Invalid E2 CSS slot/);
+ assert.throws(()=>expectedE2Css(baseline.e3Rec?.bibCss??baseline.cv2HeadCss),/Invalid E2 CSS slot/);
  assert.throws(()=>expectedE2Html(baseline.e2.html+baseline.e2.html),/Invalid E2 HTML slot/);
  for(const k of ['tree','auditTree','parents'])rejects(e=>e.e2[k]='0'.repeat(40),/E2 published COR-VIS-02 ancestry\/tree/);
  rejects(e=>e.e2.ancestor=false,/E2 published COR-VIS-02 ancestry\/tree/);
@@ -322,4 +322,74 @@ test('COR-E3-02-REC all materialized paths, untouched BIB/E3 paths and self-guar
    assert.throws(()=>assertE3ReconciledEvidence(c),/E3-02-REC/);
   }
  }
+});
+
+test('COR-LIMPEZA-01 exact published REC tree, nominal draft identity, FIX04 exact 17 paths and clean checkout',()=>{
+ const l=baseline.limpeza;assert.ok(l);assert.equal(assertLimpezaEvidence(l),true);
+ const ev={repository:{full_name:'d4nny3l/portal-do-aluno'},pull_request:{number:LIMPEZA_PR,head:{ref:'fix/cor-limpeza-01',sha:l.headSha,repo:{full_name:'d4nny3l/portal-do-aluno'}},base:{ref:'main',sha:LIMPEZA_BASE,repo:{full_name:'d4nny3l/portal-do-aluno'}}}};
+ assert.equal(assertLimpezaContext(ev,l.headSha),true);
+ assert.throws(()=>assertE3ReconciledContext(ev,l.headSha),/E3-02-REC unauthorized context/);
+ assert.throws(()=>assertBibReconciledContext(ev,l.headSha),/unauthorized context/);
+ for(const mutate of [
+  x=>x.repository.full_name='other/repo',x=>x.pull_request.number=177,x=>x.pull_request.head.ref='other',x=>x.pull_request.head.sha='0'.repeat(40),x=>x.pull_request.head.repo.full_name='other/repo',x=>x.pull_request.base.ref='other',x=>x.pull_request.base.sha=E3_REC_BASE,x=>x.pull_request.base.repo.full_name='other/repo'
+ ]){const x=structuredClone(ev);mutate(x);assert.throws(()=>assertLimpezaContext(x,l.headSha),/COR-LIMPEZA-01 unauthorized context/);}
+ // Independent nominal expectations, not derived from guard constants.
+ const fix01Paths=[".github/workflows/test-design-salta-09.yml","assessments-service/tests/lifecycle-browser.mjs","corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs","corretor/v2/scan-safe/tests/protected-sources.test.mjs","plataforma/avaliacoes-biblioteca.css","plataforma/avaliacoes-biblioteca.mjs","plataforma/corretor-v2.html","plataforma/salta-visual/corretor.css","plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs","plataforma/tests/corretor-interface.test.mjs","plataforma/tests/design-salta-09.test.mjs","scripts/verify-cor-limpeza-browser.mjs","scripts/verify-correction-local-scope.mjs","scripts/verify-direct-pdf-browser.mjs","scripts/verify-economy-browser.mjs"];
+ const fix01Increment=["corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs","plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs","scripts/verify-economy-browser.mjs","scripts/verify-direct-pdf-browser.mjs","scripts/verify-correction-local-scope.mjs"];
+ const fix02Increment=["plataforma/tests/avaliacoes-biblioteca-unificada.test.mjs","scripts/verify-economy-browser.mjs","scripts/verify-direct-pdf-browser.mjs","scripts/verify-direct-pdf-mobile.mjs",".github/workflows/test-economy-print.yml","scripts/verify-correction-local-scope.mjs","corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs"];
+ const fix02Paths=[...fix01Paths,'scripts/verify-direct-pdf-mobile.mjs','.github/workflows/test-economy-print.yml'];
+ const samePaths=(actual,expected)=>assert.deepEqual([...actual].sort(),[...expected].sort());
+ const fix03Increment=['scripts/verify-cor-limpeza-browser.mjs','corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs','scripts/verify-correction-local-scope.mjs'];
+ assert.equal(l.delta.length,17);assert.equal(l.fromPrevious.length,3);
+ const fix04Increment=['scripts/verify-cor-limpeza-browser.mjs','corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs','scripts/verify-correction-local-scope.mjs'];
+ samePaths(l.delta,fix02Paths);samePaths(l.fromPrevious,fix04Increment);
+ assert.equal(l.fix03Delta.length,17);assert.equal(l.fix03FromFix02.length,3);
+ samePaths(l.fix03Delta,fix02Paths);samePaths(l.fix03FromFix02,fix03Increment);
+ assert.equal(l.previousParents,'b02c6d02422611e1ef5b59f22be2c225453cddae 9acfa0b57d961c27f6fd26c667973b20fbd820c1');
+ assert.equal(l.previousTree,'38cf994cf7301d55e48903967ac1eda2ce75b406');
+ assert.equal(l.previousGuard,'61e8d8383445868b70cfcd1f54f8e5b8a6b04287');
+ assert.equal(l.fix03Runner,'44d8ab2a61412a74bc486988087aac75f16df12c');
+ assert.equal(l.fix02Delta.length,17);assert.equal(l.fix02FromFix01.length,7);
+ samePaths(l.fix02Delta,fix02Paths);samePaths(l.fix02FromFix01,fix02Increment);
+ assert.equal(l.fix02Parents,'9acfa0b57d961c27f6fd26c667973b20fbd820c1 f42c276258a8436e03366619a6386d7e82a4059e');
+ assert.equal(l.fix02Tree,'0bd114ad46b245b19fbedbd70d5585264bb13f3a');
+ assert.equal(l.fix02Guard,'b4f0985d5b429901340c045171d0b74658a807d4');
+ assert.equal(l.fix01Delta.length,15);assert.equal(l.fix01FromInitial.length,5);
+ samePaths(l.fix01Delta,fix01Paths);samePaths(l.fix01FromInitial,fix01Increment);
+ assert.equal(l.fix01Parents,'f42c276258a8436e03366619a6386d7e82a4059e 001f9b0c5a09b7d57c95ccec0ba8ecbd1f7595da');
+ assert.equal(l.fix01Tree,'7cebc91da511d43bd174c91626a77e72ef143ad4');
+ assert.equal(l.fix01Guard,'e2f981d3efa78c7331f373c8f553c7c9c5863b49');
+ assert.equal(l.initialParents,'001f9b0c5a09b7d57c95ccec0ba8ecbd1f7595da 409a95272991b0d304a38fe605633934639a0f41');
+ assert.equal(l.initialTree,'130b13237b6d81544b5fe382407ed478dae616e8');
+ assert.equal(l.initialGuard,'f114e35986e1aaffa8efea55f0f6f361d8f15a86');
+ for(const mutate of [
+  x=>x.ancestry=false,x=>x.parents='bad',x=>x.baseParents='bad',x=>x.baseTree='0'.repeat(40),x=>x.recTree='0'.repeat(40),x=>x.anchorTree='0'.repeat(40),x=>x.anchorParents='bad',x=>x.recGuard='0'.repeat(40),
+  x=>x.delta.pop(),x=>x.delta.push('corretor/v2/omr/reader.mjs'),x=>x.delta[0]=x.delta[1],
+  x=>x.previousParents='bad',x=>x.previousTree='0'.repeat(40),x=>x.previousGuard='0'.repeat(40),x=>x.fromPrevious.pop(),x=>x.fromPrevious.push('corretor/v2/omr/reader.mjs'),x=>x.historicalEconomy='0'.repeat(40),x=>x.historicalPdf='0'.repeat(40),
+  x=>x.initialParents='bad',x=>x.initialTree='0'.repeat(40),x=>x.initialGuard='0'.repeat(40),
+  x=>x.fix01Delta.pop(),x=>x.fix01FromInitial.pop(),x=>x.fix01Delta.push('scripts/verify-direct-pdf-mobile.mjs'),x=>x.fix01FromInitial[0]='.github/workflows/test-economy-print.yml',
+  x=>x.historicalMobile='0'.repeat(40),x=>x.historicalEconomyWorkflow='0'.repeat(40),
+  x=>x.delta=x.delta.filter(p=>p!=='scripts/verify-direct-pdf-mobile.mjs'),
+  x=>x.delta=x.delta.filter(p=>p!=='.github/workflows/test-economy-print.yml'),
+  x=>x.fix02FromFix01=x.fix02FromFix01.map(p=>p==='scripts/verify-direct-pdf-mobile.mjs'?'scripts/verify-cor-limpeza-browser.mjs':p),
+  x=>x.fix02FromFix01=x.fix02FromFix01.map(p=>p==='.github/workflows/test-economy-print.yml'?'.github/workflows/test-design-salta-09.yml':p),
+  x=>x.fix01Parents='bad',x=>x.fix01Tree='0'.repeat(40),x=>x.fix01Guard='0'.repeat(40),
+  x=>x.fix02Delta.pop(),x=>x.fix02FromFix01.pop(),x=>x.fix02Delta[0]=x.fix02Delta[1],x=>x.fix02FromFix01[0]=x.fix02FromFix01[1],
+  x=>x.fromPrevious=x.fromPrevious.filter(p=>p!=='scripts/verify-cor-limpeza-browser.mjs'),
+  x=>x.fromPrevious=x.fromPrevious.map(p=>p==='scripts/verify-cor-limpeza-browser.mjs'?'plataforma/avaliacoes-biblioteca.mjs':p),
+  x=>x.fromPrevious=x.fromPrevious.map(p=>p==='corretor/v2/scan-safe/tests/correction-local-integrated-guard.test.mjs'?'scripts/verify-direct-pdf-mobile.mjs':p),
+  x=>x.fix02Parents='bad',x=>x.fix02Tree='0'.repeat(40),x=>x.fix02Guard='0'.repeat(40),
+  x=>x.fix03Delta.pop(),x=>x.fix03FromFix02.pop(),x=>x.fix03Delta[0]=x.fix03Delta[1],x=>x.fix03FromFix02[0]=x.fix03FromFix02[1],
+  x=>x.fix03FromFix02=x.fix03FromFix02.map(p=>p==='scripts/verify-cor-limpeza-browser.mjs'?'plataforma/avaliacoes-biblioteca.mjs':p),
+  x=>x.fix03Runner='0'.repeat(40),
+  x=>x.dirty.push('a'),x=>x.staged.push('a'),x=>x.untracked.push('a'),x=>x.head.extra='bad'
+ ]){const x=structuredClone(l);mutate(x);assert.throws(()=>assertLimpezaEvidence(x),/COR-LIMPEZA-01/);}
+ for(const p of Object.keys(l.head))for(const slot of ['head','index','worktree']){
+  const x=structuredClone(l);
+  x[slot][p]=x[slot][p].replace(/[0-9a-f]{40}/,'0'.repeat(40));
+  if(p==='scripts/verify-correction-local-scope.mjs'&&slot==='head')x[slot][p]='100755 blob '+'0'.repeat(40);
+  assert.throws(()=>assertLimpezaEvidence(x),/COR-LIMPEZA-01/);
+ }
+ rejects(x=>x.limpeza=null,/HTML rollback|CSS transformation|module changed|protected sources/);
+ rejects(x=>x.e3Rec=null,/COR-LIMPEZA-01|E3-02-REC/);
 });
