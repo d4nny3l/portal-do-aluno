@@ -1,3 +1,4 @@
+import {MULTI_KEY_SCHEMA,MULTI_KEY_CAPABILITY} from './private-contract-adapter.mjs?v=20261202e303';
 import {ASSESSMENT_LIFECYCLE_VERSION} from './lifecycle.mjs';
 // Private library state machine. Only constructed in explicitly enabled local harnesses.
 // The published Corretor keeps this feature disabled, with no API origin or route.
@@ -165,8 +166,9 @@ export function createPrivateLibraryController({
   if(s.editorMode==='opened'&&!s.record)throw new Error('A avaliação ativa não foi confirmada.');
   if(s.record&&s.session.assessmentLifecycleVersion!==ASSESSMENT_LIFECYCLE_VERSION)throw new Error('Este servidor ainda não confirma a substituição definitiva. Nada foi salvo.');
   const editor=getDraft();
+  if(editor.definition?.schemaVersion===MULTI_KEY_SCHEMA&&s.session.multiKeyLibraryVersion!==MULTI_KEY_CAPABILITY)throw new Error('Este servidor ainda não confirma o salvamento de todos os gabaritos. Nada foi salvo.');
   const current=s.record;
-  const op=client.prepareSave({plan:editor.plan,manifest:editor.manifest,editorSnapshot:editor.editorSnapshot,scope:{...s.scope},
+  const op=client.prepareSave({definition:editor.definition,plan:editor.plan,manifest:editor.manifest,editorSnapshot:editor.editorSnapshot,scope:{...s.scope},
    assessmentId:current?.id||null,expectedRevision:current?.revision||0,status,lifecycleVersion:s.session.assessmentLifecycleVersion===ASSESSMENT_LIFECYCLE_VERSION?ASSESSMENT_LIFECYCLE_VERSION:null});
   return runPending(op,op0=>client.saveAndVerify(op0),res=>{
    if(s.selection){s.selection=null;onSelection(null);}s.record=res.record;s.editorMode='opened';signal('saved','Salvo · revisão '+res.record.revision+' confirmada pelo recibo e consulta do servidor.');

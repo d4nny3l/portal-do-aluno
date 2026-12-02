@@ -30,8 +30,8 @@ let cameraStream;
 <script type="module">
 import { installAssessmentBank } from '../corretor/v2/assessments/editor.mjs?v=20261115assess2';
 import {EDITOR_FIELD_IDS} from '../corretor/v2/assessments/editor-snapshot.mjs?v=20261124snap120';
-import {mountAssessmentLibrary} from './avaliacoes-biblioteca.mjs?v=20261202uirefino01';
-import {createLocalKeyBridge,PENDING_EDIT_MESSAGE} from './corretor-gabaritos.mjs?v=20261201e302';
+import {mountAssessmentLibrary} from './avaliacoes-biblioteca.mjs?v=20261202e303';
+import {createLocalKeyBridge,PENDING_EDIT_MESSAGE} from './corretor-gabaritos.mjs?v=20261202e303';
 import {scoreIntegratedPlan,keyTextForPlan,scoreInputUnits,POINT_SCALE} from '../corretor/v2/assessments/block-scoring.mjs?v=20261121ux79c-84-87';
 import {formatScore} from '../corretor/v2/assessments/score-format.mjs?v=20261121ux79c-84-87';
 import { createTemplate } from '../corretor/v2/omr/template.mjs?v=20261115assess2';
@@ -199,7 +199,7 @@ function beginPhoto(){
  if(privateSelection&&!binding){clearPrivateCorrection();throw Error('Reabra a avaliação autorizada.');}
  if(privateModelLoaded&&!privateSelection)throw Error('Selecione uma avaliação autorizada antes da leitura.');
  const token=scanContext.begin(template,activeManifest,scanPage());
- if(localKeys.active())localKeys.begin(token,activeManifest,template);
+ if(localKeys.active())localKeys.begin(token,activeManifest,template,binding);
  privateCapture=privateSelection?{token,selection:privateSelection,binding}:null;
  scanWorker.cancel();markLastReadingPending();
  normalizedRaster=null;rawRaster=null;currentDocument=null;manualMode=false;manualPoints=[];
@@ -256,9 +256,9 @@ calculateScore=function(){
  const localMode=localKeys.active();
  if(!privateSelection&&!localMode){if(privateModelLoaded){showCameraGrade(null);$('scanScore').hidden=true;return;}return scoreWithoutPrivateSelection();}
  const box=$('scanScore'),selectedBound=privateSelection,token=scanContext.current,generation=++scoreGeneration;
- const binding=localMode?null:privateLibrary?.localCorrectionBinding(selectedBound);
- if(!localMode&&!binding){clearPrivateCorrection();return;}
- if(!localMode&&(!privateCapture||privateCapture.selection!==selectedBound||privateCapture.binding!==binding||!scanContext.accepts(privateCapture.token)))return;
+ const binding=selectedBound?privateLibrary?.localCorrectionBinding(selectedBound):null;
+ if((!localMode||localKeys.isPrivate())&&!binding){clearPrivateCorrection();return;}
+ if(selectedBound&&(!privateCapture||privateCapture.selection!==selectedBound||privateCapture.binding!==binding||!scanContext.accepts(privateCapture.token)))return;
  if(typeof showCameraGrade==='function')showCameraGrade(null);
  if(!activeObservations.length){box.hidden=true;return}
  const stale=box.dataset.stale==='true';
@@ -272,7 +272,7 @@ calculateScore=function(){
  let result,keyName='Gabarito original',keyId=null;
  try{
   const context={manifest:activeManifest,template,identityState:box.dataset.identity||'disabled',identityMode:template.identity.mode,pageCount:template.pageCount};
-  if(localMode){const scored=localKeys.score(token,activeManifest,template,activeObservations,context.identityState);result=scored.score;keyName=scored.keyName;keyId=scored.keyId;}
+  if(localMode){const scored=localKeys.score(token,activeManifest,template,activeObservations,context.identityState,binding);result=scored.score;keyName=scored.keyName;keyId=scored.keyId;}
   else if(template.pageCount>1){
    if(currentReading?.identity?.state==='read')pageReadings.set(currentReading.page,{...currentReading,observations:activeObservations});
    result=scoreIntegratedPages(privateSelection.plan,[...pageReadings.values()],context);
@@ -450,7 +450,7 @@ function renderE3Scan(){
  const count=local?state.template.questionCount:bound.template.questionCount;
  label.textContent=title+' · '+subject+' · '+count+' questões';
  const chosen=local?state.keys.find(k=>k.keyId===state.selectedKeyId):null,compatible=!local||localKeys.compatible(activeManifest);
- const privateLabel=bound?'Gabarito original · '+count+' questões · '+formatScore(BigInt(bound.plan.totalUnits),POINT_SCALE,bound.plan.scoreDecimals)+' pts':'';
+ const privateLabel=bound&&!local?'Gabarito original · '+count+' questões · '+formatScore(BigInt(bound.plan.totalUnits),POINT_SCALE,bound.plan.scoreDecimals)+' pts':'';
  summary.textContent=local?(chosen?localKeys.label(chosen):'Selecionar gabarito')+(!compatible?' · modelo incompatível':chosen&&!chosen.status.valid?' · incompleto ou inválido':''):privateLabel;
  if(local&&localKeys.pendingEdits().length)summary.textContent+=' · edição pendente: corrija ou descarte no editor';
  const rows=local?state.keys.map(k=>({id:k.keyId,label:localKeys.label(k),valid:compatible&&k.status.valid,selected:k.keyId===state.selectedKeyId})): [{id:'legacy',label:privateLabel,valid:Boolean(privateLibrary?.localCorrectionBinding(bound)),selected:true}];
@@ -487,8 +487,10 @@ function activatePrivateCorrection(selection){
  // The opened/saved immutable model is already installed by the library.
  // Do not rebuild the editor preview or change its export eligibility on binding.
  if(!privateModelLoaded||activeManifest?.contentHash!==selection.manifestHash)
-  applyAssessmentModel({manifest:selection.manifest,title:selection.plan.metadata.title,revision:selection.revision},{privateAssessment:true});
+  applyAssessmentModel({manifest:selection.manifest,title:selection.keySet?.title??selection.plan.metadata.title,revision:selection.revision},{privateAssessment:true});
  privateSelection=selection;
+ if(selection.keySet){$('answerKey').value='';$('answerKey').readOnly=true;setPrivateCorrectionUi(true);$('scanMaxScore').type='text';$('scanMaxScore').value='';$('scanMaxScore').readOnly=true;$('scanModelStatus').textContent=selection.keySet.title;renderE3Scan();return;}
+
  $('answerKey').value=keyTextForPlan(selection.plan);$('answerKey').readOnly=true;
  setPrivateCorrectionUi(true);
  $('scanMaxScore').type='text';
@@ -497,12 +499,12 @@ function activatePrivateCorrection(selection){
  $('scanModelStatus').textContent=selection.plan.metadata.title;
  renderE3Scan();
 }
-function clearPrivateCorrection(){
+function clearPrivateCorrection({keepEditor=false}={}){
  // Opening a private assessment loads its manifest before a selection exists.
  // A revoked session must clear that private model as well as an active key.
  if(!privateSelection&&!privateModelLoaded)return;
  const hadPrivateModel=privateModelLoaded;
- privateSelection=null;privateModelLoaded=false;
+ privateSelection=null;if(!keepEditor)privateModelLoaded=false;
  const completedResults=scanHistory.filter(entry=>entry.grade!==undefined).map(({id,at,readCount,grade,correct,count,provisional,identityPending})=>({id,at,readCount,grade,correct,count,provisional,identityPending}));
  clearAssessmentReview();scanHistory.push(...completedResults);renderHistory();
  // Hidden score markup must also be removed, not merely concealed.
@@ -510,7 +512,7 @@ function clearPrivateCorrection(){
  $('answerKey').value='';$('answerKey').readOnly=false;
  setPrivateCorrectionUi(false);
  $('scanMaxScore').readOnly=false;$('scanMaxScore').type='number';$('scanMaxScore').value=formatScore(10n).replace(',','.');
- if(hadPrivateModel){
+ if(hadPrivateModel&&!keepEditor){
   template=null;activeManifest=null;activeSvg='';exactScanModel=false;
   $('preview').replaceChildren();syncScanInputs();
  }

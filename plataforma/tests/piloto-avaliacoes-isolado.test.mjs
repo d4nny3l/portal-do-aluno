@@ -1,3 +1,4 @@
+import {isE303} from '../../scripts/verify-e3-03-scope.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -31,9 +32,9 @@ const fakeKey=letter=>Array(60).fill(letter).join(' ');
 
 test('P0-08B-03: V2/OMR pins include approved printed-title renderer; private controller stays protected',()=>{
  const successor=isBibAccessSuccessor();
- if(successor)assert.equal(verifyCorrectionLocalIntegrated(),true);
+ if(successor||isE303())assert.equal(verifyCorrectionLocalIntegrated(),true);
  for(const [file,expected]of Object.entries(original)){
-  const historical=successor&&['corretor/v2/assessments/private-client.mjs','corretor/v2/assessments/private-library.mjs'].includes(file);
+  const historical=(successor&&['corretor/v2/assessments/private-client.mjs','corretor/v2/assessments/private-library.mjs'].includes(file))||(isE303()&&file==='corretor/v2/assessments/private-contract-adapter.mjs');
   const bytes=historical?execFileSync('git',['show',BIB_ACCESS_BASE+':'+file],{cwd:root}):fs.readFileSync(path.join(root,file));
   if(file!=='corretor/v2/assessments/private-library.mjs'){assert.equal(blobOf(bytes),expected,file);continue;}
   let source=bytes.toString('utf8');

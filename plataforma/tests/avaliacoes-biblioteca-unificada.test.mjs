@@ -1089,7 +1089,7 @@ test('P0-80-RF-02 old pending PUT remains unretryable after teacher reinitialize
 function realReaderCallbacks(scanHistory=[]){
  const html=read('plataforma/corretor-v2.html');
  const startActivate=html.indexOf('function activatePrivateCorrection(selection){');
- const startClear=html.indexOf('function clearPrivateCorrection(){');
+ const startClear=html.indexOf('function clearPrivateCorrection(');
  const endClear=html.indexOf('\nfunction assessmentEditorState()',startClear);
  const startApply=html.indexOf('function applyAssessmentModel(');
  const endApply=html.indexOf('\nassessmentBank=await',startApply);

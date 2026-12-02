@@ -1,3 +1,6 @@
+import {validateDefinition,MULTI_KEY_SCHEMA,MULTI_KEY_CAPABILITY} from '../../../assessments-service/definition.mjs?v=20261202e303';
+import {units} from './block-scoring.mjs';
+export {MULTI_KEY_SCHEMA,MULTI_KEY_CAPABILITY};
 // Adapter between the local-only score plan and the private v2 definition.
 // No transport, storage, optical recognition or student data in this module.
 import {importCardManifest} from '../omr/manifest.mjs';
@@ -51,7 +54,21 @@ export function definitionFromLocalPlan(plan,sourceManifest,editorSnapshot){
  if(editorSnapshot!==undefined)validateEditorSnapshot(editorSnapshot,{manifest,template,definition});
  return definition;
 }
+export function definitionFromKeySet(state,editorSnapshot){
+ if(!state?.keys?.length||state.keys.some(k=>!k.status.valid))fail('Complete todos os gabaritos antes de salvar.');
+ const scoring=(c,revision)=>({blocks:state.sections.map(b=>({blockId:b.sectionId,label:b.label,questionIds:b.questions.map(q=>q.questionId),valueUnits:BigInt(units(c.values[b.sectionId])).toString()})),display:{score:c.display,scoreDecimals:c.scoreDecimals},revision});
+ const definition={schemaVersion:MULTI_KEY_SCHEMA,...Object.fromEntries(['title','subject','kind','date'].map(k=>[k,state.metadata[k]??''])),manifest:state.manifest,editorSnapshot,
+ sharedScoring:scoring(state.sharedScoring,state.sharedRevision),keys:state.keys.map(k=>({keyId:k.keyId,name:k.name,keyRevision:k.keyRevision,answers:state.template.questions.map(q=>({questionId:q.questionId,correct:k.answers[q.questionId]})),scoringMode:k.scoringMode,customScoring:k.scoringMode==='custom'?scoring(k.customScoring,k.keyRevision):null}))};
+ return validateDefinition(definition).definition;
+}
 export function planFromPrivateRecord(record){
+ if(record?.definition?.schemaVersion===MULTI_KEY_SCHEMA){
+  const checked=validateDefinition(record.definition),{manifest,template}=canonicalManifest(checked.definition.manifest);
+  if(!Number.isSafeInteger(record.revision)||record.revision<1||record.manifestHash!==manifest.contentHash||record.scoreScale!==10000||record.totalUnits!==checked.totalUnits)fail('Conjunto privado incompatível.');
+  const deep=o=>{if(o&&typeof o==='object'){Object.values(o).forEach(deep);Object.freeze(o);}return o;};
+  return freeze({keySet:deep(checked.definition),manifest,template});
+ }
+
  if(!record||!Number.isSafeInteger(record.revision)||record.revision<1||!record.definition||
     ![PRIVATE_DEFINITION_SCHEMA,SNAPSHOT_DEFINITION_SCHEMA].includes(record.definition.schemaVersion))fail('Revisão privada inválida.');
  const definition=record.definition,{template,manifest}=canonicalManifest(definition.manifest);
@@ -100,7 +117,7 @@ export function pinnedSelection(snapshot,expected={}){
  if(expected.manifestHash&&record.manifestHash!==expected.manifestHash)fail('Hash do modelo divergente.');
  const built=planFromPrivateRecord(record);
  return freeze({selectionId,assessmentId:record.id,revision:record.revision,manifestHash:record.manifestHash,
-  plan:built.plan,manifest:built.manifest,template:built.template,
+  ...(built.keySet?{keySet:built.keySet}:{plan:built.plan}),manifest:built.manifest,template:built.template,
   scope:freeze({institutionId:record.institutionId,classId:record.classId,periodId:record.periodId})});
 }
 export const isUUID=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);

@@ -1,3 +1,4 @@
+import {multiKeyFixture} from './multi-key.test.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';import {readFileSync} from 'node:fs';import {mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {migration,seed,secret,packet,portal} from './helpers.mjs';
@@ -86,6 +87,22 @@ test('real workerd D1 migration + atomic replacement/delete, concurrent saves, r
   assert.equal(await db.prepare('SELECT count(*) n FROM av_revisions').first('n'),0);assert.equal(await db.prepare('SELECT count(*) n FROM av_assessments').first('n'),0);assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results,[]);
   await mf.dispose();mf=new Miniflare(options);assert.equal((await req(route)).status,404);assert.equal((await (await req(route+'/status')).json()).deleted,true);assert.equal((await req(route,'PUT',{...packet(),lifecycleVersion:version})).status,409);
   await operator('close');const cut=(await operator('checkpoint')).checkpoint;assert.equal(cut.fenceCount,1);assert.equal(cut.pending,0);await operator('open');
+  // v4 on real local D1/workerd, with the existing custody ledger and real Auth.
+  const v4=multiKeyFixture(),v4route='/assessments/'+crypto.randomUUID();
+  const v4packet={...packet(),definition:v4,lifecycleVersion:version};
+  assert.equal((await req(v4route,'PUT',v4packet)).status,201);
+  assert.deepEqual((await(await req(v4route)).json()).record.definition,v4);
+  assert.equal((await req(v4route,'PUT',v4packet)).status,200);
+  const changed=structuredClone(v4);changed.keys[1].name='B revisado';changed.keys[1].keyRevision++;changed.keys[1].customScoring.revision++;
+  const edits=await Promise.all([1,2].map(()=>req(v4route,'PUT',{...packet(1),definition:changed,lifecycleVersion:version})));
+  assert.deepEqual(edits.map(r=>r.status).sort(),[201,409]);
+  const keep=(await(await req(v4route)).json()).record;
+  await mf.dispose();mf=new Miniflare(options);
+  assert.deepEqual((await(await req(v4route)).json()).record,keep);
+  assert.equal((await req(v4route,'PUT',{...packet(2),lifecycleVersion:version})).status,409);
+  const dbAfter=await mf.getD1Database('ASSESSMENTS_DB','library');
+  assert.deepEqual((await dbAfter.prepare('PRAGMA foreign_key_check').all()).results,[]);
+  await operator('close');assert.equal((await operator('checkpoint')).checkpoint.pending,0);await operator('open');
   const restarted=await mf.getD1Database('ASSESSMENTS_DB','library');await restarted.prepare("UPDATE av_grants SET enabled=0 WHERE principal_id='synthetic-teacher-a'").run();assert.equal((await req(route+'/delete','POST',d)).status,403);
  }finally{await mf.dispose();await rm(state,{recursive:true,force:true})}
 });

@@ -26,7 +26,7 @@ permissions:
   contents: read
 jobs:
   design09:
-    if: github.event.pull_request.number != 178 && github.event.pull_request.head.ref != 'fix/cor-ui-refino-01'
+    if: github.event.pull_request.number != 178 && github.event.pull_request.head.ref != 'fix/cor-ui-refino-01' && github.event.pull_request.head.ref != 'codex/cor-e3-03'
     name: Historical E1 — audited tree only
     runs-on: ubuntu-latest
     steps:
@@ -68,7 +68,7 @@ jobs:
           name: design-salta-09-historical-e1-evidence
           path: design-salta-09-evidence/
   cor-vis-02-historical:
-    if: github.event.pull_request.head.ref != 'fix/cor-ui-refino-01'
+    if: github.event.pull_request.head.ref != 'fix/cor-ui-refino-01' && github.event.pull_request.head.ref != 'codex/cor-e3-03'
     name: Historical COR-VIS-02 — audited artifact, not candidate
     runs-on: ubuntu-latest
     permissions:
@@ -109,7 +109,7 @@ jobs:
           name: cor-vis-02-historical-audited-evidence
           path: ${{ runner.temp }}/cor-vis-02-historical/
   e2-historical:
-    if: github.event.pull_request.head.ref != 'fix/cor-ui-refino-01'
+    if: github.event.pull_request.head.ref != 'fix/cor-ui-refino-01' && github.event.pull_request.head.ref != 'codex/cor-e3-03'
     name: Historical E2.01 — audited artifact, not candidate
     runs-on: ubuntu-latest
     permissions:
@@ -150,7 +150,7 @@ jobs:
           name: e2-historical-audited-evidence
           path: ${{ runner.temp }}/e2-historical/
   bib-cor-vis-02:
-    if: github.event.pull_request.number != 177 && github.event.pull_request.number != 178 && github.event.pull_request.head.ref != 'fix/cor-ui-refino-01'
+    if: github.event.pull_request.number != 177 && github.event.pull_request.number != 178 && github.event.pull_request.head.ref != 'fix/cor-ui-refino-01' && github.event.pull_request.head.ref != 'codex/cor-e3-03'
     name: BIB-172 + E2.01 — reconciled candidate, real menu and catalog
     runs-on: ubuntu-latest
     steps:
@@ -374,7 +374,7 @@ jobs:
           name: rec-e1-historical-authenticated-evidence
           path: ${{ runner.temp }}/rec-historical/
   cor-limpeza:
-    if: github.event.pull_request.number == 178 || github.event.pull_request.head.ref == 'fix/cor-ui-refino-01'
+    if: github.event.pull_request.number == 178 || github.event.pull_request.head.ref == 'fix/cor-ui-refino-01' || github.event.pull_request.head.ref == 'codex/cor-e3-03'
     name: COR-LIMPEZA-01 — exact successor, regressions and real chooser
     runs-on: ubuntu-latest
     timeout-minutes: 35

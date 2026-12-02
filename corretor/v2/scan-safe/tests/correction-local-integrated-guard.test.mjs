@@ -415,3 +415,19 @@ test('COR-UI-REFINO-01 exact published LIMPEZA predecessor, nominal branch, curr
  rejects(x=>x.refino=null,/HTML rollback|CSS transformation|module changed/);
  rejects(x=>x.limpeza=null,/protected sources/);
 });
+
+// E3-03 checks its own nominal context; no historical PR event is substituted.
+import {execFileSync} from 'node:child_process';
+import {isE303,E303_BASE,assertE303Context,verifyE303Scope} from '../../../../scripts/verify-e3-03-scope.mjs';
+test('E3-03 CI context: exact PR HEAD, repository, branch and base; predecessor contexts rejected',()=>{
+ if(!isE303())return;
+ const head=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+ const repo='d4nny3l/portal-do-aluno';
+ const event={repository:{full_name:repo},pull_request:{number:180,head:{ref:'codex/cor-e3-03',sha:head,repo:{full_name:repo}},base:{ref:'main',sha:E303_BASE,repo:{full_name:repo}}}};
+ assert.doesNotThrow(()=>assertE303Context(event));
+ assert.equal(verifyE303Scope(),true);
+ for(const mutate of [e=>e.repository.full_name='foreign/repo',e=>e.pull_request.number=179,e=>e.pull_request.head.ref='fix/cor-ui-refino-01',e=>e.pull_request.head.repo.full_name='foreign/repo',e=>e.pull_request.base.repo.full_name='foreign/repo',e=>e.pull_request.base.ref='other',e=>e.pull_request.base.sha='0'.repeat(40),e=>e.pull_request.head.sha='ff7f134ffde68907c2ef791a544e8f5d77aba5cb']){
+  const bad=structuredClone(event);mutate(bad);assert.throws(()=>assertE303Context(bad));
+ }
+ assert.throws(()=>assertRefinoContext(event,head),/COR-UI-REFINO-01 unauthorized context/);
+});

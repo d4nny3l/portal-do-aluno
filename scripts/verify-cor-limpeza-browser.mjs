@@ -5,13 +5,14 @@ import {resolve,extname,relative,sep} from 'node:path';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
+import {E303_BASE,isE303} from './verify-e3-03-scope.mjs';
 import {LIMPEZA_BASE,REFINO_BASE,isRefinoSuccessor,verifyLimpezaScope} from './verify-correction-local-scope.mjs';
 import {createTemplate} from '../corretor/v2/omr/template.mjs';
 import {createCardManifest,DEFAULT_CARD_HEADER} from '../corretor/v2/omr/render.mjs';
 import {createLibraryPlan} from '../plataforma/avaliacoes-biblioteca.mjs';
 import {definitionFromLocalPlan} from '../corretor/v2/assessments/private-contract-adapter.mjs';
 import {validateDefinition,exact,uuid} from '../assessments-service/definition.mjs';
-const reconciled=true,refino=isRefinoSuccessor();
+const reconciled=true,refino=isRefinoSuccessor(),e303=isE303();
 verifyLimpezaScope();
 const head=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const out='tmp/cor-limpeza-evidence';mkdirSync(out,{recursive:true});
@@ -75,7 +76,7 @@ const rows=Array.from({length:13},(_,i)=>({id:'00000000-0000-4000-8000-'+String(
 const selectedRow=rows.at(-1);
 const privateRecord=catalogRecord(selectedRow,make({counts:[2],types:['A-E'],h:{...header(),title:selectedRow.title}}));
 const origin='https://salta-e3.test';
-const report={head,base:refino?REFINO_BASE:LIMPEZA_BASE,proof:refino?'COR-UI-REFINO-01':'COR-LIMPEZA-01-integrated-candidate',synthetic:true,productionRequests:0,blockedExternalRequests:0,cases:[],failures:[]};
+const report={head,base:e303?E303_BASE:refino?REFINO_BASE:LIMPEZA_BASE,proof:e303?'COR-E3-03-legacy-capability-compatibility':refino?'COR-UI-REFINO-01':'COR-LIMPEZA-01-integrated-candidate',synthetic:true,productionRequests:0,blockedExternalRequests:0,cases:[],failures:[]};
 for(const engine of [chromium,webkit]){
  const browser=await engine.launch();
  try{for(const [width,height] of [[320,568],[390,844],[1440,900]]){

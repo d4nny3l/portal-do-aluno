@@ -1,3 +1,4 @@
+import {isE303} from '../../scripts/verify-e3-03-scope.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {execFileSync} from 'node:child_process';
 import {expectedCorVis01Html,expectedCorVis02Html,expectedE2Html,expectedE2Css,E2_BASE,E3_BASE,E3_REC_BASE,isE3ReconciledSuccessor,expectedBibAccessHtml,isE3Successor,verifyCorrectionLocalIntegrated} from '../../scripts/verify-correction-local-scope.mjs';
 const p='plataforma/corretor-v2.html',css='plataforma/salta-visual/corretor.css',base='92c812cf0ee5b1836674da80e12e05ab1253c818';
@@ -9,10 +10,10 @@ test('E3 historical exact successor and independent versioned academic assets',(
 
 test('COR-LIMPEZA-01: independent current assets and immutable BIB/E3 transitive caches',()=>{
  assert.equal(verifyCorrectionLocalIntegrated(),true);
- const html=readFileSync(p,'utf8'),library=readFileSync('plataforma/avaliacoes-biblioteca.mjs','utf8');
- for(const asset of ['./salta-visual/corretor.css?v=20261202uirefino01','./avaliacoes-biblioteca.css?v=20261201limpeza01','./avaliacoes-biblioteca.mjs?v=20261202uirefino01','./corretor-gabaritos.mjs?v=20261201e302'])assert.equal(html.split(asset).length,2,asset);
+ const html=readFileSync(p,'utf8'),library=readFileSync('plataforma/avaliacoes-biblioteca.mjs','utf8'),v4=isE303();
+ for(const asset of ['./salta-visual/corretor.css?v=20261202uirefino01','./avaliacoes-biblioteca.css?v=20261201limpeza01',v4?'./avaliacoes-biblioteca.mjs?v=20261202e303':'./avaliacoes-biblioteca.mjs?v=20261202uirefino01',v4?'./corretor-gabaritos.mjs?v=20261202e303':'./corretor-gabaritos.mjs?v=20261201e302'])assert.equal(html.split(asset).length,2,asset);
  assert.doesNotMatch(html,/avaliacoes-biblioteca\.mjs\?v=20261201e302rec|salta-visual\/corretor\.css\?v=20261201e302/);
- for(const asset of ['private-client.mjs?v=20261130bib01','private-library.mjs?v=20261130bib01','catalogo-avaliacoes.mjs?v=20261130bib01'])assert.ok(library.includes(asset),asset);
+ for(const asset of [v4?'private-client.mjs?v=20261202e303':'private-client.mjs?v=20261130bib01',v4?'private-library.mjs?v=20261202e303':'private-library.mjs?v=20261130bib01','catalogo-avaliacoes.mjs?v=20261130bib01'])assert.ok(library.includes(asset),asset);
  const gridCss=readFileSync('plataforma/avaliacoes-biblioteca.css','utf8');
  assert.match(gridCss,/#savedAssessments \.library-choices\{[^}]*max-height:none;overflow:visible/);
  assert.doesNotMatch(gridCss,/#savedAssessments \.library-choices\{[^}]*overflow-y:auto/);

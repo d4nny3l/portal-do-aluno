@@ -2,7 +2,7 @@
 import {importCardManifest} from '../omr/manifest.mjs';
 import {normalizeBlocks,applyKeyPaste,createIntegratedPlan,assertPlanBinding,scoreIntegratedPlan,scoreInputUnits,POINT_SCALE,formatExact} from './block-scoring.mjs';
 import {scoreDecimals as validateDecimals} from './score-format.mjs';
-import {planFromPrivateRecord,isUUID} from './private-contract-adapter.mjs';
+import {planFromPrivateRecord,isUUID} from './private-contract-adapter.mjs?v=20261202e303';
 
 export const KEY_SET_SCHEMA='salta-key-set-local-v1';
 export const CAPTURE_SCHEMA='salta-academic-capture-local-v1';
@@ -77,12 +77,12 @@ function meta(input){
  return freeze({title:text(input?.title,'o título'),subject:text(input?.subject,'o componente',120),kind:text(input?.kind,'o tipo',80),
   className:String(input?.className??'').slice(0,120),date:String(input?.date??'')});
 }
-function createCore({p,metadata,source,sharedScoring,legacyPlan=null,legacyKeyId=null}){
+function createCore({p,metadata,source,sharedScoring,legacyPlan=null,legacyKeyId=null,restored=null}){
  let generation=1,sharedRevision=1,shared=sharedScoring,selectedKeyId=null,disposed=false;
  const keys=new Map(),usedIds=new Set(),captures=new WeakMap();
  const questions=p.blocks.flatMap(b=>b.questions),byQuestion=new Map(questions.map(q=>[q.questionId,q]));
  const live=()=>require(!disposed,'Contexto acadêmico encerrado.');
- const editable=()=>{live();require(source.kind==='draft','Revisão privada somente leitura: edição exige rascunho autorizado em missão de integração.');};
+ const editable=()=>{live();require(source.kind==='draft'||source.kind==='private-draft','Revisão privada somente leitura: edição exige rascunho autorizado em missão de integração.');};
  const get=id=>{live();const key=keys.get(id);require(key,'Gabarito inexistente.');return key;};
  const freshId=id=>{require(isUUID(id)&&id===id.toLowerCase()&&!usedIds.has(id),'ID de gabarito inválido ou já utilizado.');return id;};
  const set=key=>{const n=next(generation);keys.set(key.keyId,freeze(key));generation=n;return keys.get(key.keyId);};
@@ -208,6 +208,10 @@ function createCore({p,metadata,source,sharedScoring,legacyPlan=null,legacyKeyId
    keyName:capture.keyName,effectiveScoringRevision:capture.effectiveScoringRevision,generation:capture.generation,score});
  }
  function dispose(){disposed=true;keys.clear();usedIds.clear();selectedKeyId=null;shared=null;legacyPlan=null;}
+ if(restored){
+  sharedRevision=restored.sharedScoring.revision;
+  for(const k of restored.keys){keys.set(k.keyId,freeze(k));usedIds.add(k.keyId);}
+ }
  if(legacyPlan){
   const answers=answersOf(Object.fromEntries(legacyPlan.blocks.flatMap(b=>b.questions.map(q=>[q.questionId,q.correct]))));
   keys.set(legacyKeyId,freeze({keyId:legacyKeyId,keyRevision:1,name:'Gabarito original',answers,scoringMode:'shared',customScoring:null}));usedIds.add(legacyKeyId);
@@ -228,4 +232,17 @@ export function projectLegacyKeySet(record){
   display:plan.display,scoreDecimals:validateDecimals(plan.scoreDecimals)});
  return createCore({p,metadata:plan.metadata,source:freeze({kind:'private',assessmentId:record.id,revision:record.revision,scope:scopeOf(record),issued:record.status==='issued'&&!record.archived}),
   sharedScoring,legacyPlan:plan,legacyKeyId:'legacy:'+record.id});
+}
+
+// A private editable projection retains provenance; it is never an avulsa.
+// Capture still requires the current authorized binding, exactly as legacy private.
+export function projectPrivateKeySet(record){
+ require(isUUID(record?.id),'ID privado inválido.');
+ const built=planFromPrivateRecord(record);require(built.keySet,'Conjunto privado v4 necessário.');
+ const d=built.keySet,physicalModel=physical(d.manifest);
+ const labels=new Map(d.sharedScoring.blocks.map(b=>[b.blockId,b.label]));
+ const p=freeze({...physicalModel,blocks:freeze(physicalModel.blocks.map(b=>freeze({...b,label:labels.get(b.sectionId)})))});
+ const scoring=c=>freeze({values:Object.fromEntries(c.blocks.map(b=>[b.blockId,formatExact(BigInt(b.valueUnits),POINT_SCALE,4)])),display:c.display.score,scoreDecimals:validateDecimals(c.display.scoreDecimals),inputErrors:freeze({})});
+ const restored={sharedScoring:d.sharedScoring,keys:d.keys.map(k=>({...k,answers:freeze(Object.fromEntries(k.answers.map(a=>[a.questionId,a.correct]))),customScoring:k.customScoring?scoring(k.customScoring):null}))};
+ return createCore({p,metadata:meta(d),source:freeze({kind:'private-draft',assessmentId:record.id,revision:record.revision,scope:scopeOf(record),issued:record.status==='issued'&&!record.archived}),sharedScoring:scoring(d.sharedScoring),restored});
 }
