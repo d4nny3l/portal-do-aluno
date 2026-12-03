@@ -1,0 +1,63 @@
+name: SALTA Questões Q2-B isolated browser QA
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [feat/salta-questoes-q2-media]
+    paths:
+      - '.github/workflows/test-salta-questoes-q2-browser.yml'
+      - 'plataforma/salta-questoes/catalog-ui.*'
+      - 'questoes-service/tests/fixtures/q2-catalog-*'
+      - 'questoes-service/tests/q2-catalog-loopback.test.mjs'
+      - 'questoes-service/tests/q2-catalog-browser.spec.mjs'
+      - 'docs/questoes/q2-catalogo-interface-local.md'
+
+permissions:
+  contents: read
+
+jobs:
+  loopback-browser:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/salta-questoes-q2-browser' &&
+      github.event.pull_request.base.ref == 'feat/salta-questoes-q2-media' &&
+      github.event.pull_request.base.sha == 'b81aa148521626b318daab18e78ddb79746c05df'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify exact candidate and run native loopback tests
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git merge-base --is-ancestor b81aa148521626b318daab18e78ddb79746c05df HEAD
+          node --test questoes-service/tests/q2-catalog-loopback.test.mjs
+      - name: Install pinned test runner outside the checkout
+        run: |
+          qa="$RUNNER_TEMP/salta-q2b"
+          mkdir -p "$qa" "$RUNNER_TEMP/salta-q2b-screenshots"
+          npm install --prefix "$qa" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          test "$(node -p "require(process.argv[1]).version" "$qa/node_modules/playwright/package.json")" = 1.62.1
+          "$qa/node_modules/.bin/playwright" install --with-deps chromium webkit
+      - name: Run synthetic Chromium and WebKit journeys
+        env:
+          NODE_PATH: ${{ runner.temp }}/salta-q2b/node_modules
+          SALTA_BROWSERS: chromium,webkit
+          SALTA_Q2_SCREENSHOTS: ${{ runner.temp }}/salta-q2b-screenshots
+        run: node --test questoes-service/tests/q2-catalog-browser.spec.mjs
+      - name: Attach synthetic desktop/mobile captures
+        uses: actions/upload-artifact@v4
+        with:
+          name: salta-q2b-synthetic-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/salta-q2b-screenshots
+          if-no-files-found: error
+          retention-days: 5
