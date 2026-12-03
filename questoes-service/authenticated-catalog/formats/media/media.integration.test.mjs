@@ -47,8 +47,8 @@ name:'auth',script:readFileSync(path('../../../../auth-worker/worker.js'),'utf8'
  const sql=readFileSync(path('../../migrations/0001_catalog_local.sql'),'utf8').split('-- qac:statement').slice(1);
  for(const stmt of sql)await db.exec(stmt.trim().replace(/\s+/gu,' '));
  await seedSyntheticCatalog(db);
- for(const stmt of readFileSync(path('../composer/0002_composer_drafts.sql'),'utf8').split('-- qcp:statement').slice(1))await db.exec(stmt.trim().replace(/\s+/gu,' '));
- for(const stmt of readFileSync(path('../editor/0003_editorial_pilot.sql'),'utf8').split('-- qed:statement').slice(1))await db.prepare(stmt.trim()).run();
+ for(const stmt of readFileSync(path('../../composer/0002_composer_drafts.sql'),'utf8').split('-- qcp:statement').slice(1))await db.exec(stmt.trim().replace(/\s+/gu,' '));
+ for(const stmt of readFileSync(path('../../editor/0003_editorial_pilot.sql'),'utf8').split('-- qed:statement').slice(1))await db.prepare(stmt.trim()).run();
  const ns=await mf.getDurableObjectNamespace('SESSIONS','auth'), storage=ns.get(ns.idFromName('salta-professor-sessions'));
  const token=async(subject)=>{
    const id=secret(),r=await storage.fetch('https://sessions/create',{method:'POST',body:JSON.stringify({
