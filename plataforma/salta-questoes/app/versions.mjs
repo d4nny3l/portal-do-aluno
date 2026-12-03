@@ -28,7 +28,8 @@ export function versions({ui,api,scope,enabled,recipesEnabled,draft}){
  savedStatus.innerHTML=logo('clock')+'<span></span>';savedPanel.append(savedHeading,savedStatus);
  const listButton=control('Ver configurações salvas',e=>void loadSaved(null,e.currentTarget));
  const retryButton=control('Confirmar a mesma gravação',e=>void saveRecipe(e.currentTarget));retryButton.hidden=true;
- savedPanel.append(listButton,retryButton,savedList,comparison);form.append(load,status,settings,result,savedPanel,a4.root);
+ savedPanel.append(listButton,retryButton,savedList,comparison);form.append(load,status,settings,result,savedPanel);
+ panel.closest('[data-salta-questoes-app]').append(a4.root);
  let recipePending=null,recipeWrite=null,recipeRead=null,recipeDraft=null,compared=[],recipeWaiting=false,recipeSave=null;
  const say=text=>spellStatus(savedStatus,text);
  let key=null,controller=null,ready=null,computed=null,selector=null;

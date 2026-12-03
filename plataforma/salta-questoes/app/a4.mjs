@@ -3,15 +3,26 @@ const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.class
 const mm=n=>n/1000+'mm',turn=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))),rect=n=>n.getBoundingClientRect();
 const fontMode='technical-liberation-serif-9pt-v1';
 let loaded;
-const face='SALTA A4 fonte de ensaio';
 async function technicalFont(){
  if(loaded)return loaded;
  loaded=(async()=>{
-  const fonts=[new FontFace(face,'local("Liberation Serif"), local("Liberation Serif Regular")',{weight:'400'}),
-    new FontFace(face,'local("Liberation Serif Bold"), local("LiberationSerif-Bold")',{weight:'700'})];
-  const verified=await Promise.all(fonts.map(f=>f.load()));
-  if(verified.some((f,i)=>f!==fonts[i]||f.status!=='loaded'))throw Error('a4_font_unavailable');
-  verified.forEach(f=>document.fonts.add(f));await document.fonts.ready;
+  if(!document.fonts)throw Error('a4_font_unavailable');
+  await document.fonts.ready;
+  // CSS system family lookup (the #198 same-family proof), not an unverified generic fallback.
+  // If the named family is absent, monospace vs sans-serif must disagree on these probes.
+  const ctx=document.createElement('canvas').getContext('2d');if(!ctx)throw Error('a4_font_unavailable');
+  const probes=['WWWWiiii 0012478','Matemática: frações e equações','x ≤ 8 · a) Dois','abcdefghijklmnopqrstuv'];
+  const widths=(weight,families)=>{ctx.font=weight+' 96px '+families;return probes.map(t=>ctx.measureText(t).width);};
+  const match=(a,b)=>a.every((x,i)=>Math.abs(x-b[i])<.05);
+  const result=[];
+  for(const weight of [400,700]){
+   const left=widths(weight,'"Liberation Serif", monospace'),right=widths(weight,'"Liberation Serif", sans-serif');
+   const controlLeft=widths(weight,'monospace'),controlRight=widths(weight,'sans-serif');
+   if(match(controlLeft,controlRight)||!match(left,right)||match(left,controlLeft)||match(right,controlRight)||left.some(x=>!Number.isFinite(x)||x<=0))
+    throw Error('a4_font_unavailable');
+   result.push(left);
+  }
+  if(match(...result))throw Error('a4_font_unavailable');
  })();
  try{await loaded;}catch{loaded=null;throw Error('a4_font_unavailable');}
 }
@@ -44,7 +55,7 @@ function artwork(fragment,p){
  return n;
 }
 function page(meta,p,header){
- const n=make('article','qapp-a4-paper');n.dataset.page=meta.numberText;n.setAttribute('aria-label','Folha '+meta.numberText);n.style.width=mm(p.widthUm);n.style.height=mm(p.heightUm);
+ const n=make('article','qapp-a4-paper');n.inert=true;n.setAttribute('aria-hidden','true');n.dataset.page=meta.numberText;n.setAttribute('aria-label','Folha '+meta.numberText);n.style.width=mm(p.widthUm);n.style.height=mm(p.heightUm);
  const mark=make('p','qapp-a4-watermark','Prova técnica — fonte de ensaio; não imprimir');n.append(mark);
  if(meta.headerRevision){
   if(meta.headerFragmentSha256!==header.sha256)throw Error('a4_header_changed');
@@ -86,7 +97,7 @@ const errors={a4_font_unavailable:'Fonte de ensaio indisponível. A prévia não
  a4_clipped:'A segunda medição encontrou corte ou sobreposição. A prévia não foi exibida.'};
 export function technicalPreview({api,scope}){
  const root=make('section','qapp-a4');root.hidden=true;
- const h=make('h6',null,'Prévia A4 técnica');h.tabIndex=-1;
+ const h=make('h3',null,'Prévia A4 técnica');h.tabIndex=-1;h.id='qapp-a4-heading';root.setAttribute('aria-labelledby',h.id);
  const status=make('p','qapp-status');status.setAttribute('role','status');status.innerHTML=logo('clock')+'<span></span>';
  const cue=make('p','qapp-help','Role a folha para o lado para ver a segunda coluna.');cue.id='qapp-a4-scroll-cue';cue.hidden=true;
  const output=make('div','qapp-a4-output');output.tabIndex=0;output.setAttribute('role','region');output.setAttribute('aria-label','Folhas técnicas A4 na tela');
@@ -99,12 +110,12 @@ export function technicalPreview({api,scope}){
  }
  if(typeof ResizeObserver==='function')new ResizeObserver(cueNow).observe(output);
  function reset(){
-  ctl?.abort();ctl=null;root.hidden=true;output.replaceChildren();output.removeAttribute('data-ready');cueNow();say('');
+  ctl?.abort();ctl=null;root.hidden=true;delete root.dataset.state;output.replaceChildren();output.removeAttribute('data-ready');cueNow();say('');
  }
  async function open(id,letter,trigger){
   reset();const here=scope();if(!here)return;const own=ctl=new AbortController(),focus=focusLease(trigger);
   const live=()=>ctl===own&&scope()===here&&!document.hidden;
-  root.hidden=false;h.textContent='Prévia A4 técnica · versão '+letter;say('Conferindo configuração e medindo folhas.');
+  root.hidden=false;root.dataset.state='measuring';h.textContent='Prévia A4 técnica · versão '+letter;say('Conferindo configuração e medindo folhas.');
   try{
    const params={...here,id,letter};
    const source=await api('a4/source',{params,signal:own.signal});
@@ -131,10 +142,12 @@ export function technicalPreview({api,scope}){
     n.style.top=mm(place.boxUm.yUm-column.topUm);cards[place.page-1].columns[place.column-1].append(n);
    }
    output.replaceChildren(...cards.map(x=>x.n));await turn();if(!live())return;
-   sameGeometry(cards,source,measurements,perMm);output.dataset.ready='two-pass';cueNow();
+   sameGeometry(cards,source,measurements,perMm);
+   for(const v of cards){v.n.inert=false;v.n.removeAttribute('aria-hidden');}
+   output.dataset.ready='two-pass';root.dataset.state='ready';cueNow();
    say(cards.length+' '+(cards.length===1?'folha medida':'folhas medidas')+'. Não é prova de impressão.');
    if(focus.owns())focusIn(h);
-  }catch(e){if(live()){output.replaceChildren();say(errors[e.message]??'Não foi possível montar a prévia técnica.');}}
+  }catch(e){if(live()){output.replaceChildren();root.dataset.state='rejected';say(errors[e.message]??'Não foi possível montar a prévia técnica.');}}
   finally{if(ctl===own)ctl=null;focus.close();}
  }
  return {root,open,reset};

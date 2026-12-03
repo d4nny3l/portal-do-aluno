@@ -72,7 +72,7 @@
 #qapp-root[data-salta-questoes-app] .qapp-a4{display:grid;gap:.5rem;margin-block:1rem}
 #qapp-root[data-salta-questoes-app] .qapp-a4-output{position:relative;overflow:auto;max-width:100%;overscroll-behavior-x:contain}
 #qapp-root[data-salta-questoes-app] .qapp-a4-paper,#qapp-root[data-salta-questoes-app] .qapp-a4-measure{
- font-family:"SALTA A4 fonte de ensaio";font-size:9pt;line-height:1.28;color:#111;background:#fff;font-synthesis:none}
+ font-family:"Liberation Serif";font-size:9pt;line-height:1.28;color:#111;background:#fff;font-synthesis:none}
 #qapp-root[data-salta-questoes-app] .qapp-a4-paper{position:relative;box-sizing:border-box;flex:none;box-shadow:inset 0 0 0 1px #BBC7D2;margin-block:.6rem}
 #qapp-root[data-salta-questoes-app] .qapp-a4-measure{position:absolute;visibility:hidden;inset-inline-start:0;top:0}
 #qapp-root[data-salta-questoes-app] .qapp-a4-header{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -87,3 +87,6 @@
 #qapp-root[data-salta-questoes-app] .qapp-a4-rule{height:6mm;border-bottom:.22mm solid #111;box-sizing:border-box}
 #qapp-root[data-salta-questoes-app] .qapp-a4-footer{position:absolute;inset-inline:0;text-align:center;margin:0;background:transparent;color:#111;font:inherit}
 @media print{#qapp-root[data-salta-questoes-app] .qapp-a4{display:none!important}}
+#qapp-root[data-salta-questoes-app] .qapp-a4-output:not([data-ready="two-pass"]) .qapp-a4-paper{visibility:hidden;pointer-events:none}
+#qapp-root[data-salta-questoes-app] .qapp-a4{grid-template-columns:minmax(0,1fr);min-inline-size:0}
+#qapp-root[data-salta-questoes-app] .qapp-a4-output{min-inline-size:0}

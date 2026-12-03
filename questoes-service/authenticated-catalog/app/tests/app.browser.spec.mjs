@@ -732,10 +732,24 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    const panel=p.getByRole('region',{name:'Versões A, B e C'});
    await b(panel,'Ver configurações salvas').press('Enter');
    await panel.getByRole('button',{name:/Abrir configuração · versão 2 ·/u}).press('Enter');
-   const open=b(panel,'Prévia A4 técnica da versão B');await open.press('Enter');
-   const output=panel.getByRole('region',{name:'Folhas técnicas A4 na tela'});
+   const open=b(panel,'Prévia A4 técnica da versão B');
+   await p.evaluate(()=>{
+    window.qaA4Provisional=[];
+    const observed=new MutationObserver(records=>{for(const rec of records)for(const node of rec.addedNodes)
+     if(node instanceof HTMLElement&&node.matches('.qapp-a4-paper'))window.qaA4Provisional.push({
+      hidden:getComputedStyle(node).visibility==='hidden', inert:node.inert, aria:node.getAttribute('aria-hidden')
+     });});
+    observed.observe(document.querySelector('.qapp-a4-output'),{childList:true});
+   });
+   await open.press('Enter');
+   const preview=p.getByRole('region',{name:'Prévia A4 técnica · versão B'});
+   const output=preview.getByRole('region',{name:'Folhas técnicas A4 na tela'});
+   const terminal=preview;
+   await p.waitForFunction(()=>['ready','rejected'].includes(document.querySelector('.qapp-a4')?.dataset.state),null,{timeout:12000});
+   assert.equal(await terminal.getAttribute('data-state'),'ready',await terminal.getByRole('status').textContent());
    await output.locator('.qapp-a4-paper').first().waitFor();
-   await panel.getByText('2 folhas medidas. Não é prova de impressão.',{exact:true}).waitFor();
+   await preview.getByText('2 folhas medidas. Não é prova de impressão.',{exact:true}).waitFor();
+   assert.deepEqual(await p.evaluate(()=>window.qaA4Provisional),[{hidden:true,inert:true,aria:'true'},{hidden:true,inert:true,aria:'true'}]);
    const measured=await output.evaluate(n=>{
     const all=[...n.querySelectorAll('.qapp-a4-paper')],one=all[0],blocks=[...n.querySelectorAll('.qapp-a4-block')];
     const size=one.getBoundingClientRect(),sample=blocks[0],style=getComputedStyle(sample),marker=sample.querySelector('li strong');
@@ -750,16 +764,34 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    assert(measured.waterfront.every(x=>x==='Prova técnica — fonte de ensaio; não imprimir'));
    assert(Math.abs(measured.w-210*96/25.4)<1&&Math.abs(measured.h-297*96/25.4)<1);
    assert.match(measured.first,/NOME:/u);assert.equal(measured.secondHeader,false);assert(measured.rounded>=5);
-   assert.equal(measured.fontsize,'12px');assert.match(measured.font,/fonte de ensaio/u);assert.equal(measured.weight,'700');
+   assert.equal(measured.fontsize,'12px');assert.match(measured.font,/Liberation Serif/u);assert.equal(measured.weight,'700');
    assert.equal(measured.option,'a)');assert.equal(measured.options,'a) Dois');assert.deepEqual(measured.lines,[30,30,30]);
    assert.deepEqual(measured.order,fixture.ordered.map(x=>x.slotId));
    assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
    assert.equal(await output.getByRole('button',{name:/imprimir|baixar|emitir/iu}).count(),0);
    assert.equal(requests.some(url=>/a4\/(?:download|print|emit)/u.test(new URL(url).pathname)),false);
-   if(width===360)await panel.getByText('Role a folha para o lado para ver a segunda coluna.',{exact:true}).waitFor();
+   if(width===360)await preview.getByText('Role a folha para o lado para ver a segunda coluna.',{exact:true}).waitFor();
    await p.emulateMedia({media:'print'});await output.waitFor({state:'hidden'});
    await p.emulateMedia({media:'screen'});await output.waitFor();
-   if(output&&process.env.SALTA_QUESTOES_STAGE_CAPTURES)await capture(p,join(process.env.SALTA_QUESTOES_STAGE_CAPTURES,engine+'-'+width+'-a4-tecnica.png'));
+   const pan=await output.evaluate(n=>[n.clientWidth,n.scrollWidth,n.getAttribute('tabindex')]);
+   assert.equal(pan[2],'0');
+   if(width===1360)assert(pan[0]>=measured.w-1&&pan[1]<=pan[0]+1,JSON.stringify(pan));
+   else assert(pan[1]>pan[0]+60,JSON.stringify(pan));
+   if(process.env.SALTA_QUESTOES_STAGE_CAPTURES){
+    const folder=process.env.SALTA_QUESTOES_STAGE_CAPTURES;
+    await capture(p,join(folder,engine+'-'+width+'-a4-tecnica.png'));
+    await preview.getByRole('heading',{name:'Prévia A4 técnica · versão B',exact:true})
+      .evaluate(n=>{n.scrollIntoView({block:'start'});window.scrollBy(0,-85);});
+    await p.screenshot({path:join(folder,engine+'-'+width+'-a4-tecnica-viewport.png')});
+   }
+   if(width===360){
+    const forced=await p.addStyleTag({content:'.qapp-a4-paper .qapp-a4-block{padding-bottom:22mm!important}'});
+    await open.press('Enter');
+    await preview.getByText('A segunda medição encontrou corte ou sobreposição. A prévia não foi exibida.',{exact:true}).waitFor();
+    assert.equal(await output.locator('.qapp-a4-paper').count(),0);
+    assert((await p.evaluate(()=>window.qaA4Provisional)).every(x=>x.hidden&&x.inert&&x.aria==='true'));
+    await forced.evaluate(n=>n.remove());
+   }
    await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
    assert.equal(await output.count(),0);assert.deepEqual(errors,[]);await c.close();
   }
