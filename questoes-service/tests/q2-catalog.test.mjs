@@ -81,8 +81,8 @@ test('search works with Portuguese accents, exact IDs and filters combined on on
  }finally{db.close();}
 });
 test('authorized scored pages match active material only, without duplicate IDs or withheld row influence',()=>{
- const img=sha(Buffer.from('fixture reversible asset'));let ready=true;
- const {db,repo,search}=testCatalog({assetReady:()=>ready});
+ const img=sha(Buffer.from('fixture reversible asset'));
+ const {db,repo,search}=testCatalog({assetReady:()=>true});
  try{
    seed(repo,'b-text',{title:'Nada no título',stem:'Álgebra'});
    seed(repo,'c-title',{title:'Álgebra principal'});
@@ -94,7 +94,6 @@ test('authorized scored pages match active material only, without duplicate IDs 
       q.assets=[{id:'fixture',sha256:img,print:'grayscale',adapted:false,rights:license}];
       q.content.stem.push({kind:'image',assetId:'fixture',sha256:img,alt:'Ativo ausente'});
    }});
-   ready=false;
    const args={text:'algebra',limit:1};
    const a=search(args),b=search({...args,cursor:a.nextCursor}),c=search({...args,cursor:b.nextCursor});
    assert.deepEqual([a,b,c].flatMap(getIds),['c-title','d-title','b-text']);
@@ -132,7 +131,7 @@ test('empty catalog denies pupils, missing sessions and cross-grant requests; cu
    assert.throws(()=>search({...args,cursor}),err('catalog_cursor_invalid',400));
  }finally{db.close();}
 });
-test('neither search text nor summaries leak solutions/media; detail uses Q1 scoped explicit disclosure',()=>{
+test('search ignores solutions and Q2 blocks unprovable media even on explicit scoped detail',()=>{
  const hidden=sha(Buffer.from('unique-hidden-media'));
  const {db,repo,catalog,search}=testCatalog({assetReady:()=>true});
  try{
@@ -142,30 +141,65 @@ test('neither search text nor summaries leak solutions/media; detail uses Q1 sco
      q.resolution.push({kind:'image',assetId:'canario',sha256:hidden,alt:'imagem-secreta'});
    }});
    assert.deepEqual(search({text:'palavra-secreta'}),absent);assert.deepEqual(search({text:'imagem-secreta'}),absent);
-   const items=search().items;assert.equal(items.length,1);
+   seed(repo,'b-text-only');
+   const items=search().items;assert.deepEqual(getIds({items}),['b-text-only']);
    assert.deepEqual(Object.keys(items[0]).sort(),['classifications','difficulty','discipline','id','revision','title','types']);
    const args={id:'a-hidden',scope:schoolA};
-   const item=catalog.getQuestion('a',args);
+   assert.equal(catalog.getQuestion('a',args),null);
+   assert.equal(catalog.getQuestion('a',{...args,showAnswers:true}),null);
+   const textArgs={...args,id:'b-text-only'};
+   const item=catalog.getQuestion('a',textArgs);
    assert.deepEqual(item.assets,[]);assert.equal('resolution' in item,false);assert.equal('correct' in item.content.response,false);
-   assert.deepEqual(catalog.getQuestion('a',{...args,showAnswers:true}).assets.map(x=>x.id),['canario']);
+   assert.deepEqual(catalog.getQuestion('a',{...textArgs,showAnswers:true}).content.response.correct,['b']);
    assert.throws(()=>catalog.getQuestion('b',{...args,showAnswers:true}),err('scope_denied',403));
    assert.throws(()=>catalog.getQuestion('student',{...args,showAnswers:true}),err('role_denied',403));
  }finally{db.close();}
 });
-test('page projection fails closed if a previous row or the authorized grant changes mid-read',()=>{
- const img=sha(Buffer.from('active-media')), image=q=>{
-   q.assets=[{id:'active-image',sha256:img,print:'grayscale',adapted:false,rights:license}];
-   q.content.stem.push({kind:'image',assetId:'active-image',sha256:img,alt:'Imagem de teste'});
+test('final authority callback can hold a page row/detail or revoke the grant without disclosure',()=>{
+ const {db,repo,search,opts,claims}=testCatalog();
+ const onCheck=(n,change)=>{
+   let checks=0;
+   return createLocalCatalog({...opts,cursorKey:key,resolvePrincipal(id){
+     if(id==='a'&&++checks===n)change();
+     return claims.get(id);
+   }});
  };
- let onMedia;
- const {db,repo,search,claims}=testCatalog({assetReady:()=>{onMedia?.();return true;}});
  try{
-   seed(repo,'a-first');seed(repo,'b-last',{configure:image});
-   onMedia=()=>{onMedia=undefined;repo.suspend('owner',{requestId:'hold-during-search',id:'a-first',revision:1,expectedEpoch:1,state:'held'});};
-   assert.throws(()=>search({limit:1}),err('catalog_changed',409));
+   seed(repo,'a-first');seed(repo,'b-last');
+   const scope=schoolA;
+   const racing=onCheck(6,()=>repo.suspend('owner',{requestId:'hold-during-search',id:'a-first',revision:1,expectedEpoch:1,state:'held'}));
+   assert.throws(()=>racing.search('a',{scope,limit:1}),err('catalog_changed',409));
    assert.deepEqual(getIds(search()),['b-last']);
-   onMedia=()=>{onMedia=undefined;claims.get('a').grants[0].enabled=false;};
-   assert.throws(()=>search(),err('scope_denied',403));
+   const revoking=onCheck(4,()=>{claims.get('a').grants[0].enabled=false;});
+   assert.throws(()=>revoking.search('a',{scope}),err('scope_denied',403));
+   claims.get('a').grants[0].enabled=true;
+   const detail=onCheck(4,()=>repo.suspend('owner',{requestId:'hold-during-detail',id:'b-last',revision:1,expectedEpoch:1,state:'held'}));
+   assert.throws(()=>detail.getQuestion('a',{scope,id:'b-last',showAnswers:true}),err('catalog_changed',409));
+   assert.deepEqual(search(),absent);
+ }finally{db.close();}
+});
+test('dynamic readiness flips are never trusted for media in either detail or page projection',()=>{
+ const img=sha(Buffer.from('proofless-media'));
+ let ready=true;
+ const {db,repo,opts,claims}=testCatalog({assetReady:()=>ready});
+ try{
+   seed(repo,'a-hidden',{configure(q){
+     q.assets=[{id:'asset',sha256:img,print:'grayscale',adapted:false,rights:license}];
+     q.resolution.push({kind:'image',assetId:'asset',sha256:img,alt:'Imagem reservada'});
+   }});
+   seed(repo,'b-first');seed(repo,'c-last');
+   let checks=0, legacyCalls=0;
+   const guarded=createLocalCatalog({...opts,cursorKey:key,assetReady(){legacyCalls++;return ready;},resolvePrincipal(id){
+     if(id==='a'&&++checks===6)ready=false;
+     return claims.get(id);
+   }});
+   const scope=schoolA;
+   const first=guarded.search('a',{scope,limit:1});
+   assert.deepEqual(getIds(first),['b-first']);
+   assert.deepEqual(getIds(guarded.search('a',{scope,limit:1,cursor:first.nextCursor})),['c-last']);
+   assert.equal(guarded.getQuestion('a',{scope,id:'a-hidden',showAnswers:true}),null);
+   assert.equal(guarded.getQuestion('a',{scope,id:'a-hidden'}),null);
+   assert.equal(legacyCalls,0);assert.equal(ready,false);
  }finally{db.close();}
 });
 test('prototype ceiling fails whole result without disclosing a cursor; direct ID has one independent lookup',()=>{
@@ -215,5 +249,23 @@ test('byte budget is enforced before Q1 projection and revision drift cannot loa
    assert.deepEqual(getIds(search()),[first.id]);
    assert.throws(()=>racing.search('a',{scope:schoolA}),err('catalog_changed',409));
    assert.throws(()=>search({id:first.id}),err('catalog_capacity',503));
+ }finally{db.close();}
+});
+
+test('stimulus media has the same fail-closed boundary; verified text stimulus remains eligible',()=>{
+ const img=sha(Buffer.from('stimulus-media'));
+ const {db,repo,search}=testCatalog({assetReady:()=>true});
+ try{
+   for(const withMedia of [false,true]){
+     const id=withMedia?'stim-media':'stim-text', s={schema:'salta.estimulo.v1',id,revision:1,
+       body:line('Estímulo sintético'),sources:[source],assets:[]};
+     if(withMedia){
+       s.assets=[{id:'asset',sha256:img,print:'grayscale',adapted:false,rights:license}];
+       s.body.push({kind:'image',assetId:'asset',sha256:img,alt:'Imagem de estímulo'});
+     }
+     repo.saveStimulus('owner',{requestId:id,expectedHead:0,stimulus:s});
+     seed(repo,'question-'+id,{configure(q){q.content.stimulus={id,revision:1};}});
+   }
+   assert.deepEqual(getIds(search()),['question-stim-text']);
  }finally{db.close();}
 });

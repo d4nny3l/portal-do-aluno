@@ -88,7 +88,7 @@ function unseal(key,context,token,now){
    return v;
  }catch{fail('catalog_cursor_invalid');}
 }
-export function createLocalCatalog({db,resolvePrincipal,owner,clock=Date.now,assetReady,cursorKey}={}){
+export function createLocalCatalog({db,resolvePrincipal,owner,clock=Date.now,cursorKey}={}){
  req(cursorKey instanceof Uint8Array&&cursorKey.byteLength===32,'catalog_key_required',503);
  const key=Buffer.from(cursorKey);
  if(typeof resolvePrincipal!=='function')fail('trusted_adapters_required',503);
@@ -118,7 +118,10 @@ export function createLocalCatalog({db,resolvePrincipal,owner,clock=Date.now,ass
      }};
    }
  };
- const repo=createLocalRepository({db:boundedDb,owner,clock,assetReady,resolvePrincipal(credential){
+ // Q1 does not store an independent transactional readiness witness for media.
+ // Do not accept an external readiness callback: changing it between the media
+ // and authority checks could expose content or make a cursor depend on a hidden row.
+ const repo=createLocalRepository({db:boundedDb,owner,clock,assetReady:()=>false,resolvePrincipal(credential){
    const actor=resolvePrincipal(credential);
    // This capture binds cursors *after* Q1 validates the actor, never grants access.
    latest=actor&&structuredClone(actor);
