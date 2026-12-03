@@ -109,6 +109,14 @@ const publish=async(ctx,owner,item,question,version,revision)=>{
 };
 
 
+const compose=(ctx,teacher,op,body)=>ctx.run('/questoes/v1/composer/'+op,teacher,scopeB,{body});
+const getDraft=(ctx,teacher,id)=>ctx.run('/questoes/v1/composer/draft',teacher,{...scopeB,id});
+const editor=(ctx,owner,lane,op,body)=>{
+ const pref=lane==='old'?'/legacy/questoes/v1':lane==='old2'?'/legacy2/questoes/v2':lane===1?'/questoes/v1':'/questoes/v2';
+ return ctx.run(pref+'/editor/'+op,owner,scopeB,{body});
+};
+const catalog=(ctx,teacher,lane,op,params={})=>ctx.run((lane==='old2'?'/legacy2/questoes/v2':'/questoes/v'+lane)+'/catalog/'+op,teacher,{...scopeB,...params});
+const dbRows=async(ctx,table,item)=>(await ctx.db.prepare('SELECT * FROM '+table+' WHERE '+(table==='qed_events'?'item_id':'id')+'=? ORDER BY '+(table==='qed_events'?'seq':'revision')).bind(item).all()).results;
 const questionText=fixture('Equações sintéticas com interpretação');
 questionText.content.interpretation=[...text('Texto-base preservado em ordem.'),{kind:'math',syntax:'plain',value:'x < 5'}];
 const group=fixture('Equações sintéticas com subitens');
