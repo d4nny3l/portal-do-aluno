@@ -1,6 +1,7 @@
 // Transactional SQLite Q1 prototype. Not wired to SALTA routes, Auth, Workers or production storage.
 import {createHash} from 'node:crypto';
 import {STIMULUS,validateQuestion,validateStimulus,publicationBlocks,stimulusRefs,validId,shape} from '../plataforma/salta-questoes/core/contract.mjs';
+import {createMediaWitness} from './media-witness.mjs';
 import {officialView,mayTransition} from '../plataforma/salta-questoes/core/assembly.mjs';
 
 export class RepositoryError extends Error {
@@ -24,12 +25,13 @@ const hash=s=>createHash('sha256').update(s).digest('hex');
 const immutable=x=>Object.freeze(x);
 const pinned=x=>x.id+'@'+x.revision;
 
-export function createLocalRepository({db, resolvePrincipal, owner, clock=Date.now, assetReady=()=>false}={}){
+export function createLocalRepository({db, resolvePrincipal, owner, clock=Date.now, assetReady=()=>false, mediaMode=false}={}){
   req(db&&typeof db.prepare==='function'&&typeof db.exec==='function'&&typeof resolvePrincipal==='function'&&typeof clock==='function'&&typeof assetReady==='function','trusted_adapters_required',503);
   req(validId(owner?.id)&&validId(owner?.issuer)&&subject(owner?.subject),'owner_binding_required',503);
   const designated=immutable({id:owner.id,issuer:owner.issuer,subject:owner.subject});
   db.exec('PRAGMA foreign_keys = ON');
   req(db.prepare('PRAGMA foreign_keys').get().foreign_keys===1,'foreign_keys_required',503);
+  const media=mediaMode===true?createMediaWitness(db,req):null;
   const now=()=>{
     const t=clock();req(positive(t),'clock_invalid',503);return t;
   };
@@ -156,10 +158,11 @@ export function createLocalRepository({db, resolvePrincipal, owner, clock=Date.n
         req((prior?.epoch??0)===input.expectedEpoch,'publication_conflict',409);
         const q=official(input.id,input.revision),stimuli=stimuliFor(q),a=editorial(credential);
         req(q.state==='review'&&mayTransition({actor:a,question:q,to:'published',stimuli}),'publication_blocked',409);
-        req(mediaVerified(q,stimuli),'assets_not_verified',409);
+        if(!media)req(mediaVerified(q,stimuli),'assets_not_verified',409);
         if(prior&&prior.revision!==q.revision)db.prepare("UPDATE q1_review_state SET state='archived' WHERE question_id=? AND revision=? AND state='published'").run(q.id,prior.revision);
         reviewSet(q.id,q.revision,'review','published');
         const next=input.expectedEpoch+1;
+        if(media)media.bind(q,stimuli,officialView({...q,state:'published'},a,{stimuli})?.assets??[],next);
         if(prior){
           req(db.prepare("UPDATE q1_publications SET revision=?,epoch=?,state='active' WHERE question_id=? AND epoch=?")
             .run(q.revision,next,q.id,input.expectedEpoch).changes===1,'publication_conflict',409);
@@ -180,21 +183,49 @@ export function createLocalRepository({db, resolvePrincipal, owner, clock=Date.n
         return {id:input.id,revision:input.revision,state:input.state,epoch:next};
       });
     },
+    attestMedia(credential,input){
+      req(media,'media_mode_disabled',503);
+      editorial(credential);
+      const att=media.prepare(input);
+      return write(credential,'media.attest',{requestId:input.requestId,id:att.id},()=>{
+        media.save(att);
+        return {id:att.id,revision:1,state:'attested'};
+      });
+    },
+    revokeMedia(credential,input){
+      req(media,'media_mode_disabled',503);
+      shape(input,['requestId','id'],[],'media.revoke');
+      return write(credential,'media.revoke',input,()=>{
+        const held=media.revoke(input.id);
+        return {id:input.id,revision:1,state:'revoked',held};
+      });
+    },
     getOfficial(credential,{scope,id,showAnswers=false}={}){
       knownScope(scope);req(validId(id)&&typeof showAnswers==='boolean');
       const requestedScope=immutable(Object.fromEntries(keys.map(k=>[k,scope[k]])));
       const a=teacher(credential,requestedScope);
       const p=pointer(id);if(p?.state!=='active')return null;
       const q=official(id,p.revision),stimuli=stimuliFor(q);
-      if(q.state!=='published'||publicationBlocks(q,{stimuli}).length||!mediaVerified(q,stimuli))return null;
-      const projection=officialView(q,a,{publication:{id:p.id,revision:p.revision,state:p.state},stimuli,showAnswers});
+      if(q.state!=='published'||publicationBlocks(q,{stimuli}).length||!media&&!mediaVerified(q,stimuli))return null;
+      const view={publication:{id:p.id,revision:p.revision,state:p.state},stimuli};
+      const projection=officialView(q,a,{...view,showAnswers});
+      let result=projection;
+      if(media&&projection){
+        const visible=showAnswers?officialView(q,a,view):projection;
+        const refs=media.read(p,q,stimuli,visible.assets,projection.assets);
+        if(refs===null)return null;
+        // Keep evidence/URLs and local PNG bytes outside both disclosure roles.
+        const hide=x=>Array.isArray(x)?x.map(hide):x&&typeof x==='object'?
+          Object.fromEntries(Object.entries(x).filter(([k])=>!['rights','url','evidence'].includes(k)).map(([k,v])=>[k,hide(v)])):x;
+        result=Object.freeze({...hide(projection),media:refs});
+      }
       req(same(a,teacher(credential,requestedScope)),'actor_changed',403);
       // Last local validation point: never call an external adapter after this SELECT.
       const current=db.prepare(`SELECT 1 AS live FROM q1_publications p
         JOIN q1_review_state e USING (question_id,revision)
         WHERE p.question_id=? AND p.revision=? AND p.epoch=? AND p.state='active' AND e.state='published'`)
         .get(id,p.revision,p.epoch);
-      return current ? projection : null;
+      return current ? result : null;
     },
     getEditorialRevision(credential,{id,revision}={}){
       editorial(credential);typedRef({id,revision});
