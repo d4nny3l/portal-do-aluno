@@ -42,10 +42,10 @@ export function versions({ui,api,scope,enabled,draft}){
   seed.required=true;seed.maxLength=128;seed.id='qapp-version-seed';seedLabel.htmlFor=seed.id;
   group.className='qapp-versions-controls';group.append(seedLabel,seed);
   const config={};for(const l of letters){
-   const choice=make('select'),label=make('label','Estratégia da versão '+l),description=make('p',labels.original);
+   const choice=make('select'),label=make('label','Estratégia da versão '+l),description=make('p','Estratégia ainda não escolhida.');
    choice.id='qapp-version-mode-'+l;description.id=choice.id+'-selected';description.className='qapp-help';label.htmlFor=choice.id;
-   choice.setAttribute('aria-describedby',description.id);choice.append(...Object.entries(labels).map(([id,s])=>new Option(s,id)));
-   choice.addEventListener('change',()=>{description.textContent=labels[choice.value];});
+   choice.setAttribute('aria-describedby',description.id);choice.append(new Option('Escolha a estratégia',''),...Object.entries(labels).map(([id,s])=>new Option(s,id)));
+   choice.addEventListener('change',()=>{description.textContent=labels[choice.value]??'Estratégia ainda não escolhida.';});
    group.append(label,choice,description);config[l]=choice;
   }
   const fixed=[],opt=[],details=make('details'),list=make('div');
@@ -67,6 +67,8 @@ export function versions({ui,api,scope,enabled,draft}){
   group.addEventListener('input',()=>{clearResult();message('Configuração alterada. Gere novas prévias.');});
   group.addEventListener('submit',e=>{e.preventDefault();
    if(!seed.value.trim()){message('Informe a semente do embaralhamento.');seed.focus();return;}
+   const missing=letters.find(l=>!config[l].value);
+   if(missing){message('Informe a estratégia da versão '+missing+'.');focusIn(config[missing]);return;}
    const body={seed:seed.value,modes:Object.fromEntries(letters.map(l=>[l,config[l].value])),
     fixedSlots:fixed.filter(([n])=>n.checked).map(([,v])=>v),optionLocks:opt.filter(([n])=>n.checked).map(([,v])=>v)};
    void run('preview',submit,body);

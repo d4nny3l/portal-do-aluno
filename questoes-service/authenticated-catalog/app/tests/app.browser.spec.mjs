@@ -605,7 +605,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
   const browser=await browsers[engine].launch();t.after(()=>browser.close());
   const stage=await startApp({enabled:true,optIn:true,composerV2:true,versionPreview:true,privateAuthoring:true});t.after(()=>stage.close());
   for(const width of [1360,360]){
-   const {c,p,errors}=await opened(browser,stage,'teacher-b',width);await activate(p);
+   const {c,p,errors,requests}=await opened(browser,stage,'teacher-b',width);await activate(p);
    const panel=p.getByRole('region',{name:'Versões A, B e C'});
    assert.equal(await panel.count(),0);
    await p.getByLabel('Título do novo rascunho',{exact:true}).fill('Prévia da avaliação '+width);
@@ -617,6 +617,13 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    const initial=await stage.db.prepare('SELECT slots FROM qcp_commits WHERE id=? AND version=2').bind(id).first();
    await b(panel,'Configurar prévia').press('Enter');
    await panel.getByLabel('Semente do embaralhamento',{exact:true}).fill('matemática '+width);
+   const firstStrategy=panel.getByLabel('Estratégia da versão A',{exact:true});
+   for(const l of ['A','B','C'])assert.equal(await panel.getByLabel('Estratégia da versão '+l,{exact:true}).inputValue(),'');
+   await b(panel,'Gerar prévias lógicas').press('Enter');
+   await panel.getByText('Informe a estratégia da versão A.',{exact:true}).waitFor();
+   assert.equal(await firstStrategy.evaluate(n=>n===document.activeElement),true);
+   assert.equal(requests.some(url=>new URL(url).pathname.endsWith('/versions/preview')),false);
+   await firstStrategy.selectOption('original');
    await panel.getByLabel('Estratégia da versão B',{exact:true}).selectOption('alternatives');
    await panel.getByLabel('Estratégia da versão C',{exact:true}).selectOption('both');
    await panel.getByText('Travar posições e alternativas',{exact:true}).click();

@@ -1,6 +1,6 @@
 # Versões lógicas A, B e C no rascunho autenticado
 
-Recorte somente de prévia no app do Professor, habilitado por `QUESTOES_VERSION_PREVIEW_ENABLED=true` em ensaio local. O professor configura semente, estratégias independentes e travas de posição/alternativas e escolhe qual letra abrir. Sem seleção automática, substituição, gravação de versões, emissão ou alterações de nota. A lógica reaproveita Q0 e a simulação de #191; pontos milésimos, identificadores, revisões, número de questões e distribuição são preservados. Chaves, rubricas, respostas esperadas e metadados de procedência não são retornados. O preview exibe a ordem lógica, títulos, tipos, pontos e posição das alternativas permutáveis; não é um artefato completo de avaliação.
+Recorte somente de prévia no app do Professor, habilitado por `QUESTOES_VERSION_PREVIEW_ENABLED=true` em ensaio local. O professor configura semente, estratégias independentes para todas as letras (sem estratégia pré-selecionada) e travas de posição/alternativas e escolhe qual letra abrir. Sem seleção automática, substituição, gravação de versões, emissão ou alterações de nota. A lógica reaproveita Q0 e a simulação de #191; pontos milésimos, identificadores, revisões, número de questões e distribuição são preservados. Chaves, rubricas, respostas esperadas e metadados de procedência não são retornados. O preview exibe a ordem lógica, títulos, tipos, pontos e posição das alternativas permutáveis; não é um artefato completo de avaliação.
 
 ## Limites de autorização e compatibilidade
 
