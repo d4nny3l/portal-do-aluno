@@ -17,13 +17,24 @@ function watch(page){
  page.on('pageerror',e=>errors.push(e.message));
  return {requests,errors};
 }
-async function technical(page,f){
+async function technical(page,f,before){
  await page.goto(f.url);
  const button=page.getByRole('button',{name:'Medir com fonte de teste'});
  await button.waitFor();
  assert.match(await page.locator('#local-font').textContent(),/não puderam ser verificadas/);
  assert.equal(await page.locator('.q4-paper').count(),0);
+ if(before)await before(button);
  await button.click();return button;
+}
+const skin=node=>node.evaluate(n=>{
+ const css=getComputedStyle(n),icon=getComputedStyle(n.querySelector('svg'));
+ return {bg:css.backgroundColor,color:css.color,border:css.borderTopColor,outline:css.outlineColor,
+  outlineStyle:css.outlineStyle,outlinePx:css.outlineWidth,focus:n.matches(':focus-visible'),hover:n.matches(':hover'),
+  opacity:css.opacity,fill:icon.fill,stroke:icon.stroke,strokeWidth:icon.strokeWidth};
+});
+function enabledSkin(s){
+ assert.equal(s.bg,'rgb(22, 106, 166)');assert.equal(s.color,'rgb(255, 255, 255)');assert.equal(s.border,s.bg);
+ assert.equal(s.fill,'none');assert.equal(s.stroke,s.color);assert.equal(Number.parseFloat(s.strokeWidth),2);
 }
 async function gather(page){
  return page.locator('.q4-paper').evaluateAll(els=>els.map(p=>{
@@ -55,7 +66,22 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
   const browser=await runBrowser(engine,t),f=await startA4Loopback({fixtureKind:'long',forceMissingVerdana:true});t.after(()=>f.close());
   for(const width of [1360,360]){
     const page=await browser.newPage({viewport:{width,height:850}});const events=watch(page);
-    const button=await technical(page,f);
+    let release,entered;
+    const gate=new Promise(r=>{release=r;}),inRoute=new Promise(r=>{entered=r;});
+    await page.route('**/__q4/arrange',async route=>{entered();await gate;await route.continue();},{times:1});
+    const button=await technical(page,f,async button=>{
+      enabledSkin(await skin(button));
+      await page.keyboard.press('Tab');await page.keyboard.press('Tab');
+      const focused=await skin(button);
+      assert(focused.focus);assert.equal(focused.outline,'rgb(22, 106, 166)');assert.equal(focused.outlineStyle,'solid');assert.equal(focused.outlinePx,'3px');
+      await button.hover();const hovered=await skin(button);assert(hovered.hover);enabledSkin(hovered);
+    });
+    try{
+      await inRoute;
+      const disabled=await skin(button);assert(await button.isDisabled());
+      assert.equal(disabled.bg,'rgb(245, 248, 251)');assert.equal(disabled.color,'rgb(81, 101, 121)');
+      assert.equal(disabled.border,'rgb(187, 199, 210)');assert.equal(disabled.opacity,'1');assert.equal(disabled.fill,'none');assert.equal(disabled.stroke,disabled.color);
+    }finally{release();}
     await page.locator('[data-verified=two-pass]').waitFor();
     assert.match(await page.locator('#result').textContent(),/Não é Verdana nem prova de impressão/);
     const shots=await gather(page), all=[];
@@ -81,7 +107,17 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
     assert.deepEqual(all.map(r=>r.marker),Array.from({length:20},(_,i)=>String(i+1).padStart(2,'0')+'.'));
     assert.equal(await page.locator('.q4-answer-line').count(),5);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
-    if(width===360)assert(await page.locator('#preview').evaluate(n=>n.scrollWidth>n.clientWidth));
+    const cue=page.getByText('Role a folha para o lado para ver a segunda coluna.');
+    if(width===360){
+      assert(await cue.isVisible());
+      const sheetViewport=page.locator('#preview');
+      assert.equal(await sheetViewport.getAttribute('aria-describedby'),'q4-scroll-cue');
+      assert(await sheetViewport.evaluate(n=>{
+        const second=n.querySelector('.q4-col[data-col="2"]'),before=second.getBoundingClientRect().left;
+        n.scrollLeft=n.scrollWidth;return n.scrollLeft>0&&second.getBoundingClientRect().left<before;
+      }));
+      await sheetViewport.evaluate(n=>{n.scrollLeft=0;});
+    }else assert(!(await cue.isVisible()));
     await button.click();await page.locator('[data-verified=two-pass]').waitFor();
     assert.deepEqual(await gather(page),shots);
     assert.deepEqual(events.errors,[]);notRemote(events.requests,f.origin);

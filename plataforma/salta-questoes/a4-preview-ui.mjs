@@ -1,6 +1,14 @@
 // Engineering preview of synthetic test data only, never a print or export surface.
 const $=sel=>document.querySelector(sel), output=$('#result'), target=$('#preview'), button=$('#simulate'), fontStatus=$('#local-font');
 const make=(tag,klass,text)=>{const n=document.createElement(tag);if(klass)n.className=klass;if(text!==undefined)n.textContent=text;return n;};
+const cue=make('p',null,'Role a folha para o lado para ver a segunda coluna.');cue.id='q4-scroll-cue';cue.hidden=true;
+target.before(cue);
+function syncScrollCue(){
+ const scroll=target.dataset.verified==='two-pass'&&target.scrollWidth>target.clientWidth+1;
+ cue.hidden=!scroll;
+ if(scroll)target.setAttribute('aria-describedby',cue.id);else target.removeAttribute('aria-describedby');
+}
+if(typeof ResizeObserver==='function')new ResizeObserver(syncScrollCue).observe(target);
 const mm=n=>n/1000+'mm', turn=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 const attr=(o,required)=>required.every(k=>Object.hasOwn(o,k));
 let inFlight=false,fx;
@@ -108,7 +116,7 @@ function verifySecondPass(views,gathered,perMm){
 async function measure(mode){
  if(inFlight)return;
  const restoreFocus=document.activeElement===button;
- inFlight=true;button.disabled=true;target.replaceChildren();target.removeAttribute('data-verified');target.removeAttribute('data-font-mode');output.textContent='Medindo conteúdo…';
+ inFlight=true;button.disabled=true;target.replaceChildren();target.removeAttribute('data-verified');target.removeAttribute('data-font-mode');syncScrollCue();output.textContent='Medindo conteúdo…';
  target.classList.toggle('local-face',mode==='local-verdana');
  try{
    const p=fx.profile, stage=make('div','q4-measure');stage.setAttribute('aria-hidden','true');stage.style.width=mm(p.columnWidthUm);target.append(stage);
@@ -130,7 +138,7 @@ async function measure(mode){
    }
    target.replaceChildren(...views.map(v=>v.paper));await turn();
    verifySecondPass(views,new Map(rows.map(r=>[r.slotId,r])),perMm);
-   target.dataset.verified='two-pass';target.dataset.fontMode=mode;
+   target.dataset.verified='two-pass';target.dataset.fontMode=mode;syncScrollCue();
    const sheets=plan.pageCount===1?'1 página':plan.pageCount+' páginas';
    output.textContent=mode==='synthetic'?'Medição sintética concluída: '+sheets+'. Não é Verdana nem prova de impressão.':
      'Faces locais Verdana Regular e Bold carregadas: '+sheets+'. Prévia local, sem prova de impressão.';

@@ -9,9 +9,15 @@ body.salta6{margin:0;background:var(--s6-bg);color:var(--s6-navy);font:400 1rem/
 main{padding:1rem clamp(.75rem,4vw,2.5rem);max-width:76rem;margin:auto}
 main h2{font-size:1.15rem;margin:.25rem 0}
 #local-font,#result{margin:.4rem 0 .7rem}
-.q4-action{border:1px solid var(--s6-blue);border-radius:8px;background:var(--s6-blue);color:#fff;min-height:44px;padding:.55rem .85rem;display:inline-flex;align-items:center;gap:.4rem;font:inherit;font-weight:650;cursor:pointer}
-.q4-action[hidden]{display:none}.q4-action:disabled{background:var(--s6-bg);color:var(--s6-muted);border-color:var(--s6-line);cursor:default}
-:where(.q4-action,.skip,#preview):focus-visible{outline:3px solid var(--s6-blue);outline-offset:3px}
+body.salta6 #simulate.q4-action{border:1px solid var(--s6-blue);border-radius:8px;background:var(--s6-blue);color:#fff;min-height:44px;padding:.55rem .85rem;display:inline-flex;align-items:center;gap:.4rem;font:inherit;font-weight:650;cursor:pointer}
+body.salta6 #simulate[hidden]{display:none}
+body.salta6 #simulate:enabled:hover{background:var(--s6-blue);color:#fff;border-color:var(--s6-blue);box-shadow:inset 0 0 0 1px rgba(255,255,255,.38)}
+body.salta6 #simulate:disabled{background:var(--s6-bg);color:var(--s6-muted);border-color:var(--s6-line);cursor:default;opacity:1}
+body.salta6 #simulate svg{flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#q4-scroll-cue{margin:.5rem 0 0;color:var(--s6-muted);font-size:.9rem}
+#q4-scroll-cue[hidden]{display:none}
+body.salta6 #simulate:focus-visible{outline:3px solid var(--s6-blue);outline-offset:2px}
+:is(.skip,#preview):focus-visible{outline:3px solid var(--s6-blue);outline-offset:3px}
 #preview{position:relative;overflow:auto;width:100%;max-width:100%;box-sizing:border-box;margin-top:.8rem;min-height:.25rem;padding:0 0 1rem}
 .q4-paper,.q4-measure{font-family:serif;font-size:9pt;font-synthesis:none;line-height:1.35;color:#000;text-align:left}
 .local-face :is(.q4-paper,.q4-measure){font-family:LocalSALTAProof}
