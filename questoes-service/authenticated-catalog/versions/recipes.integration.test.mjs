@@ -54,7 +54,7 @@ test('actual immutable recipe D1 journal, exact scope, atomic save and historica
  const saved=await save(x);assert.equal(saved[0],200,JSON.stringify(saved));assert.equal(saved[1].receipt.draftVersion,2);
  assert.deepEqual(await save(x),saved);assert.equal((await raw()).length,1);
  assert.deepEqual(await save({...x,id:randomUUID()}),[409,{error:'recipe_request_conflict'}]);
- const view=await open(x.id);assert.equal(view[0],200,JSON.stringify(view));assert.equal(view[1].available,true);
+ const view=await open(x.id);assert.equal(view[0],200,JSON.stringify(view));assert.equal(view[1].available,true);assert.deepEqual(view[1].configuration,{...setup(),seed:'matemática'});
  const {proposal,...publicPlan}=p[1];assert.deepEqual(view[1].plan,publicPlan);
  const [row]=await raw();assert.doesNotMatch(row.ordering,/RESOLUÇÃO|Dois|RUBRICA|correct|pairs|body/u);
  assert.doesNotMatch(JSON.stringify(row),/RESOLUÇÃO PRIVADA|RUBRICA|expected|correct|sources/u);

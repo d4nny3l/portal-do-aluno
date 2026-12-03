@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {join} from 'node:path';
 import {startApp,legacyOrigin} from './shell-loopback.mjs';
+import {scopeB} from '../../tests/synthetic.mjs';
 import {cases,extras} from '../../formats/staging/synthetic.mjs';
 import {direct} from '../../formats/media/staging/fixture.mjs';
 const browsers=createRequire(import.meta.url)('playwright'),output=process.env.SALTA_QUESTOES_STAGE_CAPTURES;
@@ -697,6 +698,21 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    assert.equal(await panel.locator('.qapp-recipe-columns section').count(),2);
    assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
    if(output)await capture(p,join(output,engine+'-'+width+'-receitas-logicas.png'));
+   if(width===360){
+    let fail=true;
+    stage.hold(async({u})=>{if(fail&&u.pathname.endsWith('/capability')){fail=false;throw Error('synthetic same-scope heartbeat interruption');}});
+    await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await panel.waitFor({state:'hidden'});
+    assert.equal(await p.locator('.qapp-recipe-columns section').count(),0);
+    await stage.db.prepare("UPDATE qac_live SET state='withdrawn' WHERE institution_id=? AND class_id=? AND period_id=? AND id=?")
+      .bind(...Object.values(scopeB),cases[0].id).run();
+    stage.hold(null);await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await panel.waitFor();assert.equal(await p.locator('.qapp-recipe-columns section').count(),0);
+    await b(panel,'Ver configurações salvas').press('Enter');
+    await panel.getByRole('button',{name:/Abrir configuração · versão 2 ·/u}).press('Enter');
+    await panel.getByText('Configuração indisponível. As referências não serão substituídas.',{exact:true}).waitFor();
+    assert.equal(await panel.locator('.qapp-recipe-columns li').count(),0);
+   }
    await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
    assert.equal(await panel.count(),0);assert.deepEqual(errors,[]);await c.close();
   }

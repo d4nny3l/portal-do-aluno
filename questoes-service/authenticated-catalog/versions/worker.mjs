@@ -69,10 +69,11 @@ async function handle(req,env){
    if(row.algorithm!==algo)deny(409,'recipe_algorithm_unavailable');
    const read=await readSnapshot(db,a,s,g,row.draft_id,row.draft_version,features,{historical:true});
    if(await hash(read.snapshot)!==row.canonical_hash||JSON.stringify(read.seal)!==row.sealed)deny(409,'recipe_snapshot_changed');
-   const plan=await planned(read.snapshot,normalize(JSON.parse(row.config)),features);
+   const configuration=normalize(JSON.parse(row.config));
+   const plan=await planned(read.snapshot,configuration,features);
    if(await hash(minimal(plan))!==row.order_hash||JSON.stringify(minimal(plan))!==row.ordering)deny(409,'recipe_order_changed');
    await fresh(true);await read.finalCheck();
-   return json({recipe:meta,available:true,plan});
+   return json({recipe:meta,available:true,configuration,plan});
   }catch(e){
    if(!(e instanceof CatalogFault)||![404,409].includes(e.status))throw e;
    await fresh();return json({recipe:meta,available:false});

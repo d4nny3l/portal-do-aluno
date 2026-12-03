@@ -39,7 +39,7 @@ export function versions({ui,api,scope,enabled,recipesEnabled,draft}){
   compared=[];savedList.replaceChildren();comparison.replaceChildren();retryButton.hidden=true;say('');savedPanel.hidden=true;
  }
  function reset(){clearPreview();clearRecipes();panel.hidden=true;}
- function suspend(){clearPreview();recipeWrite?.abort();recipeRead?.abort();panel.hidden=true;if(recipePending){retryButton.hidden=false;say('Gravação não confirmada. Confirme a mesma operação ao voltar.');}}
+ function suspend(){clearPreview();recipeWrite?.abort();recipeRead?.abort();recipeRead=null;compared=[];comparison.replaceChildren();panel.hidden=true;if(recipePending){retryButton.hidden=false;say('Gravação não confirmada. Confirme a mesma operação ao voltar.');}}
  function syncRecipes(){
   const h=draft.authorHeader();
   if(!recipesEnabled()){clearRecipes();return;}
@@ -202,7 +202,7 @@ export function versions({ui,api,scope,enabled,recipesEnabled,draft}){
  }
  async function openSaved(m,trigger){
   const h=draft.authorHeader(),here=scope();if(!h||!here||!recipesEnabled())return;
-  recipeRead?.abort();const ctl=recipeRead=new AbortController(),focus=focusLease(trigger);
+  recipeRead?.abort();comparison.replaceChildren();const ctl=recipeRead=new AbortController(),focus=focusLease(trigger);
   try{
    // Reauthorize both columns; never reuse an earlier content-bearing comparison when opening another.
    const ids=[...compared.filter(x=>x!==m.id).slice(-1),m.id];
@@ -215,7 +215,10 @@ export function versions({ui,api,scope,enabled,recipesEnabled,draft}){
    for(const x of views){
     const part=make('section');part.append(make('h6','Versão do rascunho '+x.recipe.draftVersion+' · '+stamp(x.recipe)));
     if(!x.available)part.append(make('p','Configuração indisponível. As referências não serão substituídas.'));
-    else for(const v of x.plan.versions){
+    else {
+     part.append(make('p','Semente: '+x.configuration.seed),
+      make('p','Travas explícitas: '+x.configuration.fixedSlots.length+' posições e '+x.configuration.optionLocks.length+' alternativas.'));
+     for(const v of x.plan.versions){
       part.append(make('p','Versão '+v.letter+' · '+labels[v.mode]));
       const order=make('ol');
       for(const i of v.items){
@@ -228,6 +231,7 @@ export function versions({ui,api,scope,enabled,recipesEnabled,draft}){
        order.append(li);
       }
       part.append(order);
+     }
     }
     columns.append(part);
    }
