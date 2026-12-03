@@ -15,20 +15,20 @@ const {Miniflare,convertV4MiniflareOptions}=require('miniflare'),{build}=require
 const path=s=>fileURLToPath(new URL(s,import.meta.url));
 const apparent='https://qac-fixture.invalid', origin='https://catalog-gateway-fixture.invalid';
 const secret=()=>randomBytes(32).toString('base64url');
-async function context(t){
+async function context(t,{enable=true}={}){
  const dir=await mkdtemp(join(tmpdir(),'salta-questions-readonly-'));let mf;
  t.after(async()=>{await mf?.dispose();await rm(dir,{recursive:true,force:true});});
  const bundle=(await build({entryPoints:[path('../worker.mjs')],bundle:true,write:false,format:'esm',platform:'browser',target:'es2022'})).outputFiles[0].text;
  const key=secret(),dbid='questoes-catalog-synthetic-only';
- const worker=name=>({name,script:bundle,modules:true,compatibilityDate:'2026-10-01',bindings:{
-  QUESTOES_ADMITTED_ORIGIN:origin,QUESTOES_CURSOR_SIGNING_SECRET:key,...(name==='enabled'?{QUESTOES_READ_ONLY_ENABLED:'true'}:{})
- },serviceBindings:{QUESTOES_AUTH:'auth'},d1Databases:{QUESTOES_CATALOG_DB:dbid}});
- const options=convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[worker('enabled'),worker('default-disabled'),{
+ const worker={name:'catalog',script:bundle,modules:true,compatibilityDate:'2026-10-01',bindings:{
+  QUESTOES_ADMITTED_ORIGIN:origin,QUESTOES_CURSOR_SIGNING_SECRET:key,...(enable?{QUESTOES_READ_ONLY_ENABLED:'true'}:{})
+ },serviceBindings:{QUESTOES_AUTH:'auth'},d1Databases:{QUESTOES_CATALOG_DB:dbid}};
+ const options=convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[worker,{
    name:'auth',script:readFileSync(path('../../../auth-worker/worker.js'),'utf8'),modules:true,compatibilityDate:'2026-09-29',
    durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}}
  }]});
  options.isolatedResourcePersistencePath=dir;options.resourcePersistencePath=dir;mf=new Miniflare(options);
- const db=await mf.getD1Database('QUESTOES_CATALOG_DB','enabled');
+ const db=await mf.getD1Database('QUESTOES_CATALOG_DB','catalog');
  const sql=readFileSync(path('../migrations/0001_catalog_local.sql'),'utf8').split('-- qac:statement').slice(1);
  for(const stmt of sql)await db.exec(stmt.trim().replace(/\s+/gu,' '));
  await seedSyntheticCatalog(db);
@@ -45,21 +45,21 @@ async function context(t){
    if(over.duplicate)url.searchParams.append(over.duplicate,'ignored');
    const headers=new Headers({Origin:origin,...over.headers});if(cookie)headers.set('Cookie',cookie);
    const init={headers:Object.fromEntries(headers),method:over.method??'GET'};
-   const r=over.worker?await (await mf.getWorker(over.worker)).fetch(new Request(url,init)):
-     await mf.dispatchFetch(url,init);
+   const r=await mf.dispatchFetch(url,init);
    const raw=await r.text();
    assert.match(r.headers.get('Cache-Control')??'',/no-store/,'Unexpected workerd response: '+r.status+' '+raw.slice(0,250));assert.equal(r.headers.has('Access-Control-Allow-Origin'),false);
    assert.equal(r.headers.has('Set-Cookie'),false);return {status:r.status,body:JSON.parse(raw)};
  };
  return {db,token,run,logout:async cookie=>(await mf.getWorker('auth')).fetch('https://salta-auth/logout',{
-   method:'POST',headers:{Cookie:cookie,Origin:origin}
+   method:'POST',headers:{Cookie:cookie}
  })};
 }
 const missing=async (r,status,error)=>assert.deepEqual(await r,{status,body:{error}});
 test('real SALTA Auth and D1 appoint explicit authority, disabled by default, exact scopes and no owner ambient scope',async t=>{
  const {db,token,run,logout}=await context(t);
  const [a,b,o,n,u,student,disabled]=await Promise.all(['teacher-a','teacher-b','mapped-owner','no-entitlement','unknown-owner-looking','student','disabled-teacher'].map(token));
- await missing(run('/session',a,{}, {worker:'default-disabled'}),503,'catalog_disabled');
+ const off=await context(t,{enable:false});
+ await missing(off.run('/session',null),503,'catalog_disabled');
  await missing(run('/session',null),401,'session_required');
  await missing(run('/session',a+'; '+a),401,'session_required');
  await missing(run('/session',a.replace('__Host-','')),401,'session_required');
