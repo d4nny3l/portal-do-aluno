@@ -1,0 +1,29 @@
+/* Etapa D: entrada real de relatórios (15.14 B), sem métricas fictícias. */
+body.salta6.salta-reports .reports-wrap{max-width:1056px;margin-inline:auto}
+body.salta6.salta-reports .reports-back{display:inline-flex;align-items:center;gap:6px;color:var(--s6-blue);font-size:.875rem;font-weight:650;min-height:44px;border-radius:var(--s6-control)}
+body.salta6.salta-reports .reports-back .salta6-icon{width:19px;height:19px}
+body.salta6.salta-reports .reports-heading{padding:20px 0 24px}
+body.salta6.salta-reports .reports-kicker{margin:0 0 6px;color:var(--s6-blue);font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;font-weight:750}
+body.salta6.salta-reports .reports-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+body.salta6.salta-reports .reports-card{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:20px;background:var(--s6-white);border:1px solid var(--s6-line);border-radius:var(--s6-radius);box-shadow:var(--s6-shadow)}
+body.salta6.salta-reports .reports-card h2{font-size:clamp(1.06rem,1.45vw,1.3rem);line-height:1.27;margin:3px 0 0;overflow-wrap:anywhere}
+body.salta6.salta-reports .reports-card p{color:var(--s6-muted);font-size:.9rem;line-height:1.5;margin:0 0 4px;overflow-wrap:anywhere}
+body.salta6.salta-reports .reports-symbol{color:var(--s6-blue);width:27px;height:27px}
+body.salta6.salta-reports .reports-action{display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;margin-top:auto;padding-top:5px;color:var(--s6-blue);font-size:.875rem;font-weight:700}
+body.salta6.salta-reports .reports-action .salta6-icon{width:18px;height:18px}
+body.salta6.salta-reports .reports-card:focus-visible .reports-action{text-decoration:underline;text-underline-offset:3px}
+@media(hover:hover){
+ body.salta6.salta-reports .reports-card:hover{border-color:var(--s6-blue)}
+ body.salta6.salta-reports .reports-card:hover .reports-action{text-decoration:underline;text-underline-offset:3px}
+}
+@media(max-width:1000px){body.salta6.salta-reports .reports-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){body.salta6.salta-reports .reports-grid{grid-template-columns:1fr;gap:12px}body.salta6.salta-reports .reports-card{padding:16px}}
+@media print{
+ body.salta6.salta-reports.auth-ready{background:white!important;color:#000!important}
+ body.salta6.salta-reports::before,body.salta6.salta-reports :is(.teacher-shell-topbar,.teacher-shell-sidebar,.teacher-shell-overlay,.reports-back){display:none!important}
+ body.salta6.salta-reports>main{width:100%!important;min-height:0;margin:0!important;padding:0!important}
+ body.salta6.salta-reports .reports-grid{display:block}
+ body.salta6.salta-reports .reports-card{break-inside:avoid;display:block;box-shadow:none;border:1px solid #555;color:#000;margin-bottom:12px;padding:12px}
+ body.salta6.salta-reports :is(.reports-kicker,.reports-card p){color:#000}
+ body.salta6.salta-reports :is(.reports-symbol,.reports-action){display:none}
+}

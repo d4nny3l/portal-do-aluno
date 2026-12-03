@@ -4,80 +4,43 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=bbcfd862">
-<meta name="theme-color" content="#f4f5fb">
+<meta name="theme-color" content="#17324D">
 <title>Relatórios — Área do Professor | SALTA</title>
-<style>
-:root{--bg:#f5f5f7;--text:#1d1d1f;--muted:#6e6e73;--line:rgba(0,0,0,.09);--card:rgba(255,255,255,.86);--shadow:0 25px 70px rgba(0,0,0,.1);--blue:#0071e3}
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% -5%,#fff 0,#f5f5f7 52%,#efeff1 100%);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text",Inter,Arial,sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
-a{color:inherit;text-decoration:none}
-.wrap{width:min(1120px,calc(100% - 40px));margin:auto}
-.salta-platform-button{position:fixed;top:18px;right:18px;z-index:1000;width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:rgba(255,255,255,.82);color:#1d1d1f;border:1px solid rgba(0,0,0,.08);box-shadow:0 8px 24px rgba(0,0,0,.08);text-decoration:none;font-size:17px;font-weight:800;line-height:1;backdrop-filter:blur(16px) saturate(150%);-webkit-backdrop-filter:blur(16px) saturate(150%);transition:transform .25s ease,box-shadow .25s ease,background .25s ease}
-.salta-platform-button:hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(0,0,0,.12);background:#fff}
-main{position:relative;z-index:1;min-height:100vh;padding:100px 0 80px}
-.page-head{text-align:center;margin-bottom:28px}
-.page-head .eyebrow{font-size:13px;font-weight:700;letter-spacing:.08em;color:var(--blue);margin-bottom:12px}
-.page-head h1{font-size:clamp(38px,6vw,58px);line-height:1;letter-spacing:-2.8px;margin:0 0 12px}
-.page-head p{font-size:16px;line-height:1.5;color:var(--muted);max-width:650px;margin:auto}
-.stats-grid{display:grid;grid-template-columns:minmax(280px,760px);justify-content:center;gap:18px}
-.card{position:relative;min-height:280px;padding:30px;border-radius:30px;background:rgba(255,255,255,.78);border:1px solid rgba(0,0,0,.08);box-shadow:0 18px 55px rgba(0,0,0,.08);display:flex;flex-direction:column;overflow:hidden;transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .35s}
-.card:hover{transform:translateY(-5px);box-shadow:0 26px 65px rgba(0,0,0,.12)}
-.icon{width:54px;height:54px;border-radius:17px;background:#0071e3;color:#fff;display:grid;place-items:center;font-size:23px;margin-bottom:26px}
-.card h3{font-size:27px;letter-spacing:-1px;margin:0 0 10px}
-.card p{font-size:15px;line-height:1.55;color:var(--muted);margin:0;max-width:580px}
-.cardfoot{margin-top:auto;padding-top:25px;display:flex;align-items:center;justify-content:space-between}
-.badge{font-size:12px;color:#777;background:#f0f0f2;border-radius:999px;padding:7px 10px}
-.arrow{width:38px;height:38px;border-radius:50%;background:#1d1d1f;color:#fff;display:grid;place-items:center;font-size:18px}
-.card.blue .icon{background:#0071e3}.card.dark .icon{background:#111}
-.glow-card::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .25s ease;background:radial-gradient(230px circle at var(--mx,50%) var(--my,50%),rgba(0,113,227,.15),transparent 68%)}
-.glow-card:hover::before{opacity:1}
-.glow-card>*{position:relative;z-index:1}
-.reveal{opacity:0;transform:translateY(28px) scale(.985);transition:opacity .75s cubic-bezier(.2,.7,.2,1),transform .75s cubic-bezier(.2,.7,.2,1)}
-.reveal.is-visible{opacity:1;transform:translateY(0) scale(1)}
-.back{display:inline-block;margin-top:24px;color:var(--text);font-size:14px;font-weight:600}.back-top{display:inline-flex;align-items:center;gap:7px;margin:0 0 20px;color:var(--text);font-size:14px;font-weight:650}
-@media(max-width:560px){.wrap{width:calc(100% - 28px)}.salta-platform-button{width:38px;height:38px;top:14px;right:14px;border-radius:12px}main{padding:78px 0 55px}.card{min-height:260px;padding:26px;border-radius:25px}.stats-grid{grid-template-columns:1fr}.page-head h1{letter-spacing:-2px}}
-body.auth-ready{visibility:visible}body{visibility:hidden}
-.auth-screen{min-height:100vh;display:grid;place-items:center;padding:24px;background:#f5f5f7}.auth-box{width:min(430px,100%);padding:30px;border-radius:26px;background:#fff;border:1px solid #e6e6e6;box-shadow:0 18px 55px rgba(0,0,0,.08);text-align:center}.auth-box h1{font-size:25px;letter-spacing:-.7px;margin:0 0 8px}.auth-box p{font-size:14px;line-height:1.5;color:#707070;margin:0}
-.auth-screen{min-height:100vh;display:grid;place-items:center;padding:24px;background:#f5f5f7}.auth-box{width:min(430px,100%);padding:30px;border-radius:26px;background:#fff;border:1px solid #e6e6e6;box-shadow:0 18px 55px rgba(0,0,0,.08);text-align:center}.auth-box h1{font-size:25px;letter-spacing:-.7px;margin:0 0 8px}.auth-box p{font-size:14px;line-height:1.5;color:#707070;margin:0}
-@media(max-width:560px){.placeholder{padding:36px 24px;border-radius:26px}.placeholder h1{font-size:34px}.salta-platform-button{width:38px;height:38px;top:14px;right:14px;border-radius:12px}}
-
-.stats-menu{display:grid;grid-template-columns:1fr;gap:16px;margin-top:28px;text-align:left}.stats-card{display:flex;align-items:center;gap:20px;padding:22px;border-radius:23px;background:rgba(255,255,255,.78);border:1px solid var(--line);box-shadow:0 12px 35px rgba(0,0,0,.06);transition:transform .25s,box-shadow .25s}.stats-card:hover{transform:translateY(-3px);box-shadow:0 18px 45px rgba(0,0,0,.1)}.stats-card .mini-icon{width:54px;height:54px;flex:none;border-radius:17px;background:var(--blue);color:#fff;display:grid;place-items:center;font-size:22px}.stats-card h2{font-size:20px;margin:0 0 6px;letter-spacing:-.5px}.stats-card p{font-size:14px;line-height:1.45;color:var(--muted);margin:0}.stats-arrow{margin-left:auto;font-size:22px;color:#777}
-
-.salta-grid{position:fixed;inset:0;pointer-events:none;z-index:0;background-image:linear-gradient(rgba(90,90,100,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(90,90,100,.055) 1px,transparent 1px);background-size:32px 32px;background-position:0 0}
-</style>
+<style>body{visibility:hidden}body.auth-ready{visibility:visible}</style>
 <link rel="stylesheet" href="../salta-theme.css?v=20261110ux1">
 <link rel="stylesheet" href="./professor-theme.css?v=20261110ux1">
+<link rel="stylesheet" href="./salta-visual/foundation.css?v=20261128" media="screen">
+<link rel="stylesheet" href="./salta-visual/reports.css?v=20261203">
 </head>
-<body class="professor-layout">
+<body class="professor-layout salta6 salta-reports">
 <div data-salta-admin-shell></div><script type="module" src="./admin-shell.mjs?v=20261129brand-bbcfd862"></script>
-<main><div class="wrap">
-<a class="back-top" href="./professor.html">← Voltar para a Área do Professor</a>
-<section class="page-head">
-<div class="eyebrow">MATEMÁTICA</div>
-<h1>Relatórios</h1>
+<main><div class="reports-wrap">
+<a class="reports-back" href="./professor.html"><svg class="salta6-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./salta-visual/icons.svg#v2-chevron-left"></use></svg>Voltar para a Área do Professor</a>
+<section class="reports-heading salta6-intro" aria-labelledby="reports-title">
+<p class="reports-kicker">Matemática</p>
+<h1 id="reports-title">Relatórios</h1>
 <p>Acompanhe os dados acadêmicos dos alunos e o desempenho das turmas de Matemática.</p>
 </section>
-<div class="stats-grid">
-<a class="card blue glow-card reveal" href="./estatistica-individual.html" id="individualLink">
-<div class="icon">◎</div>
-<h3>Relatório individual</h3>
-<p>Consulte a ficha completa de cada aluno, organizada por turma e filtrada por nome, com acesso ao código individual e aos dados acadêmicos.</p>
-<div class="cardfoot"><span class="badge">Acesso restrito</span><span class="arrow">→</span></div>
+<nav class="reports-grid" aria-label="Tipos de relatório">
+<a class="reports-card" href="./estatistica-individual.html" id="individualLink" aria-labelledby="report-individual-title" aria-describedby="report-individual-description">
+<svg class="salta6-icon reports-symbol" aria-hidden="true" viewBox="0 0 24 24"><use href="./salta-visual/icons.svg#v2-user-round"></use></svg>
+<h2 id="report-individual-title">Relatório individual</h2>
+<p id="report-individual-description">Abra a ficha e os dados acadêmicos de um aluno.</p>
+<span class="reports-action" aria-hidden="true">Abrir relatório <svg class="salta6-icon" viewBox="0 0 24 24"><use href="./salta-visual/icons.svg#v2-chevron-right"></use></svg></span>
 </a>
-<a class="card dark glow-card reveal" href="./estatistica-turma.html">
-<div class="icon">▥</div>
-<h3>Relatórios por turma</h3>
-<p>Visualize, em conjunto, os resultados de uma turma e organize as informações acadêmicas para análise coletiva.</p>
-<div class="cardfoot"><span class="badge">Acesso restrito</span><span class="arrow">→</span></div>
+<a class="reports-card" href="./estatistica-turma.html" aria-labelledby="report-class-title" aria-describedby="report-class-description">
+<svg class="salta6-icon reports-symbol" aria-hidden="true" viewBox="0 0 24 24"><use href="./salta-visual/icons.svg#v2-users"></use></svg>
+<h2 id="report-class-title">Relatórios por turma</h2>
+<p id="report-class-description">Compare os resultados acadêmicos de uma turma.</p>
+<span class="reports-action" aria-hidden="true">Abrir relatório <svg class="salta6-icon" viewBox="0 0 24 24"><use href="./salta-visual/icons.svg#v2-chevron-right"></use></svg></span>
 </a>
-<a class="card blue glow-card reveal" href="./estatistica-acessos.html">
-<div class="icon">◷</div>
-<h3>Acessos dos alunos</h3>
-<p>Consulte quem acessou a Área do Aluno e quando as consultas com código válido aconteceram.</p>
-<div class="cardfoot"><span class="badge">Acesso restrito</span><span class="arrow">→</span></div>
+<a class="reports-card" href="./estatistica-acessos.html" aria-labelledby="report-access-title" aria-describedby="report-access-description">
+<svg class="salta6-icon reports-symbol" aria-hidden="true" viewBox="0 0 24 24"><use href="./salta-visual/icons.svg#v2-clock"></use></svg>
+<h2 id="report-access-title">Acessos dos alunos</h2>
+<p id="report-access-description">Veja quem acessou a Área do Aluno e quando.</p>
+<span class="reports-action" aria-hidden="true">Abrir relatório <svg class="salta6-icon" viewBox="0 0 24 24"><use href="./salta-visual/icons.svg#v2-chevron-right"></use></svg></span>
 </a>
-</a>
-</div>
-<a class="back" href="./professor.html">← Voltar para a Área do Professor</a>
+</nav>
 </div></main>
 <script>
 (() => {
