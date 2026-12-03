@@ -108,6 +108,21 @@ test('CSV e listas com formato desconhecido não criam aluno nem declaram ausent
   assert.deepEqual(r.ausentesDaLista, []);
 });
 
+test('reconhece cabeçalhos de discente; rótulo em posição de matrícula não é dado', () => {
+  const cadastro = [aluno('a', 'Lia Luz')];
+  const cabecalhos = ['MATRÍCULA\tNome do Discente', 'Nome do Discente', 'Nome completo da discente'];
+  for (const cabecalho of cabecalhos) {
+    const r = previa(cadastro, cabecalho + '\nLia Luz');
+    assert.deepEqual(r.linhas.map(row => row.estado), ['cabecalho', 'sugestao']);
+    assert.equal(r.listaAptaParaAnalisarAusencias, true);
+  }
+  const r = previa(cadastro, 'Matrícula\tColuna do documento\nNúmero de chamada\tLia Luz\n01\tMatrícula\tLia Luz');
+  assert.deepEqual(r.linhas.map(row => row.estado), ['invalido', 'invalido', 'invalido']);
+  assert.ok(r.linhas.every(row => row.motivos.includes('rotulo-de-coluna-sem-cabecalho-reconhecido')));
+  assert.deepEqual(r.ausentesDaLista, []);
+  assert.deepEqual(previa(cadastro, 'Marina Lima').linhas.map(row => row.estado), ['novo-sem-vinculo']);
+});
+
 test('acentos, hífens, apóstrofos e abreviações têm sintaxe válida', () => {
   const r = previa([
     aluno('a', 'Ana‑Lúcia D’Ávila'), aluno('b', 'J. P. Nascimento'), aluno('c', "Lívia D'Oliveira"),
