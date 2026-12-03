@@ -403,6 +403,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
  async function transmit(){
    if(ended||!pending||waiting)return;
    const p=pending;
+   let advance=false;
    waiting=true;options();announce();
    try{
      const {receipt,draft:next}=await request(p.route,p.body);
@@ -424,13 +425,22 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
        document.activeElement.setSelectionRange(selectionStart,selectionEnd);
      }
      if(dirty.size||deferred||toShared)announce();else status('check-circle','Salvo · revisão '+receipt.revision+'.');
-     if(deferred&&!timer)pump();else if(dirty.size&&!timer)schedule();
+     advance=true;
    }catch(e){
      if(ended)return;
      conflict=['draft_revision_conflict','draft_catalog_changed','draft_question_duplicate','draft_no_change','draft_history_empty','draft_capacity'].includes(e.message);
      status('circle-x',conflict?(e.message==='draft_catalog_changed'?'Uma revisão ficou indisponível. A seleção não foi descartada.':
        'A alteração não foi salva. Recarregue o estado para resolver o conflito.'):'Não foi possível confirmar a gravação. A edição local foi mantida.');
-   }finally{if(!ended){waiting=false;options();}}
+   }finally{
+     if(!ended){
+       waiting=false;options();
+       // Complete this request's cleanup before a queued action owns waiting.
+       if(advance){
+         if(deferred&&!timer)pump();
+         else if(dirty.size&&!timer)schedule();
+       }
+     }
+   }
  }
  function alreadySaved(c){
    if(c.type==='title')return draft.title===c.title;

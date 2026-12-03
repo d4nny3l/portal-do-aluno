@@ -149,8 +149,28 @@ for(const name of names)test('private draft autosave, retry and resume in '+name
   await saved(3); // valid input is committed while the field stays focused
   assert.equal(await title.inputValue(),'Avaliação inicial');
   assert.equal(await warnNow(),false);
+  let releaseMove, seenMove;
+  const postponeMove=new Promise(resolve=>{releaseMove=resolve;});
+  const moveRequested=new Promise(resolve=>{seenMove=resolve;});
+  const holdMove=async route=>{
+    if(route.request().postDataJSON()?.command?.type==='move'){
+      const reply=await route.fetch();
+      seenMove();await postponeMove;await route.fulfill({response:reply});
+    }else await route.continue();
+  };
+  await page.route('**/__q2/draft-apply',holdMove);
   await title.fill('Avaliação local');
-  await act('Subir mat-02',5); // exactly one click: title is rev 4, the queued move is rev 5
+  await draft.getByRole('button',{name:'Subir mat-02',exact:true}).click();
+  // The title receipt already advanced the queue, but the new move is still
+  // awaiting acknowledgement. Old cleanup may not expose a premature retry.
+  let observeTimeout;
+  try{await Promise.race([moveRequested,new Promise((_,reject)=>{observeTimeout=setTimeout(()=>reject(new Error('queued move was not requested')),5000);})]);}
+  finally{clearTimeout(observeTimeout);}
+  await page.getByText('Salvando rascunho…',{exact:true}).waitFor();
+  assert.equal(await page.locator('#q3-retry').isHidden(),true);
+  assert.equal(commands.filter(x=>x.command.type==='move').length,1);
+  releaseMove();await saved(5); // title is rev 4, the queued move is rev 5
+  await page.unroute('**/__q2/draft-apply',holdMove);
   assert.equal(await title.inputValue(),'Avaliação local');
   assert.equal(commands.filter(x=>x.command.type==='move').length,1);
   assert.equal(commands.find(x=>x.command.type==='move').expectedRevision,4);
