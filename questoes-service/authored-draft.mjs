@@ -89,7 +89,7 @@ function inputFor(input,action){
 }
 export function createLocalAuthoredDraft({db,resolvePrincipal,owner,cursorKey,clock=Date.now}={}){
  need(db&&typeof db.prepare==='function'&&typeof resolvePrincipal==='function'&&typeof clock==='function','author_adapters_required',503);
- const drafts=createDraftRepository({db,resolvePrincipal,owner,cursorKey,clock});
+ const drafts=createDraftRepository({db,resolvePrincipal,owner,cursorKey,clock,allowManagedHeader:true});
  const issuer=owner.issuer;
  const now=()=>{const t=clock();need(positive(t),'author_clock_invalid',503);return t;};
  function actor(credential,scope){
@@ -132,7 +132,7 @@ export function createLocalAuthoredDraft({db,resolvePrincipal,owner,cursorKey,cl
  }
  function mutate(credential,input,action){
    const x=checked(()=>inputFor(input,action)), a=actor(credential,x.scope);
-   drafts.getDraft(credential,{scope:x.scope,id:x.draftId});
+   drafts.getDraftHeader(credential,{scope:x.scope,id:x.draftId});
    const digest=sha(canonical({action,draftId:x.draftId,expectedDraftRevision:x.expectedDraftRevision,item:x.item,
      ...(x.id?{id:x.id,expectedRevision:x.expectedRevision}:{})}));
    return tx(()=>{
@@ -183,7 +183,7 @@ export function createLocalAuthoredDraft({db,resolvePrincipal,owner,cursorKey,cl
  }
  function readAccess(credential,x){
    const a=actor(credential,x.scope);
-   drafts.getDraft(credential,{scope:x.scope,id:x.draftId});
+   drafts.getDraftHeader(credential,{scope:x.scope,id:x.draftId});
    verify(credential,x.scope,a);witness(x.draftId,a,x.scope);return a;
  }
  return freeze({
