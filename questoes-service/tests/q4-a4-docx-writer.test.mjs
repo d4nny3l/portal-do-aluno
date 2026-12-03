@@ -32,9 +32,12 @@ function render(file,output,profile){
  return join(output,file.split('/').at(-1).replace(/\.docx$/,'.pdf'));
 }
 function validateLayout(pdf,proof){
- const metrics=run('pdfinfo',['-box',pdf]);assert.match(metrics,/Page size:\s+595\.27\d? x 841\.89\d? pts/);
+ const metrics=run('pdfinfo',['-box',pdf]), size=metrics.match(/Page size:\s+([\d.]+) x ([\d.]+) pts/);
+ assert(size&&Math.abs(mm(+size[1])-210)<=.025&&Math.abs(mm(+size[2])-297)<=.025,'Writer sheet differs from A4 beyond twip precision.');
  const pages=readPages(pdf);
- assert.equal(pages.length,proof.pages.length,'Writer repaginated the measured proof.');
+ const expectedOrder=proof.pages.map(p=>p.columns.map(c=>c.map(x=>x.number)));
+ const observed=pages.map(ws=>ws.filter(x=>/^\d{2}\.$/u.test(x.word)).map(x=>[x.word,Math.round(x.x),Math.round(x.y)]));
+ assert.equal(pages.length,proof.pages.length,'Writer repaginated the measured proof. Expected '+JSON.stringify(expectedOrder)+'; observed '+JSON.stringify(observed));
  const all=[];
  for(const [i,ws] of pages.entries()){
    const wanted=proof.pages[i];
