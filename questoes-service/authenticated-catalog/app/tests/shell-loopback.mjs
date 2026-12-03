@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import {readFile,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomBytes,randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -30,7 +30,7 @@ const allowfiles={
 };
 const mime={css:'text/css; charset=utf-8',mjs:'text/javascript; charset=utf-8',woff2:'font/woff2',svg:'image/svg+xml'};
 const options={format:'esm',bundle:true,write:false,platform:'browser',target:'es2022'};
-export async function startApp({enabled=false,optIn=false,baseline=false,composerV2=false,populatedUpgrade=false,draftRecovery=false,populatedRecovery=false,teacherReferences=false,populatedReferences=false,automaticAssembly=false,populatedAssembly=false,privateAuthoring=false,populatedAuthoring=false,draftHistory=false,populatedHistory=false,versionPreview=false,populatedVersions=false,versionRecipes=false,populatedRecipes=false,technicalA4=false,populatedA4=false,a4Binding=true}={}){
+export async function startApp({enabled=false,optIn=false,baseline=false,composerV2=false,populatedUpgrade=false,draftRecovery=false,populatedRecovery=false,teacherReferences=false,populatedReferences=false,automaticAssembly=false,populatedAssembly=false,privateAuthoring=false,populatedAuthoring=false,draftHistory=false,populatedHistory=false,versionPreview=false,populatedVersions=false,versionRecipes=false,populatedRecipes=false,technicalA4=false,populatedA4=false,a4Binding=true,pdfProof=false}={}){
  const dir=await mkdtemp(join(tmpdir(),'salta-app-native-'));let server,mf,origin,on=enabled===true,hold=null,media=null,laneOn=composerV2,recoveryOn=draftRecovery,refsOn=teacherReferences,autoOn=automaticAssembly,authorOn=privateAuthoring;
  const pending=new Map(),calls=[];
  const close=async()=>{
@@ -39,7 +39,13 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
  };
  try{
    const bundles=await Promise.all(['../worker.mjs','../../formats/editor-worker.mjs','../../formats/stimulus-worker.mjs',
-     '../../../../plataforma/salta-questoes/app/bootstrap.mjs'].map(f=>build({...options,entryPoints:[path(f)]}).then(r=>r.outputFiles[0].text)));
+     '../../../../plataforma/salta-questoes/app/bootstrap.mjs'].map(f=>build({...options,entryPoints:[path(f)],...(pdfProof&&f.endsWith('/bootstrap.mjs')?{
+       plugins:[{name:'synthetic-pdf-capture-only',setup(b){b.onLoad({filter:/[\\/]app[\\/]a4\.mjs$/},async args=>{
+        const src=await readFile(args.path,'utf8');
+        const injected=src.replace('function technicalPreview({api,scope,proofObserver}={})','function technicalPreview({api,scope,proofObserver=observeFixtureA4}={})');
+        if(injected===src)throw Error('A4 test seam changed');
+        return {contents:`import {observeFixtureA4} from ${JSON.stringify(path('../../../tests/fixtures/q4-authenticated-pdf-capture.mjs'))};\n`+injected,loader:'js',resolveDir:dirname(args.path)};
+       });}}]}:{})}).then(r=>r.outputFiles[0].text)));
    const [app,editor,stimulus,web]=bundles;
    const a4Engine=technicalA4&&a4Binding?(await build({...options,external:['node:crypto'],
       entryPoints:[path('../../a4/engine.mjs')]})).outputFiles[0].text:null;
@@ -56,6 +62,8 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
     try{
       if(req.headers.host!==new URL(origin).host)return reply('',403);
       const u=new URL(req.url,origin);if(u.origin!==origin)return reply('',403);
+      if(pdfProof&&req.method==='GET'&&!u.search&&['/plataforma/vendor/pdf/jspdf.umd.min.js','/plataforma/vendor/pdf/svg2pdf.umd.min.js'].includes(u.pathname))
+       return reply(await readFile(join(root,u.pathname.slice(1))),200,{'Content-Type':mime.mjs});
       if(req.method==='GET'&&u.pathname.startsWith('/__fixture/session/')){
         const nonce=u.pathname.split('/').at(-1),token=pending.get(nonce);pending.delete(nonce);
         if(!token)return reply('',404);
@@ -156,11 +164,14 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
     async seedA4Recipe({unsupported=false}={}){
      if(!technicalA4)throw Error('no A4 fixture');
      const cookie='__Host-salta_session='+await newToken('teacher-b'),archived=oldA4App?{'X-Fixture-A4-Archive':'1'}:{};
+     const fixtureLane=pdfProof?{...(!laneOn?{'X-Fixture-Composer-Off':'1'}:{}),...(!recoveryOn?{'X-Fixture-Recovery-Off':'1'}:{}),
+      ...(!refsOn?{'X-Fixture-Refs-Off':'1'}:{}),...(!autoOn?{'X-Fixture-Auto-Off':'1'}:{}),...(!authorOn?{'X-Fixture-Author-Off':'1'}:{})}:{};
      async function send(path,params,body,continuity){
       const url=origin+'/salta-questoes/api/'+path+(params?'?'+new URLSearchParams(params):'');
-      const r=await mf.dispatchFetch(url,{method:body?'POST':'GET',headers:{Cookie:cookie,Origin:origin,...archived,
+      const r=await mf.dispatchFetch(url,{method:body?'POST':'GET',headers:{Cookie:cookie,Origin:origin,...archived,...fixtureLane,
        ...(continuity?{'X-Salta-Continuity':continuity}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
-      const data=await r.json();assert.equal(r.status,200,JSON.stringify(data));return data;
+      if(pdfProof){assert.match(r.headers.get('content-type')??'',/^application\/json\b/u,path+' status '+r.status);}
+      const data=await r.json();assert.equal(r.status,200,path+': '+JSON.stringify({error:data.error}));return data;
      }
      const {continuity}=await send('capability');
      const go=(path,params,body)=>send(path,{...scopeB,...params},body,continuity);
@@ -169,16 +180,16 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
      const mc={kind:'multiple_choice',options:['Alternativa vermelha','Alternativa azul','Alternativa verde','Alternativa amarela'],correct:2};
      const essay={kind:'discursive',expected:'NÃO EXPOR A RESPOSTA A4',criteria:['NÃO EXPOR A RUBRICA A4'],space:{kind:unsupported?'box':'lines',amount:30}};
      const official={slotId:randomUUID(),questionId:cases[0].id,sourceKind:'official',revision:1,pointsMills:1250};
-     const slots=[official];
+     const slots=pdfProof?[]:[official];
      for(const [i,response] of [mc,mc,essay,essay,essay].entries()){
        const id=randomUUID();
        await go('authoring/create',null,{draftId:d.id,expectedDraftVersion:1,id,expectedRevision:0,requestId:randomUUID(),
-         item:{title:'Item autoral sintético '+(i+1),stem:'Mostre como resolveu a questão '+(i+1)+' usando a relação dada.',math:'20% e x<y>0',response}});
+         item:{title:'Item autoral sintético '+(i+1),stem:'Mostre como resolveu a questão '+(i+1)+' usando a relação dada.',math:pdfProof?'20% e x < y': '20% e x<y>0',response}});
        slots.push({slotId:randomUUID(),questionId:id,sourceKind:'authored',revision:1,pointsMills:2000+i*125});
      }
      await go('authoring/save',null,{...d,requestId:randomUUID(),expectedVersion:1,slots,promote:true,upgrade:false});
-     const modes={A:'original',B:'both',C:'alternatives'},fixedSlots=[{slotId:official.slotId,position:1}],
-       optionLocks=[{slotId:official.slotId,childId:null,optionId:'op-a',position:1}];
+     const modes={A:'original',B:'both',C:'alternatives'},fixedSlots=[{slotId:slots[0].slotId,position:1}],
+       optionLocks=[{slotId:slots[0].slotId,childId:null,optionId:pdfProof?'op-1':'op-a',position:1}];
      let preview;
      for(let i=0;i<12;i++){
       preview=await go('versions/preview',{id:d.id,version:2},{seed:'prova técnica '+i,modes,fixedSlots,optionLocks});

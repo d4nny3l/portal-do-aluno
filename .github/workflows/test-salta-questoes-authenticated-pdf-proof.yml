@@ -1,0 +1,79 @@
+name: SALTA Questões authenticated synthetic B PDF proof
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [feat/salta-questoes-private-a4-preview]
+    paths:
+      - '.github/workflows/test-salta-questoes-authenticated-pdf-proof.yml'
+      - 'docs/questoes/q4-pdf-prova-tecnica.md'
+      - 'plataforma/salta-questoes/a4-pdf-proof.mjs'
+      - 'plataforma/salta-questoes/a4-preview-ui.mjs'
+      - 'plataforma/salta-questoes/core/a4-pdf-plan.mjs'
+      - 'questoes-service/tests/q4-a4-pdf-*'
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-proof:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/salta-questoes-authenticated-pdf-proof' &&
+      github.event.pull_request.base.ref == 'feat/salta-questoes-private-a4-preview' &&
+      github.event.pull_request.base.sha == 'd99d3bd53e77854a0257ed88249c8fb8a3940f70'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate exact code and original native vendor pins
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git merge-base --is-ancestor d99d3bd53e77854a0257ed88249c8fb8a3940f70 HEAD
+          test "$(git hash-object plataforma/vendor/pdf/jspdf.umd.min.js)" = "0e600d49d2b2bf81dd97c1509e22d108c2ddd3b4"
+          test "$(git hash-object plataforma/vendor/pdf/svg2pdf.umd.min.js)" = "14cc33e1641818d84ebae6202ca4ba48aee68dfc"
+          node --check plataforma/salta-questoes/core/a4-pdf-plan.mjs
+          node --check plataforma/salta-questoes/a4-pdf-proof.mjs
+          git diff --exit-code d99d3bd53e77854a0257ed88249c8fb8a3940f70 HEAD -- assessments-service corretor/v2/omr auth-worker stats-worker plataforma/professor.html plataforma/salta-questoes/a4-pdf-proof.mjs
+          npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+          node --test plataforma/tests/salta-questoes-q4-a1-header.test.mjs plataforma/tests/salta-questoes-q4-a1-layout.test.mjs questoes-service/tests/q4-a4-loopback.test.mjs
+      - name: Prepare pinned browser QA and independent PDF tools on runner
+        run: |
+          qa="$RUNNER_TEMP/salta-q4b1-browser"
+          mkdir -p "$qa" "$RUNNER_TEMP/salta-q4b1-proof"
+          npm install --prefix "$qa" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          test "$(node -p "require(process.argv[1]).version" "$qa/node_modules/playwright/package.json")" = 1.62.1
+          test "$(fc-match -f '%{family}' 'Liberation Serif')" = 'Liberation Serif'
+          "$qa/node_modules/.bin/playwright" install --with-deps chromium webkit
+          if ! command -v pdftocairo >/dev/null; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
+          pdfinfo -v
+      - name: Replay established A fixture, then prove authenticated B on both engines and Poppler
+        env:
+          NODE_PATH: ${{ runner.temp }}/salta-q4b1-browser/node_modules
+          SALTA_BROWSERS: chromium,webkit
+          SALTA_Q4_PDF_PROOFS: ${{ runner.temp }}/salta-q4b1-proof
+          SALTA_AUTH_PDF_PROOF: ${{ runner.temp }}/salta-auth-pdf-proof
+        run: |
+          node --test questoes-service/tests/q4-a4-pdf-browser.spec.mjs
+          node --test questoes-service/tests/q4-a4-pdf-poppler.test.mjs
+          node --test questoes-service/tests/q4-authenticated-pdf.browser.mjs
+          node --test questoes-service/tests/q4-authenticated-pdf-poppler.test.mjs
+      - name: Attach only marked synthetic B PDFs and sanitized evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: salta-auth-pdf-b-test-only-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/salta-auth-pdf-proof/*-tecnico-b.pdf
+            ${{ runner.temp }}/salta-auth-pdf-proof/*-tecnico-b.json
+          if-no-files-found: error
+          retention-days: 5

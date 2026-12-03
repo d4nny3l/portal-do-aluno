@@ -99,3 +99,56 @@ export function captureSyntheticA4ForPdf({root,plan,header}={}){
    pageCount:plan.pageCount,logicalSlotOrder:[...seen],pages});
  captured.add(out);return out;
 }
+
+const registeredProofs=new WeakSet();
+export function registerAuthenticatedSyntheticProof(context){
+ yes(location.protocol==='https:'&&location.hostname==='127.0.0.1'&&context?.eligible?.()&&
+  context.output?.matches('.qapp-a4-output[data-ready="two-pass"]')&&context.source?.letter==='B'&&
+  context.source.kind==='technical-only'&&context.source.physicalOutputProved===false&&
+  context.source.fontMode==='technical-liberation-serif-9pt-v1'&&context.plan?.kind==='technical-only'&&
+  context.plan.physicalOutputProved===false,'Contexto da prova PDF integrada indisponível.');
+ registeredProofs.add(context);
+}
+export async function captureAuthenticatedSyntheticProof(context){
+ yes(registeredProofs.has(context)&&context.eligible()&&await context.authorize()&&context.eligible(),'Prévia integrada não autorizada.');
+ const {output,source,plan}=context,p=plan.profile,cache=new Map(),seen=[];
+ const header={fragment:source.header.fragment,fragmentSha256:source.header.sha256};
+ yes(header.fragment.length<60000&&header.fragmentSha256===plan.pages[0].headerFragmentSha256,'Cabeçalho não coincide.');
+ const papers=[...output.querySelectorAll(':scope > .qapp-a4-paper')],pageCount=plan.pages.length;
+ yes(pageCount>0&&papers.length===pageCount&&plan.pages.every((page,i)=>page.numberText===String(i+1))&&p.widthUm===210000&&p.heightUm===297000,'Folhas divergentes da geometria A4.');
+ const pages=papers.map((sheet,i)=>{
+  const b=box(sheet),meta=plan.pages[i],body=plan.items.filter(x=>x.page===i+1),placements=[...sheet.querySelectorAll('.qapp-a4-block')];
+  yes(!sheet.inert&&!sheet.hasAttribute('aria-hidden')&&getComputedStyle(sheet).visibility==='visible'&&
+   around(b.width*MM_PER_PX,210)&&around(b.height*MM_PER_PX,297)&&sheet.dataset.page===meta.numberText&&
+   !!sheet.querySelector('.qapp-a4-header')===(i===0)&&placements.length===body.length,'Folha integrada não coincide.');
+  if(i===0){
+   const svg=sheet.querySelector('.qapp-a4-header');
+   const expected=new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+
+     p.widthUm/1000+' '+p.heightUm/1000+'">'+header.fragment+'</svg>','image/svg+xml').documentElement;
+   yes(svg.getAttribute('viewBox')===expected.getAttribute('viewBox')&&svg.childNodes.length===expected.childNodes.length&&
+    [...svg.childNodes].every((n,j)=>n.isEqualNode(expected.childNodes[j])),'Cabeçalho desenhado divergiu da fonte.');
+  }
+  const items=placements.map((el,j)=>{
+   const a=body[j],src=source.items.find(x=>x.slotId===a.slotId),r=local(box(el),b),e=a.boxUm;
+   yes(src&&el.dataset.slot===a.slotId&&el.closest('.qapp-a4-column')?.dataset.column===String(a.column)&&
+    Math.abs(r.x-e.xUm)<360&&Math.abs(r.y-e.yUm)<360&&Math.abs(r.w-e.widthUm)<360&&Math.abs(r.h-e.heightUm)<360,'Espaço integrado não coincide.');
+   const stem=el.querySelector(':scope > .qapp-a4-stem'),choices=[...el.querySelectorAll(':scope > .qapp-a4-choices > li')];
+   const words=(marker,nodes)=>marker+' '+nodes.map(n=>n.text).join('');
+   yes(stem?.textContent===words(src.marker,src.stem)&&choices.length===src.choices.length&&
+    choices.every((n,k)=>n.textContent===words(src.choices[k].marker,src.choices[k].body)),'Texto ou ordem da folha mudou.');
+   const runs=[stem,...choices].flatMap(n=>readRuns(n,b,sheet,cache));
+   yes(runs.length>0&&runs.every(run=>within(run,r)&&run.baseline<r.y+r.h+300),'Texto medido fora da caixa.');
+   const lines=[...el.querySelectorAll('.qapp-a4-rule')].map(l=>{const x=local(box(l),b);return {x:x.x,y:x.y+x.h,w:x.w};});
+   yes(lines.length===src.lines&&lines.every(l=>l.x>=r.x&&l.x+l.w<=r.x+r.w+330&&l.y<=r.y+r.h+330),'Pautas medidas fora da caixa.');
+   const round=numberUm(parseFloat(getComputedStyle(el).borderTopLeftRadius));yes(round>0,'Moldura arredondada ausente.');
+   seen.push(a.slotId);return {slotId:a.slotId,number:a.number,column:a.column,box:r,round,runs,lines};
+  });
+  const runs=readRuns(sheet.querySelector('.qapp-a4-footer'),b,sheet,cache);
+  yes(runs.length===1&&runs[0].text===meta.numberText&&runs[0].baseline>p.bodyBottomUm&&runs[0].baseline<p.heightUm,'Rodapé não é o número isolado.');
+  return {number:meta.numberText,header:i===0,footer:runs[0],items};
+ });
+ yes(seen.length===plan.logicalSlotOrder.length&&seen.every((x,i)=>x===plan.logicalSlotOrder[i]),'Ordem final integrada divergiu.');
+ const out=freeze({schema:'salta.questoes.a4-pdf-authenticated-synthetic.b.v1',profile:p,letter:'B',header,
+  pageCount,logicalSlotOrder:[...seen],pages});
+ captured.add(out);return out;
+}
