@@ -95,14 +95,14 @@ const errors={a4_font_unavailable:'Fonte de ensaio indisponível. A prévia não
  a4_recipe_unavailable:'A configuração exata não está disponível para prévia.',
  a4_source_changed:'A configuração mudou. Abra a prévia técnica novamente.',
  a4_clipped:'A segunda medição encontrou corte ou sobreposição. A prévia não foi exibida.'};
-export function technicalPreview({api,scope}){
+export function technicalPreview({api,scope,proofObserver}={}){
  const root=make('section','qapp-a4');root.hidden=true;
  const h=make('h3',null,'Prévia A4 técnica');h.tabIndex=-1;h.id='qapp-a4-heading';root.setAttribute('aria-labelledby',h.id);
  const status=make('p','qapp-status');status.setAttribute('role','status');status.innerHTML=logo('clock')+'<span></span>';
  const cue=make('p','qapp-help','Role a folha para o lado para ver a segunda coluna.');cue.id='qapp-a4-scroll-cue';cue.hidden=true;
  const output=make('div','qapp-a4-output');output.tabIndex=0;output.setAttribute('role','region');output.setAttribute('aria-label','Folhas técnicas A4 na tela');
  root.append(h,status,cue,output);
- let ctl=null;
+ let ctl=null,proofGeneration=0;
  const say=text=>spellStatus(status,text);
  function cueNow(){
   cue.hidden=!output.dataset.ready||output.scrollWidth<=output.clientWidth+1;
@@ -110,6 +110,7 @@ export function technicalPreview({api,scope}){
  }
  if(typeof ResizeObserver==='function')new ResizeObserver(cueNow).observe(output);
  function reset(){
+  proofGeneration++;proofObserver?.(null);
   ctl?.abort();ctl=null;root.hidden=true;delete root.dataset.state;output.replaceChildren();output.removeAttribute('data-ready');cueNow();say('');
  }
  async function open(id,letter,trigger){
@@ -146,6 +147,17 @@ export function technicalPreview({api,scope}){
    for(const v of cards){v.n.inert=false;v.n.removeAttribute('aria-hidden');}
    output.dataset.ready='two-pass';root.dataset.state='ready';cueNow();
    say(cards.length+' '+(cards.length===1?'folha medida':'folhas medidas')+'. Não é prova de impressão.');
+   if(proofObserver&&letter==='B'){
+    const generation=proofGeneration;
+    const eligible=()=>proofGeneration===generation&&scope()===here&&!document.hidden&&root.isConnected&&!root.hidden&&
+     root.dataset.state==='ready'&&output.dataset.ready==='two-pass';
+    proofObserver({output,source,plan,eligible,async authorize(){
+     if(!eligible())return false;
+     // Exact same authenticated arrangement request; no attempt to use stale visible content.
+     const current=await api('a4/arrange',{params,body:{measurements,ticket:source.ticket,fontMode}});
+     return eligible()&&JSON.stringify(current)===JSON.stringify(plan);
+    }});
+   }
    if(focus.owns())focusIn(h);
   }catch(e){if(live()){output.replaceChildren();root.dataset.state='rejected';say(errors[e.message]??'Não foi possível montar a prévia técnica.');}}
   finally{if(ctl===own)ctl=null;focus.close();}
