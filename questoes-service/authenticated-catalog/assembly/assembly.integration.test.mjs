@@ -6,6 +6,7 @@ import {startApp} from '../app/tests/shell-loopback.mjs';
 import {scopeA,scopeB} from '../tests/synthetic.mjs';
 import {prepareQuestion,digest} from '../editor/contract.mjs';
 import {projectV2,LEGACY,EXTENDED} from '../formats/projection.mjs';
+import {candidatePool} from './pool.mjs';
 import {sign,unsign} from './proposal.mjs';
 
 const skill={system:'bncc',code:'EF08MA07',matrix:'BNCC',revision:'fixture'};
@@ -116,11 +117,16 @@ test('real official max matching, authenticated preview, same populated receipt 
 test('untruncated scoped pool refuses an excessive candidate set instead of misreporting shortage',async t=>{
  const s=await startApp({enabled:true,composerV2:true,automaticAssembly:true});t.after(()=>s.close());
  const cookie='__Host-salta_session='+await s.token('teacher-b'),{call}=await api(s,cookie);
- for(let offset=0;offset<129;offset+=8)await Promise.all(Array.from({length:Math.min(8,129-offset)},(_,i)=>
-   fixtureQuestion(s,seedId(150+offset+i),'EF08MA07','facil','recorte-amplo')));
+ // The protected editorial service caps a scope at 50 roots. Exercise the exact same
+ // SQL/helper with a smaller trusted test bound; no HTTP/client switch can lower the production pilot default.
+ for(let i=0;i<33;i++)await fixtureQuestion(s,seedId(150+i),'EF08MA07','facil','recorte-amplo');
  const draft=create();assert.equal((await call('draft/create',draft))[0],200);
- assert.deepEqual(await call('assembly/options'),[409,{error:'assembly_pool_bound'}]);
- assert.deepEqual(await call('assembly/preview',preview(draft,1,[q(1,'recorte-amplo')])),[409,{error:'assembly_pool_bound'}]);
+ const snapshot=await s.db.prepare('SELECT generation FROM qac_scopes WHERE institution_id=? AND class_id=? AND period_id=?').bind(...Object.values(scopeB)).first();
+ const recorte=[{filter:{topic:'recorte-amplo'}}];
+ await assert.rejects(candidatePool(s.db,scopeB,snapshot,[],recorte,true,32),e=>e.status===409&&e.code==='assembly_pool_bound');
+ assert.equal((await candidatePool(s.db,scopeB,snapshot,[],recorte,true,33)).length,33);
+ const full=await call('assembly/preview',preview(draft,1,[q(1,'recorte-amplo')]));
+ assert.equal(full[0],200,JSON.stringify(full));assert.equal(full[1].complete,true);
  const narrowed=await call('assembly/preview',preview(draft,1,[q(1,'equacoes')]));
  assert.equal(narrowed[0],200,JSON.stringify(narrowed));assert.equal(narrowed[1].complete,true);
  assert.equal((await call('draft',null,{...scopeB,id:draft.id}))[1].draft.version,1);

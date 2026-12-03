@@ -53,18 +53,19 @@ const BASE=`WITH verified_candidates AS NOT MATERIALIZED (
        json_extract(k.value,'$.code')=json_extract(quota.value,'$.filter.curriculum.code')
        AND json_extract(k.value,'$.matrix')=json_extract(quota.value,'$.filter.curriculum.matrix')
        AND json_extract(k.value,'$.revision')=json_extract(quota.value,'$.filter.curriculum.revision')))))
- ORDER BY v.id LIMIT 129
+ ORDER BY v.id LIMIT ?
  ), requested AS MATERIALIZED (
  SELECT institution_id,class_id,period_id,id,revision FROM matched_candidates
  ), ${ELIGIBLE_CTES}
  SELECT v.id,v.revision,v.title,v.question,p.attachment,NULL AS poolCount FROM matched_candidates v
  JOIN eligible_pins p USING(id,revision) WHERE (?=1 OR p.attachment='legacy')
  UNION ALL SELECT NULL,NULL,NULL,NULL,NULL,COUNT(*) FROM matched_candidates ORDER BY id`;
-export async function candidatePool(db,scope,grant,existing,quotas,extended){
- const {results}=await db.prepare(BASE).bind(...scopeValues(scope),grant.generation,JSON.stringify(existing),JSON.stringify(quotas),extended?1:0).all();
+export async function candidatePool(db,scope,grant,existing,quotas,extended,ceiling=MAX){
+ if(!Number.isSafeInteger(ceiling)||ceiling<1||ceiling>MAX)throw Error('candidate_limit_configuration');
+ const {results}=await db.prepare(BASE).bind(...scopeValues(scope),grant.generation,JSON.stringify(existing),JSON.stringify(quotas),ceiling+1,extended?1:0).all();
  const totals=results.filter(r=>r.id===null);
  if(totals.length!==1)deny(503,'assembly_catalog_incoherent');
- if(totals[0].poolCount>MAX)deny(409,'assembly_pool_bound');
+ if(totals[0].poolCount>ceiling)deny(409,'assembly_pool_bound');
  const rows=results.filter(r=>r.id!==null);
  if(new Set(rows.map(r=>r.id)).size!==rows.length)deny(503,'assembly_catalog_incoherent');
  return rows;
