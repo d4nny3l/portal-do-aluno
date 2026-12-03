@@ -3,6 +3,7 @@ import {configuredCursorSecret,cursorContext,cursorRead,cursorWrite,parseSearch,
 
 import {searchV2,pinnedV2} from './queries-v2.mjs';
 import {detailV2} from './projection.mjs';
+import {stimulusSchema,materializeStimuli} from './stimulus-read.mjs';
 import {requireFamilyGuard} from './readiness.mjs';
 const capability='salta-questions-read-only-catalog-v2-formats';
 const prefix='/questoes/v2';
@@ -51,6 +52,7 @@ async function handle(request,env){
      json({grants:list.map(metadataScope)});
  }
  const scope=scopeFrom(p), grant=await authorizedScope(db,actor,scope);
+ const adopted=await stimulusSchema(db);
  // Verify live Auth before final D1 authority/generation check. These are
  // point-in-time reads, not a distributed transaction with logout.
  const stillAuthorized=async()=>{
@@ -60,11 +62,12 @@ async function handle(request,env){
  };
  if(url.pathname.endsWith('/catalog/search')){
    const q=parseSearch(p), sig='v2:'+(await cursorContext(actor,scope,grant,q,cookie)), secret=env.QUESTOES_CURSOR_SIGNING_SECRET;
-   const last=await cursorRead(secret,q.cursor,sig), result=await searchV2(db,actor,scope,grant,q,last);
+   const last=await cursorRead(secret,q.cursor,sig), result=await searchV2(db,actor,scope,grant,q,last,adopted);
    const next=result.more?await cursorWrite(secret,result.items.at(-1).id,sig):null;
    await stillAuthorized();return json({scope,items:result.items,cursor:next});
  }
- const item=await pinnedV2(db,actor,scope,grant,parseRef(p)), projected=item?detailV2(item):null;
+ const item=await pinnedV2(db,actor,scope,grant,parseRef(p),adopted);
+ const projected=item?await materializeStimuli(db,scope,detailV2(item),adopted):null;
  await stillAuthorized();
  if(!projected)deny(404,'item_not_found');
  return json({scope,item:projected});

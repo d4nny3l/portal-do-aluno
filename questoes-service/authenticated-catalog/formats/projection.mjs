@@ -10,7 +10,7 @@ export const PUBLISHED_KINDS=Object.freeze([...EXTENDED,STRUCTURED_KIND]);
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
 const text=(v,max)=>typeof v==='string'&&v.length>0&&v.trim().length>0&&v.length<=max&&!/[\p{Cc}\p{Cf}\p{Cs}]/u.test(v);
 const fail=()=>deny(503,'catalog_record_invalid');
-function stem(nodes){
+export function stem(nodes){
  if(!Array.isArray(nodes)||nodes.length<1||nodes.length>20)fail();
  return nodes.map(n=>{
    if(exact(n,['kind','value'])&&n.kind==='text'&&text(n.value,2000))return {kind:'text',value:n.value};
@@ -69,7 +69,7 @@ function encodeResponse(r){
  return safeShape({},r.kind);
 }
 export function projectV2(q,row){
- if(Object.hasOwn(q.content,'children')||Object.hasOwn(q.content,'interpretation')){
+ if(Object.hasOwn(q.content,'children')||Object.hasOwn(q.content,'interpretation')||Object.hasOwn(q.content,'stimulus')){
    const doc={schema,kind:STRUCTURED_KIND,stem:stem(q.content.stem),
      presentation:encodeStructured(q.content,{nodes:stem,response:encodeResponse,decodeResponse})};
    detailV2({...row,public_doc:JSON.stringify(doc)});
