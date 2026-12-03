@@ -55,6 +55,7 @@ function start(){
  const refs=references({ui,api:call,scope,enabled:()=>referenceFlag,open:(pin,trigger)=>listing.openReference(pin,trigger)});
  assembly=autoAssembly({ui,api:call,scope,enabled:()=>autoFlag&&draft.authorHeader()?.slotSchema!==2,draft});
  author=authoring({ui,api:call,scope,enabled:()=>authorFlag,draft});
+ const hasWork=()=>draft.hasWork()||refs.hasWork()||assembly.hasWork()||author.hasWork();
  draft.reset();refs.reset();assembly.reset();author.reset();
  async function refresh(){
    if(checking||terminated||shell.hidden||document.hidden)return;
@@ -94,7 +95,7 @@ function start(){
    }finally{checking=false;}
  }
  ui('scope').addEventListener('change',()=>{
-   if(draft.isWaiting()||((draft.hasWork()||refs.hasWork()||assembly.hasWork()||author.hasWork())&&!confirm('Mudar de escopo e descartar as alterações não confirmadas?'))){
+   if(draft.isWaiting()||(hasWork()&&!confirm('Mudar de escopo e descartar as alterações não confirmadas?'))){
      ui('scope').value=selection?String(scopes.findIndex(x=>label(x)===label(selection))):'';return;
    }
    stamp++;selection=ui('scope').value===''?null:scopes[Number(ui('scope').value)];
@@ -102,10 +103,10 @@ function start(){
    listing.reset(selection?'Escopo selecionado. Pesquise para consultar as questões.':undefined);
    draft.reset();refs.reset();assembly.reset();author.reset();draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();
  });
- ui('exit').addEventListener('click',()=>{if(!draft.isWaiting()&&(!(draft.hasWork()||refs.hasWork())||confirm('Descartar as alterações não confirmadas?')))deactivate(true);});
+ ui('exit').addEventListener('click',()=>{if(!draft.isWaiting()&&(!hasWork()||confirm('Descartar as alterações não confirmadas?')))deactivate(true);});
  document.getElementById('sair')?.addEventListener('click',()=>{terminated=true;wipe();},{capture:true});
  new MutationObserver(()=>{if(shell.hidden){if(proof||active)wipe();}else void refresh();}).observe(shell,{attributes:true,attributeFilter:['hidden']});
- window.addEventListener('beforeunload',e=>{if(draft.hasWork()||refs.hasWork()){e.preventDefault();e.returnValue='';}});
+ window.addEventListener('beforeunload',e=>{if(hasWork()){e.preventDefault();e.returnValue='';}});
  window.addEventListener('focus',()=>void refresh());
  document.addEventListener('visibilitychange',()=>{if(document.hidden){listing.clearDetail();draft.suspend();refs.suspend();}else void refresh();});
  window.addEventListener('pagehide',()=>wipe());

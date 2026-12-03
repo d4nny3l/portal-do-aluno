@@ -40,7 +40,7 @@ export function authoring({ui,api,scope,enabled,draft}){
  const save=button(form,'Salvar questão autoral',()=>{},true);save.type='submit';
  const retry=button(parent,'Confirmar a mesma autoria',()=>void transmit(retry));
  const shared=field(parent,'Pontos comuns às questões do rascunho','points');shared.inputMode='decimal';shared.maxLength=8;shared.value='1';
- const share=button(parent,'Aplicar pontos a todas as questões',()=>{if(draft.sharedPoints(shared.value.trim()))status('Pontuação alterada no rascunho. Confirme a gravação.');else status('Informe pontos válidos e abra um rascunho com questões.');});
+ const share=button(parent,'Aplicar pontos a todas as questões',()=>{if(draft.sharedPoints(shared.value.trim()))status('Pontos comuns aplicados às questões atuais. Acompanhe a gravação no rascunho.');else status('Informe pontos válidos e abra um rascunho com questões.');});
  let bound=null,items=[],edited=null,pending=null,busy=false,dirty=false,run=0,read=null,write=null,loaded=false,settled=null;
  const own=()=>enabled()&&!!scope()&&!!bound;
  const selected=()=>items.find(x=>x.id===list.value);

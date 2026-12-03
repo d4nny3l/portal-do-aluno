@@ -86,7 +86,8 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery,private
        const d=await api('draft',{params:{...here,id:receipt.id}});if(ticket!==mark)return;
        accepted(d.draft,receipt.id,false);ui('new-title').value='';
      }else if(x.automatic){
-       const validated=await getDraft(here,receipt.id,own.signal);
+       const validated=x.path.startsWith('authoring/')?await getDraft(here,receipt.id,own.signal):
+         (await api(x.path.startsWith('draft-v2')?'draft-v2':'draft',{params:{...here,id:receipt.id},signal:own.signal})).draft;
        if(ticket!==mark)return;
        if(validated?.id!==receipt.id||!Number.isSafeInteger(validated.version))throw Error('draft_protocol');
        if(validated.version>receipt.version)throw Object.assign(Error('version_conflict'),{status:409});

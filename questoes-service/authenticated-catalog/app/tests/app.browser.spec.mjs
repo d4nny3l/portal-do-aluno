@@ -258,7 +258,10 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
     assert(await title.evaluate(x=>x===document.activeElement));
     assert.equal(autos(),n+1);
    }finally{release();stage.hold(null);}
-   await draft(p,'Salvo · versão 4');
+   try{await draft(p,'Salvo · versão 4');}catch(error){
+     const current=await stage.db.prepare('SELECT MAX(version) AS version FROM qcp_commits WHERE id=?').bind(code).first();
+     throw new Error('Queued autosave status: '+(await p.locator('#qapp-draft-status').textContent())+'; DB version '+current?.version+'; application autosave requests '+autos(),{cause:error});
+   }
    assert.equal(await title.inputValue(),createTitle+' revisada');
    assert(await title.evaluate(x=>x===document.activeElement));
    const record=async()=>await stage.db.prepare('SELECT title,version,request_id,slots FROM qcp_commits WHERE id=? ORDER BY version DESC LIMIT 1').bind(code).first();
@@ -496,10 +499,16 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    for(const [i,k]of ['A','B','C','D'].entries())await field('Alternativa '+k).fill('Valor '+(i+1));
    const key=field('Alternativa correta (obrigatória a cada revisão)');
    await key.selectOption('1');
+   assert.equal(await p.evaluate(()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true}))),false);
+   p.once('dialog',async d=>d.dismiss());await b(p,'Voltar às ferramentas').press('Enter');
+   assert.equal(await field('Título da questão autoral').inputValue(),authoredTitle);await panel.waitFor();
    let lost=false;stage.hold(async({u,result})=>{
     if(u.pathname.endsWith('/authoring/create')&&!lost){lost=true;assert.equal(result.status,200);throw Error('synthetic authored receipt lost');}
    });
    await b(form,'Salvar questão autoral').press('Enter');await wait('Autoria não confirmada. Confirme a mesma gravação.');
+   assert.equal(await p.evaluate(()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true}))),false);
+   p.once('dialog',async d=>d.dismiss());await b(p,'Voltar às ferramentas').press('Enter');
+   await b(panel,'Confirmar a mesma autoria').waitFor();
    stage.hold(null);await b(panel,'Confirmar a mesma autoria').press('Enter');await wait('Questão autoral salva · revisão 1.');
    assert.deepEqual(JSON.parse((await row()).slots),[]);
    assert.equal(await key.inputValue(),'');
