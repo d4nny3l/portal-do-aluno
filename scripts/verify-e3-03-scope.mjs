@@ -1,7 +1,7 @@
 // COR-E3-03: exact successor, with real immutable historical checkout evidence.
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import {readFileSync,mkdtempSync,rmSync,lstatSync} from 'node:fs';
+import {readFileSync,mkdtempSync,rmSync,lstatSync,readlinkSync,realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -59,7 +59,75 @@ export function verifyE303Matrix(matrix){
  }
  assert.deepEqual(after,before);return true;
 }
+
+const published='ee047bfe506ce3830199574765b743400b47e245';
+const audited='e9ad2b060b38da3388f0274069481f03e4dbee54';
+const publishedTree='49903f111734ae95764e120eb00ddedf153d88c4';
+const archivedGuard='8093476274a100213cfe38038c5d2bb0bfe214f8';
+// Freeze all permanent protected trees (including their historical test exceptions)
+// plus the nominal E3 paths. Only this checker can differ from the published tree.
+const publishedProtected=Object.freeze([...new Set([
+ ...Object.keys(pins),'plataforma/salta-visual/corretor.css','corretor/v2','laboratorio',
+ 'auth-worker','stats-worker','assessments-service','plataforma/corretor-v2.css',
+ 'plataforma/avaliacoes-biblioteca.css'
+])]);
+const publishedGit=(...args)=>execFileSync('git',['--no-replace-objects',...args],{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe'],maxBuffer:16_000_000});
+const recs=output=>output.split('\0').filter(Boolean);
+function onPublishedLineage(){
+ try{publishedGit('merge-base','--is-ancestor',published,'HEAD');return true}
+ catch(error){if(error.status===1)return false;throw error}
+}
+function verifyPublishedScope(){
+ const head=publishedGit('rev-parse','HEAD').trim();
+ assert.equal(publishedGit('rev-list','--parents','-n','1',published).trim(),[published,E303_BASE,audited].join(' '),'E303 exact published merge parents');
+ for(const revision of [published,audited]){
+  assert.equal(publishedGit('rev-parse',revision+'^{tree}').trim(),publishedTree,'E303 exact archived tree');
+  assert.equal(publishedGit('rev-parse',revision+':'+self).trim(),archivedGuard,'E303 exact archived guard');
+ }
+ const tree=(revision,paths)=>recs(publishedGit('ls-tree','-r','-z',revision,'--',...paths));
+ const baseline=tree(published,publishedProtected);
+ assert.deepEqual(tree(head,publishedProtected),baseline,'E303 published protected HEAD bytes or modes changed');
+ const current=[...baseline,...tree(head,[self])];
+ const indexExpected=current.map(entry=>{
+  const [metadata,path]=splitEntry(entry);
+  const [mode,kind,blob]=metadata.split(' ');
+  assert.equal(kind,'blob','E303 published protected path must be a tracked file: '+path);
+  return `${mode} ${blob} 0\t${path}`;
+ }).sort();
+ assert.equal(tree(head,[self]).length,1,'E303 published checker must be tracked');
+ const index=recs(publishedGit('ls-files','--stage','-z','--',...publishedProtected,self)).sort();
+ assert.deepEqual(index,indexExpected,'E303 published protected index bytes or modes changed');
+ // Keep historical Git cleanliness semantics: ignored dependency/build artifacts are not source.
+ assert.deepEqual(recs(publishedGit('ls-files','--others','--exclude-standard','-z','--',...publishedProtected,self)),[],'E303 published protected non-ignored untracked path');
+ const realRoot=realpathSync(root);
+ for(const entry of current){
+  const [metadata,path]=splitEntry(entry);
+  const [mode,,blob]=metadata.split(' ');
+  const file=join(root,path);
+  assert.equal(realpathSync(join(file,'..')),join(realRoot,path,'..'),'E303 published protected parent path changed: '+path);
+  const stat=lstatSync(file);
+  const actualMode=stat.isSymbolicLink()?'120000':(stat.isFile()?((stat.mode&0o100)?'100755':'100644'):null);
+  assert.equal(actualMode,mode,'E303 published protected worktree mode changed: '+path);
+  if(path===self)assert.equal(mode,'100644','E303 published checker mode changed');
+  const bytes=stat.isSymbolicLink()?readlinkSync(file,{encoding:'buffer'}):readFileSync(file);
+  const actualBlob=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+  assert.equal(actualBlob,blob,'E303 published protected worktree bytes changed: '+path);
+ }
+ verifyE303Matrix(JSON.parse(readFileSync(join(root,'assessments-service/dependencies.json'),'utf8')));
+ return true;
+}
+function splitEntry(entry){
+ const sep=entry.indexOf('\t');
+ return [entry.slice(0,sep),entry.slice(sep+1)];
+}
+function isPr180Event(){
+ if(process.env.GITHUB_EVENT_NAME!=='pull_request'&&process.env.GITHUB_EVENT_NAME!=='pull_request_target')return false;
+ const e=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
+ return e?.number===180||e?.pull_request?.number===180||e?.pull_request?.head?.ref==='codex/cor-e3-03';
+}
+
 export function verifyE303Scope(){
+ if(onPublishedLineage()&&!isPr180Event())return verifyPublishedScope();
  assert.ok(isE303(),'E303 authorized base ancestry');
  assert.equal(git('rev-parse',ciPredecessor+'^{tree}'),ciPredecessorTree,'E303 CI exact predecessor tree');
  assert.equal(git('rev-parse',ciPredecessor+':'+self),ciPredecessorGuard,'E303 CI exact predecessor guard');
