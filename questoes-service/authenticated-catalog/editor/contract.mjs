@@ -35,10 +35,10 @@ export function prepareQuestion(input,id,revision,{types=['multiple_choice','dis
    shape(input,['title','difficulty','content','resolution','sources','classifications','issues'],[],'questão.editor');
    const q=validateQuestion({...input,schema:'salta.questao.v1',id,revision,scope:'official',assessmentId:null,state:'draft',discipline:'matematica',assets:[]});
    const root=q.content, grouped=Object.hasOwn(root,'children');
-   const structured=typeof project==='function'&&(grouped||Object.hasOwn(root,'interpretation'));
+   const structured=typeof project==='function'&&(grouped||Object.hasOwn(root,'interpretation')||Object.hasOwn(root,'stimulus'));
    if(structured){
-     shape(root,['stem',grouped?'children':'response'],['interpretation'],'questão.conteúdo');
-     for(const child of root.children??[])shape(child,['id','stem','response'],['interpretation'],'questão.subitem');
+     shape(root,['stem',grouped?'children':'response'],['interpretation','stimulus'],'questão.conteúdo');
+     for(const child of root.children??[])shape(child,['id','stem','response'],['interpretation','stimulus'],'questão.subitem');
    }else shape(root,['stem','response'],[],'questão.conteúdo');
    const responseKinds=grouped?(root.children??[]).map(child=>child.response.kind):[root.response.kind];
    if(!responseKinds.every(kind=>types.includes(kind))||q.sources.length!==1||q.classifications.length!==1)
@@ -64,4 +64,9 @@ export function prepareQuestion(input,id,revision,{types=['multiple_choice','dis
    throw e;
  }
 }
-export function ready(q){if(publicationBlocks(q).length)deny(409,'publication_blocked');}
+export function ready(q){
+ // Review/publish D1 append remains the authority for exact stimulus readiness.
+ // Pre-0007 triggers reject all refs, and 0007 installs the replacement and witness gate atomically.
+ const liveRef=!!q.content.stimulus||q.content.children?.some(x=>!!x.stimulus);
+ if(publicationBlocks(q).some(x=>!liveRef||x!=='stimulus_unavailable_or_unlicensed'))deny(409,'publication_blocked');
+}

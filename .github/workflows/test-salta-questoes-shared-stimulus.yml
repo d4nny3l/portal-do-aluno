@@ -1,0 +1,62 @@
+name: SALTA Questões isolated authenticated shared stimulus
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [feat/salta-questoes-structured-wrappers]
+    paths:
+      - '.github/workflows/test-salta-questoes-shared-stimulus.yml'
+      - 'questoes-service/authenticated-catalog/formats/**'
+      - 'questoes-service/authenticated-catalog/editor/contract.mjs'
+      - 'docs/questoes/estimulo-compartilhado-autenticado.md'
+
+permissions:
+  contents: read
+
+jobs:
+  local-authenticated-stimulus:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/salta-questoes-shared-stimulus' &&
+      github.event.pull_request.base.ref == 'feat/salta-questoes-structured-wrappers' &&
+      github.event.pull_request.base.sha == '3113973228bf1c6fae79a9ed4f3a130fafb8cdd6'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Assert exact candidate ancestry and syntax
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git merge-base --is-ancestor 3113973228bf1c6fae79a9ed4f3a130fafb8cdd6 HEAD
+          node --check questoes-service/authenticated-catalog/formats/catalog-worker.mjs
+          node --check questoes-service/authenticated-catalog/formats/editor-worker.mjs
+          node --check questoes-service/authenticated-catalog/formats/stimulus-worker.mjs
+      - name: Existing pinned lab-only dependencies
+        run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+      - name: Actual local workerd and dedicated D1 with real local SALTA Auth
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/salta-formats-legacy" dad0480975dd94b6ecc76a9bca6cbb4c9fe83a96
+          test "$(git -C "$RUNNER_TEMP/salta-formats-legacy" rev-parse HEAD)" = "dad0480975dd94b6ecc76a9bca6cbb4c9fe83a96"
+          export SALTA_QUESTOES_LEGACY_TREE="$RUNNER_TEMP/salta-formats-legacy"
+          git worktree add --detach "$RUNNER_TEMP/salta-formats-predecessor-206" d11218ba7b4ad5bc58c483828d8b88262c9ab1b0
+          test "$(git -C "$RUNNER_TEMP/salta-formats-predecessor-206" rev-parse HEAD)" = "d11218ba7b4ad5bc58c483828d8b88262c9ab1b0"
+          export SALTA_QUESTOES_PREDECESSOR_206_TREE="$RUNNER_TEMP/salta-formats-predecessor-206"
+          NODE_PATH="$GITHUB_WORKSPACE/assessments-lab/node_modules" node --test "$SALTA_QUESTOES_PREDECESSOR_206_TREE/questoes-service/authenticated-catalog/formats/formats.integration.test.mjs"
+          git worktree add --detach "$RUNNER_TEMP/salta-formats-predecessor-207" 6b531882428a6068e613306b502a694ff657e5cc
+          test "$(git -C "$RUNNER_TEMP/salta-formats-predecessor-207" rev-parse HEAD)" = "6b531882428a6068e613306b502a694ff657e5cc"
+          export SALTA_QUESTOES_PREDECESSOR_207_TREE="$RUNNER_TEMP/salta-formats-predecessor-207"
+          git worktree add --detach "$RUNNER_TEMP/salta-formats-predecessor-208" 3113973228bf1c6fae79a9ed4f3a130fafb8cdd6
+          test "$(git -C "$RUNNER_TEMP/salta-formats-predecessor-208" rev-parse HEAD)" = "3113973228bf1c6fae79a9ed4f3a130fafb8cdd6"
+          export SALTA_QUESTOES_PREDECESSOR_208_TREE="$RUNNER_TEMP/salta-formats-predecessor-208"
+          NODE_PATH="$GITHUB_WORKSPACE/assessments-lab/node_modules" node --test "$SALTA_QUESTOES_PREDECESSOR_208_TREE/questoes-service/authenticated-catalog/formats/wrappers.integration.test.mjs"
+          node --test questoes-service/authenticated-catalog/{tests/worker.integration.test.mjs,composer/composer.integration.test.mjs,editor/editor.integration.test.mjs,formats/response-primitives.integration.test.mjs,formats/shared-stimulus.integration.test.mjs}

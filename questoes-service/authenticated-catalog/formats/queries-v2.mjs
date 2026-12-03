@@ -1,6 +1,7 @@
 import {scopeValues} from '../authority.mjs';
 import {summary,V1_KIND_SQL} from '../queries.mjs';
 import {PUBLISHED_KINDS} from './projection.mjs';
+import {usableStimuli} from './stimulus-read.mjs';
 
 const scopeSQL='v.institution_id=? AND v.class_id=? AND v.period_id=?';
 const joins=` JOIN qac_live l ON l.institution_id=v.institution_id AND l.class_id=v.class_id AND l.period_id=v.period_id AND l.id=v.id AND l.revision=v.revision AND l.state='active'
@@ -14,9 +15,9 @@ const lane="("+V1_KIND_SQL+" OR "+extendedSQL+")";
 const gate=`s.generation=? AND g.principal_id=? AND g.epoch=? AND g.enabled=1 AND g.expires_at>? AND a.epoch=? AND a.enabled=1 AND a.expires_at>?`;
 const gated=(actor,grant)=>[grant.generation,actor.id,grant.epoch,Date.now(),actor.epoch,Date.now()];
 const select='v.id,v.revision,v.title,v.stage,v.topic,v.difficulty,v.bncc';
-export async function searchV2(db,actor,scope,grant,query,after){
+export async function searchV2(db,actor,scope,grant,query,after,adopted=false){
  const indexed=['bncc','topic','stage','difficulty'].find(name=>query[name]!==null);
- const clauses=[scopeSQL,gate,lane,'v.id>?'], args=[...scopeValues(scope),...gated(actor,grant),after];
+ const clauses=[scopeSQL,gate,lane,usableStimuli(adopted),'v.id>?'], args=[...scopeValues(scope),...gated(actor,grant),after];
  for(const name of ['stage','topic','difficulty','bncc']){
    if(query[name]!==null){clauses.push('v.'+name+'=?');args.push(query[name]);}
  }
@@ -32,8 +33,8 @@ export async function searchV2(db,actor,scope,grant,query,after){
   .bind(...args,query.limit+1).all();
  return {items:results.slice(0,query.limit).map(r=>({...summary(r),kind:r.kind})),more:results.length>query.limit};
 }
-export function pinnedV2(db,actor,scope,grant,pin){
+export function pinnedV2(db,actor,scope,grant,pin,adopted=false){
  return db.prepare(`SELECT ${select},v.public_doc FROM qac_versions v${joins}
-    WHERE ${scopeSQL} AND ${gate} AND ${lane} AND v.id=? AND v.revision=? LIMIT 1`)
+    WHERE ${scopeSQL} AND ${gate} AND ${lane} AND ${usableStimuli(adopted)} AND v.id=? AND v.revision=? LIMIT 1`)
    .bind(...scopeValues(scope),...gated(actor,grant),pin.item,pin.revision).first();
 }
