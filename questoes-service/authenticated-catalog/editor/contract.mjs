@@ -46,7 +46,7 @@ export function prepareQuestion(input,id,revision){
    // Reuse the unchanged catalog's strict public adapter and reject what it can't faithfully represent.
    const publicDoc=JSON.stringify({kind:response.kind,stem:q.content.stem,
     choices:response.kind==='multiple_choice'?response.options.map(o=>({id:o.id,content:o.body})):[]});
-   if(typeof baserow.bncc!=='string'||!/^EF\\d{2}MA\\d{2}$/u.test(baserow.bncc))deny(400,'invalid_editorial_question');
+   if(typeof baserow.bncc!=='string'||!/^EF\d{2}MA\d{2}$/u.test(baserow.bncc))deny(400,'invalid_editorial_question');
    detail({...baserow,public_doc:publicDoc});
    const projection=JSON.stringify({title:q.title,stage:c.stage,topic:c.topic,difficulty:q.difficulty,bncc:c.curriculum[0].code,publicDoc});
    if(projection.length>16000)deny(400,'unsupported_editorial_shape');

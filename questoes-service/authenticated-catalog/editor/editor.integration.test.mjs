@@ -103,6 +103,8 @@ test('actual Auth, one explicit scope, canonical private draft and independently
  await fail(edit(ctx,teacher,'create',create),403,'editor_owner_required');
  await fail(edit(ctx,student,'create',create),403,'catalog_access_denied');
  await fail(edit(ctx,owner,'create',create,scopeA),403,'editor_scope_denied');
+ const wrongTaxonomy=fixture();wrongTaxonomy.classifications[0].curriculum[0].code='EM13MAT101';
+ await fail(edit(ctx,owner,'create',cmd(item,0,{question:wrongTaxonomy})),400,'invalid_editorial_question');
  assert.equal(await count(ctx),0);
  const first=await edit(ctx,owner,'create',create);
  assert.deepEqual(first,{status:200,body:{receipt:{id:item,version:1,action:'draft',revision:1,requestId:create.requestId}}});
