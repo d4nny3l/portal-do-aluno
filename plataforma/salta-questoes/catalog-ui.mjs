@@ -1,3 +1,4 @@
+import {mountDraftAuthor} from './draft-author-ui.mjs';
 // Local-only mounted view; loading this module on a deployed origin changes nothing.
 if(location.hostname==='127.0.0.1'&&location.protocol==='http:'&&location.pathname==='/__q2/catalogo'){
   void mount();
@@ -217,7 +218,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
  let tag='',draft=null,pending=null,waiting=false,ended=false,ready=false,resumeId=null,conflict=false;
  const dirty=new Map();
  const debounceMs=450;
- let timer=null,serial=0,deferred=null,toShared=false;
+ let timer=null,serial=0,deferred=null,toShared=false,authorUI=null;
  const status=(icon,text)=>withIcon($('status'),icon,text);
  const parseScore=raw=>{
    const value=raw.trim();
@@ -263,6 +264,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
    $('add').disabled=ended||conflict||selected.length===0||blocked;
    $('add-note').hidden=!draft||!blocked||ended;
    $('add-note').textContent=blocked?'Confira ou remova as revisões indisponíveis antes de adicionar.':'';
+   authorUI?.update(ended?null:draft);
  }
  function field(label,id,controlNode,action,slot=''){
    const field=element('div');field.className='q3-field';
@@ -358,8 +360,10 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
    if(!draft.slots.length){const empty=element('p');empty.className='q2-state';withIcon(empty,'circle-help','Nenhuma questão no rascunho.');body.append(empty);}
    const list=element('ol');list.setAttribute('aria-label','Ordem no rascunho');
    draft.slots.forEach((q,i)=>{
+     const authored=q.sourceKind==='authored';
      const li=element('li'),heading=element('strong',q.id+' · revisão '+q.revision);li.append(heading);
-     if(q.available)void request('detail',{id:q.id}).then(result=>{
+     if(authored){const badge=element('p');badge.className='q2-state';withIcon(badge,'file-check','Autoral · revisão fixada');li.append(badge);}
+     if(q.available)void request(authored?'author-read':'detail',authored?{draftId:draft.id,id:q.id,revision:q.revision,summary:true}:{id:q.id}).then(result=>{
        if(!ended&&heading.isConnected&&result.revision===q.revision&&result.title){
          heading.textContent=result.title+' · '+q.id+' · revisão '+q.revision;
        }
@@ -415,7 +419,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
      draft=next;resumeId=next.id;saveRef(next.id);pending=null;conflict=false;waiting=false;
      if(next.scoring.mode==='shared')toShared=false;
      if(p.field&&dirty.get(p.field.key)?.generation===p.field.generation)dirty.delete(p.field.key);
-     if(p.body.command?.type==='add')consume(p.body.command.refs);
+     if(p.body.command?.type==='add')consume(p.body.command.refs.filter(r=>r.sourceKind!=='authored'));
      const focus=document.activeElement, fieldFocused=currentFocus();
      const selectionStart=focus?.selectionStart, selectionEnd=focus?.selectionEnd;
      const recover=focus===document.body||focus===$('retry')||focus===$('add')||focus===$('create')||$('draft-body').contains(focus);
@@ -426,6 +430,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
      }
      if(dirty.size||deferred||toShared)announce();else status('check-circle','Salvo · revisão '+receipt.revision+'.');
      advance=true;
+     return receipt;
    }catch(e){
      if(ended)return;
      conflict=['draft_revision_conflict','draft_catalog_changed','draft_question_duplicate','draft_no_change','draft_history_empty','draft_capacity'].includes(e.message);
@@ -496,6 +501,10 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
  $('reload').addEventListener('click',()=>{if(draft)void readResume(draft.id,true);});
  for(const [id,icon,label] of [['create','plus','Criar rascunho'],['add','plus','Adicionar selecionadas ao rascunho'],
    ['retry','search','Tentar a mesma gravação'],['reload','x','Descartar edição local e recarregar']])withIcon($(id),icon,label);
+ const committed=()=>!!draft&&!ended&&!waiting&&!pending&&!conflict&&!dirty.size&&!deferred&&!toShared;
+ authorUI=mountDraftAuthor({root,element,withIcon,request,committed,
+   attach(ref,position){return committed()?write({type:'add',refs:[ref],position},{}):undefined;}
+ });
  return {
    sync:lock,
    boot(t){
