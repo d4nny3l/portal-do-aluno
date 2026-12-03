@@ -4,6 +4,15 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
     branches: [feat/salta-questoes-private-a4-preview]
+    paths:
+      - 'assessments-service/worker.mjs'
+      - 'assessments-service/native-persistence.mjs'
+      - 'assessments-service/migrations/0003_synthetic_native_first_issue.sql'
+      - 'assessments-service/native-first-issue.mjs'
+      - 'questoes-service/tests/fixtures/q4-native-issued-fixture.mjs'
+      - 'questoes-service/tests/q4-native-first-issue.integration.mjs'
+      - '.github/workflows/test-salta-questoes-native-first-issue.yml'
+      - 'docs/questoes/emissao-nativa-sintetica-selada.md'
 
 permissions:
   contents: read
