@@ -43,13 +43,21 @@ function motivo(cadastro, oficial, a, b) {
 const sameScope = (row, scope) => row?.instituicaoId === scope.instituicaoId &&
   row?.turmaId === scope.turmaId;
 const tituloNome = new Set(['nome', 'nome completo', 'nome do aluno', 'nome da aluna',
-  'nome do estudante', 'nome da estudante', 'aluno', 'aluna', 'estudante']);
-const tituloMatricula = new Set(['matricula', 'numero de matricula', 'n de matricula']);
+  'nome do estudante', 'nome da estudante', 'nome do discente', 'nome da discente',
+  'nome completo do discente', 'nome completo da discente', 'aluno', 'aluna', 'estudante', 'discente']);
+const tituloMatricula = new Set(['matricula', 'numero de matricula', 'numero da matricula',
+  'n de matricula', 'nº de matricula', 'nº da matricula']);
 const tituloChamada = new Set(['n', 'no', 'nº', 'numero', 'chamada', 'numero de chamada',
-  'n de chamada', 'nº de chamada']);
+  'numero da chamada', 'n de chamada', 'nº de chamada', 'nº da chamada']);
+const chaveRotulo = value => palavras(value).join(' ');
+
+function rotuloEstrutural(value) {
+  const chave = chaveRotulo(value);
+  return tituloNome.has(chave) || tituloMatricula.has(chave) || tituloChamada.has(chave);
+}
 
 function eCabecalho(linha) {
-  const colunas = linha.split(/[\t;,]/u).map(value => palavras(value).join(' '));
+  const colunas = linha.split(/[\t;,]/u).map(chaveRotulo);
   const [a, b, c] = colunas;
   if (colunas.length === 1) return tituloNome.has(a);
   if (colunas.length === 2) return (tituloMatricula.has(a) || tituloChamada.has(a)) && tituloNome.has(b);
@@ -86,6 +94,9 @@ export function lerListaOficial(colagem) {
     if (aceitaCabecalho) return [{ ...base, cabecalho: true }];
     if (cabecalho) return [{ ...base, erro: 'cabecalho-fora-da-primeira-linha' }];
     if (/[;,]/u.test(raw)) return [{ ...base, erro: 'separador-nao-suportado-use-tabulacao' }];
+    // Sem mapa de colunas, um rótulo conhecido em formato inesperado
+    // nunca pode ser usado como matrícula ou virar um novo estudante.
+    if (colunas.some(rotuloEstrutural)) return [{ ...base, erro: 'rotulo-de-coluna-sem-cabecalho-reconhecido' }];
     if (colunas.length === 2 && colunas[0] && nomeValido(colunas[1])) {
       return [{ linha, nome: colunas[1], matricula: colunas[0], chamada: null }];
     }
