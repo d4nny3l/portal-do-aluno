@@ -65,6 +65,10 @@ test('same populated native D1 adopts dual composer lanes without replacing old 
  const committed=await req(2,'save',scopeB,{...change,upgrade:true});
  assert.deepEqual(committed,[200,{receipt:{id:draft.id,requestId:change.requestId,version:3}}]);
  assert.deepEqual(await get(1),[409,{error:'draft_requires_v2'}]);
+ // Verify the D1 backstop independent of the application lane gate.
+ await assert.rejects(s.db.prepare(`INSERT INTO qcp_commits(owner_id,institution_id,class_id,period_id,id,version,request_id,fingerprint,title,slots)
+  SELECT owner_id,institution_id,class_id,period_id,id,4,?,fingerprint,title,'[]' FROM qcp_commits WHERE id=? AND version=3`)
+  .bind(randomUUID(),draft.id).run(),/invalid draft lane transition/u);
  assert.deepEqual(await req(1,'save',scopeB,{...change,requestId:randomUUID(),expectedVersion:3,slots:[legacy]}),[409,{error:'draft_requires_v2'}]);
  assert.deepEqual(await req(1,'save',scopeB,saved),replay);
  assert.deepEqual(await req(2,'save',scopeB,{...change,requestId:randomUUID(),upgrade:true}),[409,{error:'version_conflict'}]);
