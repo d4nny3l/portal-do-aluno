@@ -111,3 +111,80 @@ for(const name of names)test('catalogue controls, focus and access in '+name,asy
   assert.equal(requests.some(u=>!u.startsWith(f.origin+'/__q2/')),false);
  }finally{await browser?.close();await f.close();}
 });
+
+for(const name of names)test('private draft autosave, retry and resume in '+name,async()=>{
+ const f=await startFixture();let browser;
+ try{
+  const executablePath=name==='chromium'?process.env.SALTA_CHROMIUM_PATH:undefined;
+  browser=await pw[name].launch({headless:true,...(executablePath?{executablePath}:{})});
+  const page=await browser.newPage({viewport:{width:1240,height:930},reducedMotion:'reduce'});
+  const pageErrors=[], requests=[], addBodies=[];
+  page.on('pageerror',e=>pageErrors.push(String(e)));
+  page.on('request',req=>{
+   requests.push(req.url());
+   if(req.url().endsWith('/draft-apply')&&req.postDataJSON()?.command?.type==='add')addBodies.push(req.postDataJSON());
+  });
+  await page.goto(f.origin+fixturePath);
+  const draft=page.getByRole('region',{name:'Rascunho de avaliação'});
+  const saved=n=>page.getByText('Salvo · revisão '+n+'.',{exact:true}).waitFor();
+  const act=async(name,n)=>{await draft.getByRole('button',{name,exact:true}).click();await saved(n);};
+  await act('Criar rascunho',1);
+  for(const id of ['mat-01','mat-02'])await page.getByRole('button',{name:'Selecionar '+id,exact:true}).click();
+  f.loseNextDraftReceipt();
+  await draft.getByRole('button',{name:'Adicionar selecionadas ao rascunho'}).click();
+  await page.getByText('Não foi possível confirmar a gravação. A edição local foi mantida.').waitFor();
+  await page.getByRole('button',{name:'Remover mat-01',exact:true}).waitFor();
+  await act('Tentar a mesma gravação',2);
+  await page.getByText('Nenhuma questão selecionada.',{exact:true}).waitFor();
+  assert.equal(addBodies.length,2);assert.deepEqual(addBodies[0],addBodies[1]);
+  const title=draft.getByLabel('Título do rascunho');
+  await title.fill('Avaliação local');await title.press('Enter');await saved(3);
+  assert.equal(await title.inputValue(),'Avaliação local');
+  await act('Subir mat-02',4);
+  const list=draft.getByRole('list',{name:'Ordem no rascunho'});
+  assert.match(await list.getByRole('listitem').first().innerText(),/mat-02/);
+  assert.equal(await page.locator(':focus').getAttribute('aria-label'),'Descer mat-02');
+  const shared=draft.getByLabel('Pontos por questão');
+  await shared.fill('1,250');await shared.press('Enter');await saved(5);
+  await draft.getByText('Valor total: 2,5 pontos',{exact:true}).waitFor();
+  await draft.getByLabel('Pontuação',{exact:true}).selectOption('individual');await saved(6);
+  const own=draft.getByLabel('Pontos de mat-02');
+  await own.fill('0,75');await own.press('Enter');await saved(7);
+  await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
+  await act('Desfazer',8);await draft.getByText('Valor total: 2,5 pontos',{exact:true}).waitFor();
+  await act('Refazer',9);await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
+  if(screenshots)await page.screenshot({path:join(screenshots,name+'-draft-desktop.png'),fullPage:true,animations:'disabled'});
+  await page.reload();
+  await page.getByText('Rascunho retomado · revisão 9.',{exact:true}).waitFor();
+  assert.equal(await title.inputValue(),'Avaliação local');
+  assert.match(await list.getByRole('listitem').first().innerText(),/mat-02/);
+  const values=await page.evaluate(()=>Object.fromEntries(Object.entries(sessionStorage)));
+  const pointer=JSON.parse(values['salta.q3.fixture.current-ref.v1']);
+  assert.deepEqual(Object.keys(pointer).sort(),['id','tag']);assert.match(pointer.id,/^draft-/);
+  assert.equal(JSON.stringify(values).includes('Avaliação'),false);
+  const other=await browser.newPage();await other.goto(f.origin+fixturePath);
+  await other.getByRole('button',{name:'Criar rascunho'}).waitFor();
+  const otherStatus=await other.evaluate(async id=>{
+    const r=await fetch('/__q2/draft-read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+    return r.status;
+  },pointer.id);
+  assert.equal(otherStatus,404);await other.close();
+  await page.setViewportSize({width:360,height:850});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  if(screenshots)await page.screenshot({path:join(screenshots,name+'-draft-mobile.png'),fullPage:true,animations:'disabled'});
+  await page.getByRole('button',{name:'Selecionar mat-03'}).click();
+  f.hold('mat-03');await draft.getByRole('button',{name:'Adicionar selecionadas ao rascunho'}).click();
+  await page.getByText('Uma revisão ficou indisponível. A seleção não foi descartada.').waitFor();
+  await page.getByRole('button',{name:'Remover mat-03',exact:true}).waitFor();
+  await draft.getByRole('button',{name:'Descartar edição local e recarregar'}).click();
+  await page.getByText('Revisão indisponível.',{exact:true}).waitFor();
+  assert.equal(await list.getByRole('listitem').count(),2);
+  const search=page.getByRole('form',{name:'Pesquisar questões'});
+  f.expire();await search.getByRole('button',{name:'Buscar',exact:true}).click();
+  await page.getByText('Rascunho oculto: sessão encerrada.').waitFor();
+  assert.equal(await page.evaluate(()=>sessionStorage.length),0);
+  assert.equal(await title.count(),0);
+  assert.deepEqual(pageErrors,[]);
+  assert.equal(requests.some(u=>!u.startsWith(f.origin+'/__q2/')),false);
+ }finally{await browser?.close();await f.close();}
+});

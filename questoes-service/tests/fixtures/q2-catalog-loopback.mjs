@@ -6,6 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {pathToFileURL} from 'node:url';
 import {createLocalRepository,RepositoryError} from '../../repository.mjs';
 import {createLocalCatalog} from '../../catalog.mjs';
+import {createDraftRepository} from '../../draft-repository.mjs';
 import {ContractError} from '../../../plataforma/salta-questoes/core/contract.mjs';
 
 export const fixturePath='/__q2/catalogo';
@@ -21,7 +22,7 @@ const paths={
 };
 const scope={institutionId:'fixture-escola',classId:'fixture-turma',periodId:'fixture-periodo'};
 const owner={id:'fixture-owner',issuer:'fixture-auth',subject:'titular-local'};
-const routes=new Set(['/__q2/session','/__q2/search','/__q2/detail']);
+const routes=new Set(['/__q2/session','/__q2/search','/__q2/detail','/__q2/draft-create','/__q2/draft-read','/__q2/draft-apply']);
 const now=1740000000000, ttl=20*60*1000;
 const entries=[
  ['mat-01','Álgebra: equação do primeiro grau','equacoes','media','Resolva a equação 2x + 3 = 11.'],
@@ -70,16 +71,18 @@ export async function startFixture({clock=Date.now}={}){
  const db=new DatabaseSync(':memory:');
  db.exec(file('../../migrations/0001_questions_local.sql').toString('utf8'));
  db.exec(file('../../migrations/0002_questions_media_local.sql').toString('utf8'));
+ db.exec(file('../../migrations/0003_assessment_drafts_local.sql').toString('utf8'));
  const sessions=new Map(), key=randomBytes(32), grants=[{...scope,enabled:true,epoch:1,expiresAt:now+100000}];
- let deny=false,failSearch=false;
+ let deny=false,failSearch=false,loseDraft=false;
  const claims=(cred)=>{
    const base={enabled:true,epoch:1,expiresAt:now+100000,grants};
    if(cred===owner)return {...owner,...base,role:'owner'};
    if(typeof cred!=='string'||!sessions.has(cred)||sessions.get(cred).exp<=clock()||deny)return null;
-   return {...base,id:'fixture-teacher',issuer:owner.issuer,subject:'docente-local',role:'teacher'};
+   const {tag}=sessions.get(cred);
+   return {...base,id:'teacher-'+tag,issuer:owner.issuer,subject:'subject-'+tag,role:'teacher'};
  };
  const opts={db,owner,resolvePrincipal:claims,clock:()=>now,mediaMode:true};
- const repo=createLocalRepository(opts),cat=createLocalCatalog({...opts,cursorKey:key});
+ const repo=createLocalRepository(opts),cat=createLocalCatalog({...opts,cursorKey:key}),drafts=createDraftRepository({...opts,cursorKey:key});
  for(const [id,...rest] of entries){
    repo.saveQuestion(owner,{requestId:'save-'+id,expectedHead:0,question:body(id,...rest)});
    if(id==='mat-10')continue;
@@ -123,6 +126,20 @@ export async function startFixture({clock=Date.now}={}){
      if(failSearch){failSearch=false;return send(res,503,{error:'fixture_retry'});}
      return send(res,200,cat.search(cred,{...input,scope,limit:3}));
    }
+   if(target==='/__q2/draft-read'){
+     if(!strictKeys(input,['id']))return send(res,400,{error:'draft_input_invalid'});
+     return send(res,200,drafts.getDraft(cred,{...input,scope}));
+   }
+   if(target==='/__q2/draft-create'||target==='/__q2/draft-apply'){
+     const create=target.endsWith('create');
+     if(!strictKeys(input,create?['requestId']:['id','requestId','expectedRevision','command']))
+       return send(res,400,{error:'draft_input_invalid'});
+     const receipt=create?drafts.createDraft(cred,{...input,scope}):drafts.apply(cred,{...input,scope});
+     if(loseDraft){loseDraft=false;return send(res,503,{error:'fixture_lost_receipt'});}
+     // A replay acknowledges that specific transaction, never pretends it is current.
+     const draft=drafts.getDraft(cred,{id:receipt.id,scope});
+     return send(res,200,{receipt,draft});
+   }
    if(!strictKeys(input,['id'])||typeof input.id!=='string')return send(res,400,{error:'catalog_query_invalid'});
    const q=cat.getQuestion(cred,{scope,id:input.id,showAnswers:false});
    if(!q)return send(res,404,{error:'question_absent'});
@@ -139,6 +156,7 @@ export async function startFixture({clock=Date.now}={}){
    origin:`http://127.0.0.1:${server.address().port}`,
    expire(){deny=true;},
    failNextSearch(){failSearch=true;},
+   loseNextDraftReceipt(){loseDraft=true;},
    hold(id){return repo.suspend(owner,{requestId:'fixture-hold-'+id,id,revision:1,expectedEpoch:1,state:'held'});},
    close(){return new Promise((resolve,reject)=>server.close(err=>{db.close();if(err)reject(err);else resolve();}));}
  };
