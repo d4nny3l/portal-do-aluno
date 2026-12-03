@@ -557,3 +557,45 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
   }
  });
 }
+
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
+ test(engine+' opens exact private history and confirms a lost clone only once',async t=>{
+  const browser=await browsers[engine].launch();t.after(()=>browser.close());
+  const stage=await startApp({enabled:true,optIn:true,composerV2:true,draftRecovery:true,privateAuthoring:true,draftHistory:true});t.after(()=>stage.close());
+  for(const width of [1360,360]){
+   const {c,p,errors}=await opened(browser,stage,'teacher-b',width);await activate(p);
+   const panel=p.getByRole('region',{name:'Histórico deste rascunho'});
+   assert.equal(await panel.count(),0);
+   const source='Avaliação original '+width;
+   await p.getByLabel('Título do novo rascunho',{exact:true}).fill(source);
+   await b(p,'Criar rascunho').press('Enter');await draft(p,'Salvo · versão 1');
+   const sourceId=await p.locator('#qapp-code').textContent();
+   await show(p,'outra instituição','Equações de outra instituição');
+   await b(p,'Adicionar ao rascunho').press('Enter');
+   await draft(p,'Salvo · versão 2');
+   await b(panel,'Ver versões salvas').press('Enter');await b(panel,'Versão 2').press('Enter');
+   await panel.getByText('Não é possível duplicar: há referências cuja procedência não foi comprovada.',{exact:true}).waitFor();
+   assert.equal(await b(panel,'Duplicar versão 2').count(),0);
+   await b(panel,'Ver versões salvas').press('Enter');await b(panel,'Versão 1').press('Enter');
+   await panel.getByText('O rascunho aberto não foi alterado.',{exact:true}).waitFor();
+   assert.equal(await p.locator('#qapp-code').textContent(),sourceId);
+   await panel.getByLabel('Título da cópia').fill('Nova avaliação '+width);
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+   if(output)await capture(p,join(output,engine+'-'+width+'-historico-privado.png'));
+   let dropped=false;
+   stage.hold(async({u,result})=>{
+    if(u.pathname.endsWith('/history/clone')&&!dropped){dropped=true;assert.equal(result.status,200);throw Error('synthetic clone receipt lost');}
+   });
+   p.once('dialog',async d=>d.accept());await b(panel,'Duplicar versão 1').press('Enter');
+   await b(panel,'Confirmar a mesma duplicação').waitFor();
+   assert.equal(await p.evaluate(()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true}))),false);
+   stage.hold(null);await b(panel,'Confirmar a mesma duplicação').press('Enter');
+   await draft(p,'Cópia confirmada na versão 1.');
+   assert.notEqual(await p.locator('#qapp-code').textContent(),sourceId);
+   assert.equal((await stage.db.prepare('SELECT COUNT(*) AS n FROM qcp_commits WHERE title=?').bind('Nova avaliação '+width).first()).n,1);
+   assert.equal((await stage.db.prepare('SELECT title FROM qcp_commits WHERE id=?').bind(sourceId).first()).title,source);
+   await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
+   assert.equal(await panel.count(),0);assert.deepEqual(errors,[]);await c.close();
+  }
+ });
+}

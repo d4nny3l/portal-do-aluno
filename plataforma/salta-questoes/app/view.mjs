@@ -26,6 +26,7 @@ export function markup(host){
  '<div id="qapp-auto-result" hidden><h5 id="qapp-auto-result-heading" tabindex="-1">Prévia da seleção</h5><ul id="qapp-auto-counts"></ul><ol id="qapp-auto-items"></ol>'+
  '<button type="button" class="qapp-primary" id="qapp-auto-apply" hidden>Aplicar seleção ao rascunho</button></div>'+
  '<button type="button" class="qapp-secondary" id="qapp-auto-retry" hidden>Confirmar a mesma aplicação</button></section>'+
+ '<section id="qapp-history" class="qapp-history" aria-labelledby="qapp-history-heading" hidden><h4 id="qapp-history-heading">Histórico deste rascunho</h4><div id="qapp-history-panel"></div></section>'+
  '<section id="qapp-author" class="qapp-author" aria-labelledby="qapp-author-heading" hidden><h4 id="qapp-author-heading" tabindex="-1">Questões autorais deste rascunho</h4><div id="qapp-author-panel"></div></section>'+
  '<form id="qapp-create"><label for="qapp-new-title">Título do novo rascunho</label><input id="qapp-new-title" maxlength="120" required><button type="submit" class="qapp-primary">Criar rascunho</button></form>'+
  '<form id="qapp-reopen"><label for="qapp-code-input">Código do rascunho</label><input id="qapp-code-input" maxlength="36" autocomplete="off" required><button class="qapp-secondary">Reabrir rascunho</button></form>'+

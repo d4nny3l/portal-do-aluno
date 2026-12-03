@@ -255,5 +255,15 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery,private
    status('Salvo · versão '+receipt.version);
    if(draftRecovery()&&!document.hidden)void loadList();
  }
- return {reset,attach,mayAttach,controls,sync,suspend,featureChanged,resetList,authorHeader,authorContext,attachAuthor,sharedPoints,featureAuthoringOff,baseForAssembly,lockAssembly,unlockAssembly,confirmAssembly,hasWork:()=>dirty||!!pending||!!assemblyLock,isWaiting:()=>waiting&&!pending?.automatic};
+ async function confirmClone(receipt,lease,signal){
+   const here=scope(),ticket=mark;
+   if(!here||assemblyLock!==lease)throw Error('history_context');
+   const latest=await getDraft(here,receipt.id,signal);
+   if(ticket!==mark||assemblyLock!==lease||scope()!==here||document.hidden)throw Error('history_context');
+   if(latest?.version!==receipt.version)throw Object.assign(Error('history_newer_head'),{status:409});
+   accepted(latest,receipt.id,composerV2()||privateAuthoring());
+   status('Cópia confirmada na versão '+latest.version+'.');
+   if(draftRecovery()&&!document.hidden)void loadList();
+ }
+ return {confirmClone,reset,attach,mayAttach,controls,sync,suspend,featureChanged,resetList,authorHeader,authorContext,attachAuthor,sharedPoints,featureAuthoringOff,baseForAssembly,lockAssembly,unlockAssembly,confirmAssembly,hasWork:()=>dirty||!!pending||!!assemblyLock,isWaiting:()=>waiting&&!pending?.automatic};
 }
