@@ -3,11 +3,12 @@ import {hasLanes} from '../composer/eligibility-v2.mjs';
 import {hasMixed} from '../composer/journal.mjs';
 import {enabled as authoringOn} from '../authoring/worker.mjs';
 import {uuid,integer} from '../authoring/contract.mjs';
-import {simulateVersions,VersionPlanError} from '../../../plataforma/salta-questoes/core/version-plan.mjs';
+import {enabled as technicalPreviewOn} from '../a4/worker.mjs';
+import {compilePlan,readExactRecipe} from './read-recipe.mjs';
 import {config,normalize,saveCommand} from './contract.mjs';
 import {readSnapshot} from './snapshot.mjs';
-import {context,publicPlan} from './projection.mjs';
-import {recipesEnabled,publicMeta,receipt,item,list,appendRecipe,minimal,algo} from './recipe-journal.mjs';
+import {context} from './projection.mjs';
+import {recipesEnabled,publicMeta,receipt,item,list,appendRecipe,minimal} from './recipe-journal.mjs';
 import {hash,sign,unsign,TTL} from '../assembly/proposal.mjs';
 export async function enabled(env,db){
  return env.QUESTOES_VERSION_PREVIEW_ENABLED==='true'&&env.QUESTOES_COMPOSER_ENABLED==='true'&&
@@ -17,12 +18,7 @@ const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:
  'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin, Cookie',
  'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'Referrer-Policy':'no-referrer'}});
 const prefix='/questoes/v1/versions/', tag='salta.qvp.intent.v1';
-async function planned(snapshot,input,features){
- let result;
- try{result=simulateVersions({snapshot,...input,allowAuthored:features.mixed,includeKeys:false});}
- catch(e){if(e instanceof VersionPlanError)deny(409,e.code);throw e;}
- return publicPlan(snapshot,result);
-}
+const planned=(snapshot,input,features)=>compilePlan(snapshot,input,features).plan;
 const sealed=async(k,tag,value)=>(await sign(k,[tag,value])).split('.')[1];
 async function handle(req,env){
  const u=new URL(req.url),op=u.pathname.startsWith(prefix)?u.pathname.slice(prefix.length):'';
@@ -66,14 +62,10 @@ async function handle(req,env){
   const row=await item(db,a,s,g,id);if(!row){await fresh();deny(404,'recipe_not_found');}
   const meta=publicMeta(row);
   try{
-   if(row.algorithm!==algo)deny(409,'recipe_algorithm_unavailable');
-   const read=await readSnapshot(db,a,s,g,row.draft_id,row.draft_version,features,{historical:true});
-   if(await hash(read.snapshot)!==row.canonical_hash||JSON.stringify(read.seal)!==row.sealed)deny(409,'recipe_snapshot_changed');
-   const configuration=normalize(JSON.parse(row.config));
-   const plan=await planned(read.snapshot,configuration,features);
-   if(await hash(minimal(plan))!==row.order_hash||JSON.stringify(minimal(plan))!==row.ordering)deny(409,'recipe_order_changed');
+   const read=await readExactRecipe(db,a,s,g,row,features),{configuration,plan}=read;
+   const technicalA4=await technicalPreviewOn(env,db);
    await fresh(true);await read.finalCheck();
-   return json({recipe:meta,available:true,configuration,plan});
+   return json({recipe:meta,available:true,configuration,plan,...(technicalA4?{technicalA4:true}:{})});
   }catch(e){
    if(!(e instanceof CatalogFault)||![404,409].includes(e.status))throw e;
    await fresh();return json({recipe:meta,available:false});

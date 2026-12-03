@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {join} from 'node:path';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {startApp,legacyOrigin} from './shell-loopback.mjs';
 import {scopeB} from '../../tests/synthetic.mjs';
 import {cases,extras} from '../../formats/staging/synthetic.mjs';
@@ -715,6 +716,153 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    }
    await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
    assert.equal(await panel.count(),0);assert.deepEqual(errors,[]);await c.close();
+  }
+ });
+}
+
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
+ test(engine+' measures the saved B recipe in actual A4 on screen with no printable release',async t=>{
+  const browser=await browsers[engine].launch();t.after(()=>browser.close());
+  const stage=await startApp({enabled:true,optIn:true,composerV2:true,versionPreview:true,versionRecipes:true,technicalA4:true,
+   populatedA4:true,privateAuthoring:true});t.after(()=>stage.close());
+  const fixture=await stage.seedA4Recipe();
+  for(const width of [1360,360]){
+   const {c,p,errors,requests}=await opened(browser,stage,'teacher-b',width);await activate(p);
+   await p.getByLabel('Código do rascunho',{exact:true}).fill(fixture.draftId);
+   await b(p,'Reabrir rascunho').press('Enter');await draft(p,'Versão 2 reaberta.');
+   const panel=p.getByRole('region',{name:'Versões A, B e C'});
+   await b(panel,'Ver configurações salvas').press('Enter');
+   await panel.getByRole('button',{name:/Abrir configuração · versão 2 ·/u}).press('Enter');
+   const open=b(panel,'Prévia A4 técnica da versão B');
+   await p.evaluate(()=>{
+    window.qaA4Provisional=[];
+    const observed=new MutationObserver(records=>{for(const rec of records)for(const node of rec.addedNodes)
+     if(node instanceof HTMLElement&&node.matches('.qapp-a4-paper'))window.qaA4Provisional.push({
+      hidden:getComputedStyle(node).visibility==='hidden', inert:node.inert, aria:node.getAttribute('aria-hidden')
+     });});
+    observed.observe(document.querySelector('.qapp-a4-output'),{childList:true});
+   });
+   await open.press('Enter');
+   const preview=p.getByRole('region',{name:'Prévia A4 técnica · versão B'});
+   const output=preview.getByRole('region',{name:'Folhas técnicas A4 na tela'});
+   const terminal=preview;
+   await p.waitForFunction(()=>['ready','rejected'].includes(document.querySelector('.qapp-a4')?.dataset.state),null,{timeout:12000});
+   assert.equal(await terminal.getAttribute('data-state'),'ready',await terminal.getByRole('status').textContent());
+   await output.locator('.qapp-a4-paper').first().waitFor();
+   await preview.getByText('2 folhas medidas. Não é prova de impressão.',{exact:true}).waitFor();
+   assert.deepEqual(await p.evaluate(()=>window.qaA4Provisional),[{hidden:true,inert:true,aria:'true'},{hidden:true,inert:true,aria:'true'}]);
+   const measured=await output.evaluate(n=>{
+    const all=[...n.querySelectorAll('.qapp-a4-paper')],one=all[0],blocks=[...n.querySelectorAll('.qapp-a4-block')];
+    const size=one.getBoundingClientRect(),sample=blocks[0],style=getComputedStyle(sample),marker=sample.querySelector('li strong');
+    return {pages:all.length,cols:all.map(p=>p.querySelectorAll('.qapp-a4-column').length),footers:all.map(p=>p.querySelector('footer').textContent),
+     waterfront:all.map(p=>p.querySelector('.qapp-a4-watermark').textContent),w:size.width,h:size.height,
+     first:one.querySelector('.card-header')?.parentElement.textContent,secondHeader:!!all[1].querySelector('.card-header'),
+     rounded:parseFloat(style.borderTopLeftRadius),font:style.fontFamily,fontsize:style.fontSize,weight:getComputedStyle(marker).fontWeight,
+     headerText:[...one.querySelectorAll('svg.qapp-a4-header text')].map(n=>({
+       text:n.textContent,stroke:getComputedStyle(n).stroke,fill:getComputedStyle(n).fill,size:n.getBoundingClientRect().height
+      })),
+     headerShapes:[...one.querySelectorAll('svg.qapp-a4-header :is(rect,line)[stroke]')].map(n=>[n.getAttribute('stroke'),getComputedStyle(n).stroke]),
+     option:marker.textContent,options:marker.parentElement.textContent,order:blocks.map(p=>p.dataset.slot),
+     lines:blocks.filter(p=>p.querySelector('.qapp-a4-response')).map(p=>p.querySelectorAll('.qapp-a4-rule').length)};
+   });
+   assert.equal(measured.pages,2);assert.deepEqual(measured.cols,[2,2]);assert.deepEqual(measured.footers,['1','2']);
+   assert(measured.waterfront.every(x=>x==='Prova técnica — fonte de ensaio; não imprimir'));
+   assert(Math.abs(measured.w-210*96/25.4)<1&&Math.abs(measured.h-297*96/25.4)<1);
+   assert.match(measured.first,/NOME:/u);assert.equal(measured.secondHeader,false);assert(measured.rounded>=5);
+   assert(measured.headerText.some(x=>x.text==='Avaliação técnica SALTA'));
+   assert(measured.headerText.some(x=>x.text==='NOME:'));
+   assert(measured.headerText.every(x=>x.stroke==='none'&&x.fill!=='none'&&x.size>=6),JSON.stringify(measured.headerText));
+   assert(measured.headerShapes.some(([attr,computed])=>attr!=='none'&&computed!=='none'),JSON.stringify(measured.headerShapes));
+   async function anchorSheet(){
+    await preview.getByRole('heading',{name:'Prévia A4 técnica · versão B',exact:true})
+      .evaluate(n=>{n.scrollIntoView({block:'start',behavior:'instant'});window.scrollBy({top:-85,behavior:'instant'});});
+    await p.waitForFunction(()=>{
+      const node=document.querySelector('.qapp-a4-paper'),head=document.querySelector('#qapp-a4-heading');
+      const r=node?.getBoundingClientRect(),h=head?.getBoundingClientRect();
+      return !!r&&!!h&&h.top>=35&&h.top<250&&r.top>h.top&&r.top<Math.min(460,innerHeight/2);
+    },null,{timeout:6000});
+   }
+   if(width===1360){
+    await anchorSheet();
+    const actual=output.locator('svg.qapp-a4-header text').filter({hasText:/^Avaliação técnica SALTA$/u});
+    const viewportFrame=()=>actual.evaluate(n=>({bounds:n.getBoundingClientRect().toJSON(),
+     scrollX,scrollY,width:innerWidth,height:innerHeight,dpr:devicePixelRatio}));
+    const frame=await viewportFrame(),{bounds}=frame;
+    assert(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=width&&bounds.y+bounds.height<=900,JSON.stringify(bounds));
+    const captured=await p.screenshot();
+    assert.deepEqual(await viewportFrame(),frame,'Native viewport and SVG text coordinates remain stable across screenshot');
+    const ink=await p.evaluate(async ({url,box})=>{
+     const picture=new Image();picture.src=url;await picture.decode();
+     const scaleX=picture.width/innerWidth,scaleY=picture.height/innerHeight;
+     const x=Math.floor(box.x*scaleX),y=Math.floor(box.y*scaleY);
+     const w=Math.ceil((box.x+box.width)*scaleX)-x,h=Math.ceil((box.y+box.height)*scaleY)-y;
+     const c=document.createElement('canvas');c.width=w;c.height=h;
+     const ctx=c.getContext('2d');ctx.drawImage(picture,x,y,w,h,0,0,w,h);
+     const pixels=ctx.getImageData(0,0,c.width,c.height).data;let dark=0,total=0;const columns=new Set();
+     for(let i=0;i<pixels.length;i+=4){total++;if(pixels[i]<115&&pixels[i+1]<115&&pixels[i+2]<115){dark++;columns.add((i/4)%c.width);}}
+     return {part:dark/total,columns:columns.size,width:c.width,height:c.height};
+    },{url:'data:image/png;base64,'+captured.toString('base64'),box:bounds});
+    const readable=ink.width>100&&ink.height>=8&&ink.part>.03&&ink.part<.66&&ink.columns<ink.width;
+    if(!readable&&process.env.SALTA_A4_FAILURE_CAPTURES){
+     const folder=process.env.SALTA_A4_FAILURE_CAPTURES,stem=engine+'-'+width+'-a4-header-failure';
+     const evidence=await actual.evaluate(async (title,url)=>{
+      const paper=title.closest('.qapp-a4-paper'),header=title.closest('svg'),name=[...header.querySelectorAll('text')].find(n=>n.textContent==='NOME:');
+      const info=n=>{const r=n.getBoundingClientRect(),s=getComputedStyle(n);
+       return {x:r.x,y:r.y,width:r.width,height:r.height,fill:s.fill,stroke:s.stroke,opacity:s.opacity,visibility:s.visibility};};
+      const titleBox=info(title),paperBox=info(paper),pic=new Image();pic.src=url;await pic.decode();
+      const canvas=document.createElement('canvas');canvas.width=pic.width;canvas.height=pic.height;
+      const ctx=canvas.getContext('2d');ctx.drawImage(pic,0,0);
+      const sx=pic.width/innerWidth,sy=pic.height/innerHeight,area=(x,y,w,h)=>{
+       const left=Math.max(0,Math.floor(x*sx)),top=Math.max(0,Math.floor(y*sy));
+       const wpx=Math.min(canvas.width-left,Math.ceil(w*sx)),hpx=Math.min(canvas.height-top,Math.ceil(h*sy));
+       const raw=ctx.getImageData(left,top,wpx,hpx).data;let count=0;
+       for(let i=0;i<raw.length;i+=4)if(raw[i]<115&&raw[i+1]<115&&raw[i+2]<115)count++;
+       return {left,top,wpx,hpx,count};
+      };
+      return {viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio,scrollX,scrollY},frame:{width:pic.width,height:pic.height},
+       title:titleBox,name:name&&info(name),header:info(header),paper:paperBox,
+       adjacent:area(titleBox.x-8,titleBox.y-28,titleBox.width+16,titleBox.height+56)};
+     },'data:image/png;base64,'+captured.toString('base64'));
+     await mkdir(folder,{recursive:true});
+     await writeFile(join(folder,stem+'.png'),captured);
+     await writeFile(join(folder,stem+'.json'),JSON.stringify({ink,bounds,...evidence},null,2));
+    }
+    assert(readable,JSON.stringify(ink));
+   }
+   assert.equal(measured.fontsize,'12px');assert.match(measured.font,/Liberation Serif/u);assert.equal(measured.weight,'700');
+   assert.equal(measured.option,'a)');assert.equal(measured.options,'a) Dois');assert.deepEqual(measured.lines,[30,30,30]);
+   assert.deepEqual(measured.order,fixture.ordered.map(x=>x.slotId));
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+   assert.equal(await output.getByRole('button',{name:/imprimir|baixar|emitir/iu}).count(),0);
+   assert.equal(requests.some(url=>/a4\/(?:download|print|emit)/u.test(new URL(url).pathname)),false);
+   if(width===360)await preview.getByText('Role a folha para o lado para ver a segunda coluna.',{exact:true}).waitFor();
+   await p.emulateMedia({media:'print'});await output.waitFor({state:'hidden'});
+   await p.emulateMedia({media:'screen'});await output.waitFor();
+   const pan=await output.evaluate(n=>[n.clientWidth,n.scrollWidth,n.getAttribute('tabindex')]);
+   assert.equal(pan[2],'0');
+   if(width===1360)assert(pan[0]>=measured.w-1&&pan[1]<=pan[0]+1,JSON.stringify(pan));
+   else assert(pan[1]>pan[0]+60,JSON.stringify(pan));
+   if(process.env.SALTA_QUESTOES_STAGE_CAPTURES){
+    const folder=process.env.SALTA_QUESTOES_STAGE_CAPTURES;
+    await capture(p,join(folder,engine+'-'+width+'-a4-tecnica.png'));
+    await anchorSheet();
+    if(width===360){
+      assert(await preview.getByText('Role a folha para o lado para ver a segunda coluna.',{exact:true}).evaluate(n=>{
+       const r=n.getBoundingClientRect();return r.top>=0&&r.bottom<innerHeight;
+      }));
+    }
+    await p.screenshot({path:join(folder,engine+'-'+width+'-a4-tecnica-viewport.png')});
+   }
+   if(width===360){
+    const forced=await p.addStyleTag({content:'.qapp-a4-paper .qapp-a4-block{padding-bottom:22mm!important}'});
+    await open.press('Enter');
+    await preview.getByText('A segunda medição encontrou corte ou sobreposição. A prévia não foi exibida.',{exact:true}).waitFor();
+    assert.equal(await output.locator('.qapp-a4-paper').count(),0);
+    assert((await p.evaluate(()=>window.qaA4Provisional)).every(x=>x.hidden&&x.inert&&x.aria==='true'));
+    await forced.evaluate(n=>n.remove());
+   }
+   await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
+   assert.equal(await output.count(),0);assert.deepEqual(errors,[]);await c.close();
   }
  });
 }

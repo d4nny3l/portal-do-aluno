@@ -6,10 +6,10 @@ import {readFile,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {seedSyntheticCatalog} from '../../tests/synthetic.mjs';
-import {publishFixtures} from '../../formats/staging/synthetic.mjs';
+import {seedSyntheticCatalog,scopeB} from '../../tests/synthetic.mjs';
+import {publishFixtures,cases} from '../../formats/staging/synthetic.mjs';
 import {seedMedia} from '../../formats/media/staging/fixture.mjs';
 
 const require=createRequire(new URL('../../../../assessments-lab/package.json',import.meta.url));
@@ -30,7 +30,7 @@ const allowfiles={
 };
 const mime={css:'text/css; charset=utf-8',mjs:'text/javascript; charset=utf-8',woff2:'font/woff2',svg:'image/svg+xml'};
 const options={format:'esm',bundle:true,write:false,platform:'browser',target:'es2022'};
-export async function startApp({enabled=false,optIn=false,baseline=false,composerV2=false,populatedUpgrade=false,draftRecovery=false,populatedRecovery=false,teacherReferences=false,populatedReferences=false,automaticAssembly=false,populatedAssembly=false,privateAuthoring=false,populatedAuthoring=false,draftHistory=false,populatedHistory=false,versionPreview=false,populatedVersions=false,versionRecipes=false,populatedRecipes=false}={}){
+export async function startApp({enabled=false,optIn=false,baseline=false,composerV2=false,populatedUpgrade=false,draftRecovery=false,populatedRecovery=false,teacherReferences=false,populatedReferences=false,automaticAssembly=false,populatedAssembly=false,privateAuthoring=false,populatedAuthoring=false,draftHistory=false,populatedHistory=false,versionPreview=false,populatedVersions=false,versionRecipes=false,populatedRecipes=false,technicalA4=false,populatedA4=false,a4Binding=true}={}){
  const dir=await mkdtemp(join(tmpdir(),'salta-app-native-'));let server,mf,origin,on=enabled===true,hold=null,media=null,laneOn=composerV2,recoveryOn=draftRecovery,refsOn=teacherReferences,autoOn=automaticAssembly,authorOn=privateAuthoring;
  const pending=new Map(),calls=[];
  const close=async()=>{
@@ -41,6 +41,10 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
    const bundles=await Promise.all(['../worker.mjs','../../formats/editor-worker.mjs','../../formats/stimulus-worker.mjs',
      '../../../../plataforma/salta-questoes/app/bootstrap.mjs'].map(f=>build({...options,entryPoints:[path(f)]}).then(r=>r.outputFiles[0].text)));
    const [app,editor,stimulus,web]=bundles;
+   const a4Engine=technicalA4&&a4Binding?(await build({...options,external:['node:crypto'],
+      entryPoints:[path('../../a4/engine.mjs')]})).outputFiles[0].text:null;
+   const oldA4App=populatedA4?(await build({...options,entryPoints:[join(process.env.SALTA_A4_ARCHIVED_TREE,
+      'questoes-service/authenticated-catalog/app/worker.mjs')]})).outputFiles[0].text:null;
    const nativeComposer=[await build({...options,entryPoints:[path('../../composer/worker.mjs')]}).then(r=>r.outputFiles[0].text)];
    if(populatedRecipes||populatedVersions||populatedHistory||populatedAuthoring||populatedAssembly||populatedReferences||populatedRecovery||populatedUpgrade)nativeComposer.push(await build({...options,entryPoints:[join(populatedRecipes?process.env.SALTA_RECIPES_ARCHIVED_TREE:populatedVersions?process.env.SALTA_VERSIONS_ARCHIVED_TREE:populatedHistory?process.env.SALTA_HISTORY_ARCHIVED_TREE:populatedAuthoring?process.env.SALTA_AUTHOR_ARCHIVED_TREE:populatedAssembly?process.env.SALTA_AUTO_ARCHIVED_TREE:populatedReferences?process.env.SALTA_REFS_ARCHIVED_TREE:populatedRecovery?process.env.SALTA_RECOVERY_ARCHIVED_TREE:process.env.SALTA_COMPOSER_ARCHIVED_TREE,'questoes-service/authenticated-catalog/composer/worker.mjs')]}).then(r=>r.outputFiles[0].text));
    const cert=join(dir,'fixture.pem'),key=join(dir,'fixture.key');
@@ -83,7 +87,8 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
    origin='https://127.0.0.1:'+server.address().port;
    const common={modules:true,compatibilityDate:'2026-10-01',serviceBindings:{QUESTOES_AUTH:'auth'},d1Databases:{QUESTOES_CATALOG_DB:'unified-app-synthetic-only'},
     r2Buckets:{QUESTOES_PRIVATE_PNG:'unified-app-private-synthetic-only'}};
-   const flags={QUESTOES_APP_ORIGIN:origin,QUESTOES_ADMITTED_ORIGIN:virtual,QUESTOES_APP_ENABLED:'true',QUESTOES_APP_CONTINUITY_KEY:salt(),
+   if(a4Engine)common.serviceBindings.QUESTOES_A4_ENGINE='a4-engine';
+   const flags={QUESTOES_A4_TECHNICAL_ENABLED:String(technicalA4),QUESTOES_A4_TECHNICAL_KEY:salt(),QUESTOES_APP_ORIGIN:origin,QUESTOES_ADMITTED_ORIGIN:virtual,QUESTOES_APP_ENABLED:'true',QUESTOES_APP_CONTINUITY_KEY:salt(),
     QUESTOES_VERSION_RECIPES_ENABLED:String(versionRecipes),QUESTOES_VERSION_RECIPE_KEY:salt(),QUESTOES_VERSION_PREVIEW_ENABLED:String(versionPreview),QUESTOES_HISTORY_ENABLED:String(draftHistory),QUESTOES_AUTHORING_ENABLED:'true',QUESTOES_ASSEMBLY_ENABLED:'true',QUESTOES_ASSEMBLY_KEY:salt(),QUESTOES_TEACHER_REFERENCES_ENABLED:'true',QUESTOES_DRAFT_RECOVERY_ENABLED:'true',QUESTOES_COMPOSER_V2_ENABLED:'true',QUESTOES_READ_ONLY_ENABLED:'true',QUESTOES_FORMATS_CATALOG_ENABLED:'true',QUESTOES_COMPOSER_ENABLED:'true',QUESTOES_CURSOR_SIGNING_SECRET:salt(),
     QUESTOES_SYNTHETIC_MEDIA_ENABLED:'true',QUESTOES_SYNTHETIC_STIMULUS_ENABLED:'true',QUESTOES_SYNTHETIC_EDITOR_ENABLED:'true',QUESTOES_FORMATS_EDITOR_ENABLED:'true',
     QUESTOES_EDITOR_PRINCIPAL_ID:'fixture-mapped-owner',QUESTOES_EDITOR_SCOPE:'inst-sul/turma-comum/periodo-um'};
@@ -96,9 +101,9 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
     QUESTOES_TEACHER_REFERENCES_ENABLED:String(m[2]==='1'),QUESTOES_ASSEMBLY_ENABLED:String(m[3]==='1'),QUESTOES_AUTHORING_ENABLED:String(m[4]==='1')}}));
    const opts=convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[{
     name:'fixture-router',modules:true,compatibilityDate:'2026-10-01',
-    script:"export default {fetch(r,e){const p=new URL(r.url).pathname,enable=(name)=>r.headers.has('X-Fixture-'+name+'-Off')?'0':'1',m=enable('Composer')+enable('Recovery')+enable('Refs')+enable('Auto')+enable('Author');return (p.startsWith('/questoes/v2/editor/')?e.EDITOR:p.startsWith('/questoes/v2/stimulus/')?e.STIMULUS:p.startsWith('/questoes/v1/composer/')||p.startsWith('/questoes/v2/composer/')?r.headers.has('X-Fixture-Archived')?e.ARCHIVED:m[0]==='0'?e.COMPOSER_OFF:m[1]==='0'?e.COMPOSER_NO_RECOVERY:e.COMPOSER:r.headers.has('X-Fixture-Off')?e.OFF:e['APP_'+m]).fetch(r);}}",
-    serviceBindings:{EDITOR:'editor',STIMULUS:'stimulus',OFF:'off',COMPOSER:'composer',COMPOSER_OFF:'composer-off',ARCHIVED:'archived',COMPOSER_NO_RECOVERY:'composer-no-recovery',...appServices}
-   },...appWorkers,{...common,name:'off',script:app,bindings:{...flags,QUESTOES_APP_ENABLED:'false'}},
+    script:"export default {fetch(r,e){const p=new URL(r.url).pathname,enable=(name)=>r.headers.has('X-Fixture-'+name+'-Off')?'0':'1',m=enable('Composer')+enable('Recovery')+enable('Refs')+enable('Auto')+enable('Author');return (r.headers.has('X-Fixture-A4-Archive')&&e.A4_ARCHIVE?e.A4_ARCHIVE:p.startsWith('/questoes/v2/editor/')?e.EDITOR:p.startsWith('/questoes/v2/stimulus/')?e.STIMULUS:p.startsWith('/questoes/v1/composer/')||p.startsWith('/questoes/v2/composer/')?r.headers.has('X-Fixture-Archived')?e.ARCHIVED:m[0]==='0'?e.COMPOSER_OFF:m[1]==='0'?e.COMPOSER_NO_RECOVERY:e.COMPOSER:r.headers.has('X-Fixture-Off')?e.OFF:e['APP_'+m]).fetch(r);}}",
+    serviceBindings:{EDITOR:'editor',STIMULUS:'stimulus',OFF:'off',COMPOSER:'composer',COMPOSER_OFF:'composer-off',ARCHIVED:'archived',COMPOSER_NO_RECOVERY:'composer-no-recovery',...(oldA4App?{A4_ARCHIVE:'a4-archive'}:{}),...appServices}
+   },...appWorkers,...(a4Engine?[{name:'a4-engine',script:a4Engine,modules:true,compatibilityDate:'2026-10-01',compatibilityFlags:['nodejs_compat'],bindings:{SALTA_A4_PRIVATE_PROFILE:'salta-a4-technical-demo-v1'}}]:[]),...(oldA4App?[{...common,name:'a4-archive',script:oldA4App,bindings:flags}]:[]),{...common,name:'off',script:app,bindings:{...flags,QUESTOES_APP_ENABLED:'false'}},
    {...common,name:'composer',script:nativeComposer[0],bindings:flags},
    {...common,name:'composer-off',script:nativeComposer[0],bindings:{...flags,QUESTOES_COMPOSER_V2_ENABLED:'false'}},
    {...common,name:'composer-no-recovery',script:nativeComposer[0],bindings:{...flags,QUESTOES_DRAFT_RECOVERY_ENABLED:'false'}},
@@ -148,6 +153,42 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
    };
    if(!baseline){await publishFixtures({db,actor,request:req});media=await seedMedia({db,objects,actor,request:req});}
    return {origin,pageUrl:origin+filePage,close,db,calls:()=>calls.slice(),enable:v=>{on=v===true;},hold:fn=>{hold=fn;},...media,
+    async seedA4Recipe({unsupported=false}={}){
+     if(!technicalA4)throw Error('no A4 fixture');
+     const cookie='__Host-salta_session='+await newToken('teacher-b'),archived=oldA4App?{'X-Fixture-A4-Archive':'1'}:{};
+     async function send(path,params,body,continuity){
+      const url=origin+'/salta-questoes/api/'+path+(params?'?'+new URLSearchParams(params):'');
+      const r=await mf.dispatchFetch(url,{method:body?'POST':'GET',headers:{Cookie:cookie,Origin:origin,...archived,
+       ...(continuity?{'X-Salta-Continuity':continuity}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+      const data=await r.json();assert.equal(r.status,200,JSON.stringify(data));return data;
+     }
+     const {continuity}=await send('capability');
+     const go=(path,params,body)=>send(path,{...scopeB,...params},body,continuity);
+     const d={id:randomUUID(),requestId:randomUUID(),expectedVersion:0,title:'Rascunho técnico A4',slots:[]};
+     await go('draft/create',null,d);
+     const mc={kind:'multiple_choice',options:['Alternativa vermelha','Alternativa azul','Alternativa verde','Alternativa amarela'],correct:2};
+     const essay={kind:'discursive',expected:'NÃO EXPOR A RESPOSTA A4',criteria:['NÃO EXPOR A RUBRICA A4'],space:{kind:unsupported?'box':'lines',amount:30}};
+     const official={slotId:randomUUID(),questionId:cases[0].id,sourceKind:'official',revision:1,pointsMills:1250};
+     const slots=[official];
+     for(const [i,response] of [mc,mc,essay,essay,essay].entries()){
+       const id=randomUUID();
+       await go('authoring/create',null,{draftId:d.id,expectedDraftVersion:1,id,expectedRevision:0,requestId:randomUUID(),
+         item:{title:'Item autoral sintético '+(i+1),stem:'Mostre como resolveu a questão '+(i+1)+' usando a relação dada.',math:'20% e x<y>0',response}});
+       slots.push({slotId:randomUUID(),questionId:id,sourceKind:'authored',revision:1,pointsMills:2000+i*125});
+     }
+     await go('authoring/save',null,{...d,requestId:randomUUID(),expectedVersion:1,slots,promote:true,upgrade:false});
+     const modes={A:'original',B:'both',C:'alternatives'},fixedSlots=[{slotId:official.slotId,position:1}],
+       optionLocks=[{slotId:official.slotId,childId:null,optionId:'op-a',position:1}];
+     let preview;
+     for(let i=0;i<12;i++){
+      preview=await go('versions/preview',{id:d.id,version:2},{seed:'prova técnica '+i,modes,fixedSlots,optionLocks});
+      if(preview.versions[1].items.some((x,j)=>x.slotId!==slots[j].slotId))break;
+     }
+     assert(preview.versions[1].items.some((x,j)=>x.slotId!==slots[j].slotId));
+     const recipeId=randomUUID();
+     await go('versions/save-recipe',null,{id:recipeId,requestId:randomUUID(),proposal:preview.proposal});
+     return {recipeId,draftId:d.id,slots,ordered:preview.versions[1].items};
+    },
     token:newToken,applyRecipes,recipeKey:flags.QUESTOES_VERSION_RECIPE_KEY,applyAuthoring,authoringEnable:v=>{if(v&&!privateAuthoring)throw Error('not provisioned');authorOn=v===true;},assemblyKey:flags.QUESTOES_ASSEMBLY_KEY,assemblyEnable:v=>{if(v&&!automaticAssembly)throw Error('not provisioned');autoOn=v===true;},applyLane,applyRecovery,applyRefs,referencesEnable:v=>{refsOn=v===true;},recoveryEnable:v=>{recoveryOn=v===true;},composerEnable:v=>{laneOn=v===true;},
     editor:(verb,body,scope)=>req('/editor/'+verb,actor,scope,body),
     nativeComposer:(version,verb,cookie,params,body,{archived=false,enabled=true,recovery=true}={})=>{
