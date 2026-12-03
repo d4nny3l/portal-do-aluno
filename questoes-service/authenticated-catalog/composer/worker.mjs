@@ -80,6 +80,7 @@ async function handle(request,env){
    await fresh();
    const row=await latest(db,actor,scope,grant,id,{migrated,extended});
    if(!row)deny(404,'draft_not_found');
+   if(row.slot_schema===2)deny(409,'draft_requires_authored');
    if(!extended&&row.lane===2)deny(409,'draft_requires_v2');
    const active=JSON.parse(row.availability);
    const slots=JSON.parse(row.slots).map(slot=>({...slot,availability:active[slot.slotId]===1?'active':'unavailable'}));
@@ -94,10 +95,11 @@ async function handle(request,env){
  // If logout or entitlement loss overlaps commit, never return a receipt to the now-denied session.
  await fresh();
  if(result.receipt){
-   if(result.receipt.lane!==lane||result.receipt.fingerprint!==command.fingerprint)deny(409,'request_conflict');
+   if(result.receipt.slot_schema!==1||result.receipt.lane!==lane||result.receipt.fingerprint!==command.fingerprint)deny(409,'request_conflict');
    return reply({receipt:{id:result.receipt.id,version:result.receipt.version,requestId:result.receipt.request_id}});
  }
  if(route!=='create'&&!result.version)deny(404,'draft_not_found');
+ if(result.slotSchema===2)deny(409,'draft_requires_authored');
  if(!extended&&result.lane===2)deny(409,'draft_requires_v2');
  if(result.version!==command.expectedVersion||result.lane!==from)deny(409,'version_conflict');
  deny(409,route==='create'?'draft_capacity':'inactive_reference');

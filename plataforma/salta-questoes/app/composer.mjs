@@ -7,7 +7,7 @@ function mills(v){
  return n>0&&n<=1000000?n:null;
 }
 const format=n=>(n/1000).toLocaleString('pt-BR',{useGrouping:false,maximumFractionDigits:3});
-export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
+export function composer({ui,api,scope,onChange,composerV2,draftRecovery,privateAuthoring,canLeaveAuthor}){
  let model=null,dirty=false,pending=null,waiting=false,mark=0,edit=0,conflict=false,blockedEdit=null,controller=null,listRun=0,listAbort=null,listScope=null,pages=[null],page=0,next=null,assemblyLock=null;
  const scheduler=autosave({ready:()=>!!scope()&&!assemblyLock&&!document.hidden&&draftRecovery()&&!!model&&dirty&&!waiting&&!pending&&!conflict&&blockedEdit!==edit,submit:()=>void save(null,true)});
  const status=t=>spellStatus(ui('draft-status'),t);
@@ -19,7 +19,7 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
    ui('title').disabled=editingBlocked||!model;ui('save').disabled=blocked||!model||!dirty||conflict||!!assemblyLock||((model.lane===2||model.slots.some(s=>s.attachment==='text-v2'))&&!composerV2());
    ui('discard').hidden=!dirty||!model||!!pending;ui('discard').disabled=waiting;
    ui('retry').hidden=!pending||waiting;
-   ui('retry').disabled=!scope()||(pending?.automatic&&!draftRecovery())||(pending?.path.startsWith('draft-v2')&&!composerV2());
+   ui('retry').disabled=!scope()||(pending?.path.startsWith('authoring/')&&!privateAuthoring())||(pending?.automatic&&!draftRecovery())||(pending?.path.startsWith('draft-v2')&&!composerV2());
    for(const button of ui('draft-list').querySelectorAll('button'))button.disabled=blocked;
    onChange();
  }
@@ -37,7 +37,7 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
  function rows(focus=null){
    ui('slots').replaceChildren();
    for(const [i,x]of model?.slots.entries()??[]){
-     const li=make('li'),s=make('p','Questão '+(i+1)+' · '+x.questionId+' · revisão '+x.revision,'qapp-help');
+     const li=make('li'),s=make('p',(x.sourceKind==='authored'?'Questão autoral ':'Questão ')+(i+1)+' · '+(x.label??x.questionId)+' · revisão '+x.revision,'qapp-help');
      li.append(s);
      if(x.availability==='unavailable')li.append(make('p','Revisão indisponível. Remova este vínculo para salvar.','qapp-help'));
      const label=make('label','Pontos da questão '+(i+1)),input=make('input');input.id='qapp-point-'+x.slotId;label.htmlFor=input.id;
@@ -55,23 +55,27 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
  function accepted(d,id,extended){
    if(d?.id!==id||!Number.isSafeInteger(d.version)||(extended&&![1,2].includes(d.lane))||typeof d.title!=='string'||!Array.isArray(d.slots)||d.slots.length>24||
        !d.slots.every(s=>uuid.test(s.slotId)&&typeof s.questionId==='string'&&Number.isSafeInteger(s.revision)&&Number.isSafeInteger(s.pointsMills)&&['available','unavailable','active'].includes(s.availability)))throw Error('draft_protocol');
-   model={...d,lane:extended?d.lane:1,slots:d.slots.map(s=>({...s,raw:format(s.pointsMills)}))};ui('draft').hidden=false;
+   model={...d,lane:extended?d.lane:1,slotSchema:d.slotSchema??1,slots:d.slots.map(s=>({...s,raw:format(s.pointsMills)}))};ui('draft').hidden=false;
    ui('title').value=model.title;ui('code').textContent=model.id;ui('code-input').value=model.id;
    dirty=false;conflict=false;blockedEdit=null;scheduler.cancel();rows();
  }
+ async function getDraft(here,id,signal){
+   if(privateAuthoring())return (await api('authoring/draft',{params:{...here,draftId:id},signal})).draft;
+   return (await api(composerV2()?'draft-v2':'draft',{params:{...here,id},signal})).draft;
+ }
  async function reopen(code,trigger){
-   if(!scope()||waiting||pending)return;
+   if(!scope()||waiting||pending||code!==model?.id&&!canLeaveAuthor())return;
    if(!uuid.test(code)){status('Informe o código do rascunho.');return;}
    const ticket=mark,here=scope(),focus=focusLease(trigger);waiting=true;scheduler.cancel();controls();status('Abrindo rascunho…');
    try{
-     const extended=composerV2();
-     const r=await api(extended?'draft-v2':'draft',{params:{...here,id:code}});
-     if(ticket===mark){accepted(r.draft,code,extended);status('Versão '+model.version+' reaberta.');if(focus.owns())focusIn(ui('composer'));}
-   }catch(e){if(ticket===mark)status(e.message==='draft_requires_v2'?'Este rascunho requer o acesso aos formatos ampliados.':e.status===404?'Rascunho não encontrado neste escopo.':'Não foi possível reabrir este rascunho.');}
+     const extended=composerV2()||privateAuthoring();
+     const r=await getDraft(here,code);
+     if(ticket===mark){accepted(r,code,extended);status('Versão '+model.version+' reaberta.');if(focus.owns())focusIn(ui('composer'));}
+   }catch(e){if(ticket===mark)status(e.message==='draft_requires_authored'?'Este rascunho requer autoria privada.':e.message==='draft_requires_v2'?'Este rascunho requer o acesso aos formatos ampliados.':e.status===404?'Rascunho não encontrado neste escopo.':'Não foi possível reabrir este rascunho.');}
    finally{focus.close();if(ticket===mark){waiting=false;controls();}}
  }
  async function transmit(trigger){
-   if(waiting||!pending||!scope()||(pending.path.startsWith('draft-v2')&&!composerV2())||(pending.automatic&&(!draftRecovery()||document.hidden)))return;
+   if(waiting||!pending||!scope()||(pending.path.startsWith('authoring/')&&!privateAuthoring())||(pending.path.startsWith('draft-v2')&&!composerV2())||(pending.automatic&&(!draftRecovery()||document.hidden)))return;
    const ticket=mark,x=pending,here=scope(),focus=focusLease(trigger);waiting=true;scheduler.cancel();const own=new AbortController();controller=own;controls();status(x.automatic?'Salvando…':'Confirmando gravação…');
    try{
      const r=await api(x.path,{params:here,body:x.body,signal:own.signal});
@@ -82,18 +86,18 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
        const d=await api('draft',{params:{...here,id:receipt.id}});if(ticket!==mark)return;
        accepted(d.draft,receipt.id,false);ui('new-title').value='';
      }else if(x.automatic){
-       const result=await api(x.path.startsWith('draft-v2')?'draft-v2':'draft',{params:{...here,id:receipt.id},signal:own.signal});
+       const validated=await getDraft(here,receipt.id,own.signal);
        if(ticket!==mark)return;
-       const validated=result.draft;
        if(validated?.id!==receipt.id||!Number.isSafeInteger(validated.version))throw Error('draft_protocol');
        if(validated.version>receipt.version)throw Object.assign(Error('version_conflict'),{status:409});
-       const stored=validated.slots?.map(({slotId,questionId,revision,pointsMills})=>({slotId,questionId,revision,pointsMills}));
+       const stored=validated.slots?.map(({slotId,questionId,revision,pointsMills,sourceKind})=>({slotId,...(sourceKind?{sourceKind}:{}),questionId,revision,pointsMills}));
        if(validated.version!==receipt.version||validated.title!==x.body.title||JSON.stringify(stored)!==JSON.stringify(x.body.slots))throw Error('draft_protocol');
        model.version=receipt.version;
        if(x.edit===edit){dirty=false;for(const [i,s]of model.slots.entries())s.pointsMills=x.body.slots[i].pointsMills;}
      }else{
-       model.version=receipt.version;if(x.path==='draft-v2/save')model.lane=2;model.title=x.body.title;ui('title').value=model.title;
-       for(const [i,s]of model.slots.entries()){s.pointsMills=x.body.slots[i].pointsMills;s.raw=format(s.pointsMills);}
+       model.version=receipt.version;if(x.path.startsWith('authoring/')){model.lane=r.lane;model.slotSchema=2;}
+       else if(x.path==='draft-v2/save')model.lane=2;model.title=x.body.title;ui('title').value=model.title;
+       for(const [i,s]of model.slots.entries()){s.pointsMills=x.body.slots[i].pointsMills;s.raw=format(s.pointsMills);if(x.path.startsWith('authoring/'))s.sourceKind=x.body.slots[i].sourceKind;s.authoredPending=false;}
        dirty=false;rows();
      }
      pending=null;status(dirty?'Alterações não salvas.':'Salvo · versão '+receipt.version);
@@ -122,7 +126,7 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
    }
  }
  ui('create').addEventListener('submit',e=>{
-   e.preventDefault();if(!scope()||waiting||pending||dirty||assemblyLock)return;
+   e.preventDefault();if(!scope()||waiting||pending||dirty||assemblyLock||!canLeaveAuthor())return;
    const title=ui('new-title').value.normalize('NFC').trim();if(!title){status('Informe o título do rascunho.');return;}
    pending=immutableOperation('draft/create',{id:crypto.randomUUID(),requestId:crypto.randomUUID(),expectedVersion:0,title,slots:[]},edit);void transmit(e.submitter);
  });
@@ -133,20 +137,23 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
  function save(trigger,automatic){
    if(!scope()||waiting||pending||!model||!dirty||conflict||(automatic&&(!draftRecovery()||document.hidden)))return;
    const title=ui('title').value.normalize('NFC').trim();if(!title||[...title].length>120||/[\p{Cc}\p{Cf}\p{Cs}]/u.test(title)){blockedEdit=edit;status('Informe um título válido. As alterações não foram salvas.');if(!automatic)focusIn(ui('title'));return;}
-   const slots=[];
+   const slots=[],mixed=model.slotSchema===2||model.slots.some(s=>s.sourceKind==='authored'),promote=mixed&&model.slotSchema!==2;
+   if(mixed&&!privateAuthoring()){blockedEdit=edit;status('A autoria privada está indisponível.');return;}
+   if(automatic&&model.slots.some(s=>s.authoredPending)){blockedEdit=edit;status('Confirme a inclusão ou a troca de revisão no botão Salvar rascunho.');return;}
    for(const s of model.slots){
      if(s.availability==='unavailable'){blockedEdit=edit;status('Remova a revisão indisponível antes de salvar.');return;}
      const pts=mills(s.raw);
      if(pts===null){const field=document.getElementById('qapp-point-'+s.slotId);field.setAttribute('aria-invalid','true');blockedEdit=edit;if(!automatic)focusIn(field);
        status('Informe de 0,001 a 1.000 pontos, com até três casas decimais.');return;}
-     slots.push({slotId:s.slotId,questionId:s.questionId,revision:s.revision,pointsMills:pts});
+     slots.push({slotId:s.slotId,...(mixed?{sourceKind:s.sourceKind??'official'}:{}),questionId:s.questionId,revision:s.revision,pointsMills:pts});
    }
    const upgrade=model.lane===1&&model.slots.some(s=>s.attachment==='text-v2'),extended=upgrade||model.lane===2;
    if(extended&&!composerV2()){blockedEdit=edit;status('Os formatos ampliados estão indisponíveis. Suas alterações foram mantidas.');return;}
    if(upgrade&&automatic){blockedEdit=edit;status('Confirme no botão Salvar rascunho para usar formatos ampliados.');return;}
+   if(promote&&!confirm('Salvar a revisão autoral neste rascunho? Ele passará a exigir autoria privada.'))return;
    if(upgrade&&!confirm('Salvar com formatos ampliados? Este rascunho deixará de abrir no modo anterior.'))return;
-   const root=extended?'draft-v2':'draft';
-   pending=immutableOperation(root+'/'+(automatic?'autosave':'save'),{id:model.id,requestId:crypto.randomUUID(),expectedVersion:model.version,title,slots,...(extended?{upgrade}:{})},edit,automatic);
+   const root=mixed?'authoring':extended?'draft-v2':'draft';
+   pending=immutableOperation(root+'/'+(automatic?'autosave':'save'),{id:model.id,requestId:crypto.randomUUID(),expectedVersion:model.version,title,slots,...(mixed?{promote,upgrade}:extended?{upgrade}:{})},edit,automatic);
    void transmit(trigger);
  }
  ui('save').addEventListener('click',()=>save(ui('save'),false));
@@ -214,8 +221,24 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
    if(!scope()){scheduler.cancel();resetList();}else scheduler.schedule();
  }
  function baseForAssembly(){
-   return scope()&&model&&!dirty&&!pending&&!waiting&&!conflict?{id:model.id,version:model.version,lane:model.lane}:null;
+   return scope()&&model&&model.slotSchema!==2&&!dirty&&!pending&&!waiting&&!conflict?{id:model.id,version:model.version,lane:model.lane}:null;
  }
+ function authorHeader(){return scope()&&model?{id:model.id,version:model.version,slotSchema:model.slotSchema}:null;}
+ function authorContext(){return scope()&&model&&!dirty&&!pending&&!waiting&&!conflict&&!assemblyLock?{id:model.id,version:model.version,slots:model.slots.map(({sourceKind,questionId,revision})=>({sourceKind,questionId,revision}))}:null;}
+ function attachAuthor(item){
+   if(!privateAuthoring()||!model||!scope()||waiting||pending||assemblyLock||conflict)return false;
+   const current=model.slots.find(s=>s.sourceKind==='authored'&&s.questionId===item.id);
+   if(current){if(current.revision===item.revision)return false;current.revision=item.revision;current.label=item.title;current.authoredPending=true;
+    modified();rows(current.slotId);return true;}
+   if(model.slots.length>=24)return false;
+   const slotId=crypto.randomUUID();model.slots.push({slotId,sourceKind:'authored',questionId:item.id,revision:item.revision,label:item.title,raw:'1',availability:'active',authoredPending:true});
+   modified();rows(slotId);return true;
+ }
+ function sharedPoints(raw){
+   if(!model||!scope()||!model.slots.length||pending||waiting||assemblyLock||conflict||mills(raw)===null)return false;
+   for(const s of model.slots)s.raw=raw;modified();rows();return true;
+ }
+ function featureAuthoringOff(){if(model?.slotSchema===2||model?.slots.some(s=>s.sourceKind==='authored')||pending?.path.startsWith('authoring/'))reset();}
  function lockAssembly(expected){
    const b=baseForAssembly();
    if(assemblyLock||!b||b.id!==expected.id||b.version!==expected.version||b.lane!==expected.lane)return null;
@@ -231,5 +254,5 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
    status('Salvo · versão '+receipt.version);
    if(draftRecovery()&&!document.hidden)void loadList();
  }
- return {reset,attach,mayAttach,controls,sync,suspend,featureChanged,resetList,baseForAssembly,lockAssembly,unlockAssembly,confirmAssembly,hasWork:()=>dirty||!!pending||!!assemblyLock,isWaiting:()=>waiting&&!pending?.automatic};
+ return {reset,attach,mayAttach,controls,sync,suspend,featureChanged,resetList,authorHeader,authorContext,attachAuthor,sharedPoints,featureAuthoringOff,baseForAssembly,lockAssembly,unlockAssembly,confirmAssembly,hasWork:()=>dirty||!!pending||!!assemblyLock,isWaiting:()=>waiting&&!pending?.automatic};
 }

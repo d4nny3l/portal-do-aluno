@@ -58,6 +58,7 @@ async function route(req,env){
    await fresh(true);
    const row=await latest(db,a,scope,g,c.draftId,{migrated,extended});
    if(!row)deny(404,'draft_not_found');
+   if(row.slot_schema===2)deny(409,'assembly_mixed_draft_unsupported');
    if(row.lane===2&&!extended)deny(409,'draft_requires_v2');
    if(row.version!==c.version)deny(409,'version_conflict');
    const slots=activeDraft(row);
@@ -92,6 +93,7 @@ async function route(req,env){
  if(p.target===2&&!extended)deny(409,'draft_requires_v2');
  if(p.generation!==g.generation)deny(409,'assembly_catalog_changed');
  const row=await latest(db,a,scope,g,c.id,{migrated,extended});
+ if(row?.slot_schema===2)deny(409,'assembly_mixed_draft_unsupported');
  if(!row||row.version!==c.expectedVersion||row.lane!==p.baseLane||await hash([row.title,row.slots])!==p.baseHash)deny(409,'version_conflict');
  const old=activeDraft(row),slots=[...old,...p.added];
  if(slots.length>24||new Set(slots.map(s=>s.slotId)).size!==slots.length||

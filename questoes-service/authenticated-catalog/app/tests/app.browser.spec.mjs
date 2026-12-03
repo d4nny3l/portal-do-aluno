@@ -474,3 +474,77 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
   }
  });
 }
+
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
+ test(engine+' authenticated private authoring keeps exact versions in the existing draft and never replays saved correctness',async t=>{
+  const browser=await browsers[engine].launch();t.after(()=>browser.close());
+  const stage=await startApp({enabled:true,optIn:true,composerV2:true,privateAuthoring:true});t.after(()=>stage.close());
+  for(const width of [1360,360]){
+   const {c,p,errors}=await opened(browser,stage,'teacher-b',width);await activate(p);
+   const panel=p.getByRole('region',{name:'Questões autorais deste rascunho'}),field=label=>panel.getByLabel(label,{exact:true});
+   const form=panel.getByRole('form',{name:'Editar questão autoral'}),wait=text=>panel.getByRole('status').getByText(text,{exact:true}).waitFor();
+   assert.equal(await panel.count(),0);
+   await p.getByLabel('Título do novo rascunho',{exact:true}).fill('Autoria dentro da avaliação '+width);
+   await b(p,'Criar rascunho').press('Enter');await draft(p,'Salvo · versão 1');
+   const id=await p.locator('#qapp-code').textContent();
+   const row=()=>stage.db.prepare('SELECT slots,version FROM qcp_commits WHERE id=? ORDER BY version DESC LIMIT 1').bind(id).first();
+   await b(panel,'Nova questão autoral').press('Enter');
+   await field('Título da questão autoral').fill('Equação autoral '+width);
+   const authoredTitle='Equação autoral '+width;
+   await field('Enunciado autoral').fill('Calcule a expressão indicada.');
+   await field('Expressão matemática simples').fill('20% e x<y>0');
+   for(const [i,k]of ['A','B','C','D'].entries())await field('Alternativa '+k).fill('Valor '+(i+1));
+   const key=field('Alternativa correta (obrigatória a cada revisão)');
+   await key.selectOption('1');
+   let lost=false;stage.hold(async({u,result})=>{
+    if(u.pathname.endsWith('/authoring/create')&&!lost){lost=true;assert.equal(result.status,200);throw Error('synthetic authored receipt lost');}
+   });
+   await b(form,'Salvar questão autoral').press('Enter');await wait('Autoria não confirmada. Confirme a mesma gravação.');
+   stage.hold(null);await b(panel,'Confirmar a mesma autoria').press('Enter');await wait('Questão autoral salva · revisão 1.');
+   assert.deepEqual(JSON.parse((await row()).slots),[]);
+   assert.equal(await key.inputValue(),'');
+   await b(panel,'Anexar revisão autoral').press('Enter');
+   p.once('dialog',async d=>d.accept());await b(p,'Salvar rascunho').press('Enter');await draft(p,'Salvo · versão 2');
+   assert.equal(JSON.parse((await row()).slots)[0].sourceKind,'authored');
+   await b(panel,'Abrir revisão autoral').press('Enter');
+   await wait('Revisão aberta. Informe novamente a chave ou os critérios para salvar outra revisão.');
+   assert.equal(await key.inputValue(),'');assert.match(await field('Expressão matemática simples').inputValue(),/x < y > 0/u);
+   await b(form,'Salvar questão autoral').press('Enter');await wait('Informe novamente a alternativa correta.');
+   await key.selectOption('2');await field('Título da questão autoral').fill(authoredTitle+' revisada');
+   await b(form,'Salvar questão autoral').press('Enter');await wait('Questão autoral salva · revisão 2.');
+   assert.equal(JSON.parse((await row()).slots)[0].revision,1);
+   await panel.getByText('No rascunho: revisão 1. Editar aqui não troca a revisão anexada.',{exact:true}).waitFor();
+   p.once('dialog',async d=>d.accept());await b(panel,'Trocar para revisão 2').press('Enter');
+   await b(p,'Salvar rascunho').press('Enter');await draft(p,'Salvo · versão 3');
+   assert.equal(JSON.parse((await row()).slots)[0].revision,2);
+
+   await b(panel,'Nova questão autoral').press('Enter');await field('Tipo da questão autoral').selectOption('discursive');
+   await field('Título da questão autoral').fill('Discursiva privada '+width);
+   await field('Enunciado autoral').fill('Explique os passos da solução.');
+   await field('Novos critérios, um por linha').fill('RUBRICA PRIVADA DA FIXTURE');
+   await field('Espaço de resposta').selectOption('lines');await field('Quantidade de linhas ou quadros').fill('5');
+   await b(form,'Salvar questão autoral').press('Enter');await wait('Questão autoral salva · revisão 1.');
+   await b(panel,'Abrir revisão autoral').press('Enter');
+   await wait('Revisão aberta. Informe novamente a chave ou os critérios para salvar outra revisão.');
+   assert.equal(await field('Novos critérios, um por linha').inputValue(),'');
+   assert.equal(await field('Quantidade de linhas ou quadros').inputValue(),'5');
+   await b(panel,'Anexar revisão autoral').press('Enter');await b(p,'Salvar rascunho').press('Enter');await draft(p,'Salvo · versão 4');
+   await field('Pontos comuns às questões do rascunho').fill('2,375');
+   await b(panel,'Aplicar pontos a todas as questões').press('Enter');await b(p,'Salvar rascunho').press('Enter');await draft(p,'Salvo · versão 5');
+   assert(JSON.parse((await row()).slots).every(s=>s.pointsMills===2375));
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+   if(output)await capture(p,join(output,engine+'-'+width+'-autoria-privada.png'));
+   await p.goto(stage.pageUrl);await activate(p);
+   await p.getByLabel('Código do rascunho',{exact:true}).fill(id);
+   await b(p,'Reabrir rascunho').press('Enter');await draft(p,'Versão 5 reaberta.');
+   await p.locator('#qapp-slots').getByText(/Equação autoral .*revisada.*revisão 2/u).waitFor();
+   assert.equal(await p.getByLabel('Pontos da questão 2',{exact:true}).inputValue(),'2,375');
+   stage.authoringEnable(false);await panel.waitFor({state:'hidden'});
+   assert.equal(await p.locator('#qapp-slots li').count(),0);stage.authoringEnable(true);
+   await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
+   assert.equal(await p.locator('#qapp-author-field-title').inputValue(),'');
+   assert.equal(await p.evaluate(()=>[...Object.values(localStorage),...Object.values(sessionStorage)].some(s=>/RUBRICA PRIVADA|Equação autoral/u.test(s))),false);
+   assert.deepEqual(errors,[]);await c.close();
+  }
+ });
+}

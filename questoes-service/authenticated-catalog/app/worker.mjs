@@ -6,6 +6,7 @@ import {hasLanes} from '../composer/eligibility-v2.mjs';
 import {recoveryOn} from '../composer/draft-list.mjs';
 import references from '../references/worker.mjs';
 import assembly,{enabled as assemblyOn} from '../assembly/worker.mjs';
+import authoring,{enabled as authoringOn} from '../authoring/worker.mjs';
 import {enabled as referencesOn} from '../references/journal.mjs';
 
 const prefix='/salta-questoes/api/';
@@ -14,6 +15,13 @@ const sc=scopeNames, entry=new Map([
  ['catalog/item',['GET',[...sc,'id','revision'],v2,'/questoes/v2/catalog/item']],
  ['catalog/media',['GET',[...sc,'id','revision','sourceKind','sourceId','sourceRevision','assetId'],v2,'/questoes/v2/catalog/media']],
  ['compatible/item',['GET',[...sc,'id','revision'],v1,'/questoes/v1/catalog/item']],
+ ['authoring/list',['GET',[...sc,'draftId'],authoring,'/questoes/v1/authoring/list']],
+ ['authoring/item',['GET',[...sc,'draftId','id','revision'],authoring,'/questoes/v1/authoring/item']],
+ ['authoring/create',['POST',sc,authoring,'/questoes/v1/authoring/create']],
+ ['authoring/revise',['POST',sc,authoring,'/questoes/v1/authoring/revise']],
+ ['authoring/draft',['GET',[...sc,'draftId'],authoring,'/questoes/v1/authoring/draft']],
+ ['authoring/save',['POST',sc,authoring,'/questoes/v1/authoring/save']],
+ ['authoring/autosave',['POST',sc,authoring,'/questoes/v1/authoring/autosave']],
  ['assembly/options',['GET',sc,assembly,'/questoes/v1/assembly/options']],
  ['assembly/preview',['POST',sc,assembly,'/questoes/v1/assembly/preview']],
  ['assembly/apply',['POST',sc,assembly,'/questoes/v1/assembly/apply']],
@@ -58,7 +66,7 @@ async function handle(req,env){
  if(actor.role!=='teacher')deny(403,'teacher_required');
  const records=await authorizedGrants(db,actor);if(!records.length)deny(403,'scope_denied');
  if(!service)return json({enabled:true,contract:'salta-questions-app-v1',scopes:records.map(g=>Object.fromEntries(sc.map(k=>[k,g[k]]))),
-  autoAssembly:assemblyOn(env),teacherReferences:await referencesOn(env,db),draftRecovery:await recoveryOn(env,db),composerV2:env.QUESTOES_COMPOSER_V2_ENABLED==='true'&&await hasLanes(db),continuity:await continuity(env,cookie,actor,records)});
+  privateAuthoring:await authoringOn(env,db),autoAssembly:assemblyOn(env),teacherReferences:await referencesOn(env,db),draftRecovery:await recoveryOn(env,db),composerV2:env.QUESTOES_COMPOSER_V2_ENABLED==='true'&&await hasLanes(db),continuity:await continuity(env,cookie,actor,records)});
  if(req.headers.get('X-Salta-Continuity')!==await continuity(env,cookie,actor,records))deny(403,'session_changed');
  await authorizedScope(db,actor,scopeFrom(u.searchParams));
  const content=req.headers.get('Content-Type');
