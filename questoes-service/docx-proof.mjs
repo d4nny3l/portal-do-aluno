@@ -1,7 +1,7 @@
 // Local synthetic engineering writer. No production route and no font bytes.
 import {crc32} from 'node:zlib';
 import {createHash} from 'node:crypto';
-import {DOCX_PROOF_LABEL} from '../plataforma/salta-questoes/core/a4-docx-plan.mjs';
+import {DOCX_PROOF_LABEL,WRITER_ROW_PAD_UM} from '../plataforma/salta-questoes/core/a4-docx-plan.mjs';
 const NS='http://schemas.openxmlformats.org/wordprocessingml/2006/main', O='http://schemas.openxmlformats.org/officeDocument/2006/relationships',
  P='http://schemas.openxmlformats.org/package/2006/relationships', CP='http://schemas.openxmlformats.org/package/2006/metadata/core-properties';
 const drawing=' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"';
@@ -44,7 +44,7 @@ function question(item,col){
  const b=item.box;
  // Word row never uses exact height: normal edits remain editable and any overflow is independently rejected.
  const cols='<w:tblGrid><w:gridCol w:w="'+tw(col)+'"/></w:tblGrid>';
- const margins='<w:tblCellMar><w:top w:w="'+tw(2080)+'" w:type="dxa"/><w:left w:w="'+tw(2400)+'" w:type="dxa"/>'+
+ const margins='<w:tblCellMar><w:top w:w="'+tw(WRITER_ROW_PAD_UM)+'" w:type="dxa"/><w:left w:w="'+tw(2400)+'" w:type="dxa"/>'+
  '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="'+tw(2200)+'" w:type="dxa"/></w:tblCellMar>';
  const runs=item.content.map((line,i)=>{
   const next=item.content[i+1]?.y??line.y+4150;
@@ -56,10 +56,10 @@ function question(item,col){
  let origin=item.content.at(-1).y+1300;
  const blanks=item.responseLines.map(y=>{
    const height=Math.max(350,y-origin);origin=y;
-   return p('',tw(height),0,'<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="0" w:color="555555"/></w:pBdr>');
+   return p('',tw(height),0,'<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="0" w:color="555555"/><w:between w:val="single" w:sz="4" w:space="0" w:color="555555"/></w:pBdr>');
  }).join('');
  return '<w:tbl><w:tblPr><w:tblW w:w="'+tw(col)+'" w:type="dxa"/><w:tblLayout w:type="fixed"/>'+margins+'</w:tblPr>'+cols+
-   '<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="'+tw(b.h)+'" w:hRule="atLeast"/></w:trPr>'+
+   '<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="'+tw(item.minRowUm)+'" w:hRule="atLeast"/></w:trPr>'+
    '<w:tc><w:tcPr><w:tcW w:w="'+tw(col)+'" w:type="dxa"/></w:tcPr>'+runs+blanks+'</w:tc></w:tr></w:tbl>';
 }
 function section(page,p){

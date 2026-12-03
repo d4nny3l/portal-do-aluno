@@ -31,6 +31,31 @@ function render(file,output,profile){
  assert.match(result,/using filter.*writer_pdf_Export/);
  return join(output,file.split('/').at(-1).replace(/\.docx$/,'.pdf'));
 }
+function validateAnswerRaster(pdf,proof,tmp){
+ const ppi=144, dot=mm=>Math.round(mm*ppi/25.4);
+ for(const page of proof.pages){
+  const item=page.columns.flat().find(x=>x.responseLines.length>0);
+  if(!item)continue;
+  const prefix=join(tmp,'answer-lines');
+  run('pdftoppm',['-r',String(ppi),'-gray','-singlefile','-f',page.number,'-l',page.number,pdf,prefix]);
+  const data=readFileSync(prefix+'.pgm'), m=data.subarray(0,80).toString('latin1').match(/^P5\s+(\d+)\s+(\d+)\s+255[\r\n]/u);
+  assert(m,'Independent grayscale PGM raster unavailable.');
+  const width=Number(m[1]),height=Number(m[2]),start=m[0].length, b=item.box;
+  const x1=dot((b.x+4800)/1000),x2=dot((b.x+b.w-4800)/1000);
+  const y1=dot((item.content.at(-1).y+2350)/1000),y2=dot((b.y+b.h-850)/1000);
+  assert(y2<height&&x2<width&&data.length>=start+width*height);
+  const peaks=[];
+  let inLine=false;
+  for(let y=y1;y<y2;y++){
+    let hits=0;
+    for(let x=x1;x<x2;x++)if(data[start+y*width+x]<205)hits++;
+    const dark=hits>=(x2-x1)*.70;
+    if(dark&&!inLine)peaks.push(y);inLine=dark;
+  }
+  assert.equal(peaks.length,item.responseLines.length,'Writer answer lines visibly distinct in independent raster: '+JSON.stringify(peaks));
+  assert(peaks.every((value,i)=>!i||value-peaks[i-1]>=dot(3)),'Answer lines visually overlap.');
+ }
+}
 function validateLayout(pdf,proof){
  const metrics=run('pdfinfo',['-box',pdf]), size=metrics.match(/Page size:\s+([\d.]+) x ([\d.]+) pts/);
  assert(size&&Math.abs(mm(+size[1])-210)<=.025&&Math.abs(mm(+size[2])-297)<=.025,'Writer sheet differs from A4 beyond twip precision.');
@@ -93,6 +118,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(','))t
      const curve=[...s.matchAll(/<path[^>]+>/gu)].filter(x=>/fill\s*:\s*none/.test(x[0])&&/stroke-width/.test(x[0])&&/\bC\s*[-\d]/.test(x[0]));
      assert(curve.length>=proof.pages[i-1].columns.flat().length,'Writer did not render every rounded frame: page '+i+' curves '+curve.length);
    }
+   validateAnswerRaster(pdf,proof,tmp);
    run('pdftoppm',['-png','-r','114',pdf,join(dir,engine+'-writer-raster')]);
    const edit=join(tmp,'edit.docx');run('python3',['-c',xpath,docx,edit,'edit']);
    const edited=render(edit,tmp,profile);
