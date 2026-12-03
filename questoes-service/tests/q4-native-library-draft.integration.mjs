@@ -50,7 +50,7 @@ test('real local Auth/D1/Custody + unchanged client: new V4 draft, receipt+GET r
  const ns=await mf.getDurableObjectNamespace('SESSIONS','auth'), sessions=ns.get(ns.idFromName('salta-professor-sessions'));
  const token=async user=>{
   const id=secret(),r=await sessions.fetch('https://sessions/create',{method:'POST',body:JSON.stringify({id,user,expiresAt:Math.floor(Date.now()/1000)+1800})});
-  assert.equal(r.status,200,await r.text());return id;
+  assert.equal(r.status,204,await r.text());return id;
  };
  const [a,reopened,b]=await Promise.all([token('synthetic-login-a'),token('synthetic-login-a'),token('synthetic-login-b')]);
  const put=[];
