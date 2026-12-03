@@ -77,7 +77,7 @@ export function createSyntheticNativeCardHandoff({loadApproved}={}){
     assessmentDate:'',assessmentKind:'Prova objetiva sintética',identityMode:'none',columnCount:'auto',
     cardMode:'full-page',embeddedWidth:'',embeddedHeight:'',type:first[0].type,count:'',sectionLabel:''};
    const actualHeader={...DEFAULT_CARD_HEADER,title:c.title,institution:c.school,subject:c.subject,className:c.className,date:'',
-     teacher:'',grade:'',schoolYear:'',logo:'',secondaryLogo:'',showStudentCode:false,showInstructions:false,
+     teacher:'',grade:'',schoolYear:'',logo:'',secondaryLogo:'',logoWidthMm:20,secondaryLogoWidthMm:20,logoAspect:1,secondaryLogoAspect:1,showStudentCode:false,showInstructions:false,
      visible:{...DEFAULT_CARD_HEADER.visible,studentName:c.showName},customFields:[]};
    // No student identity is minted: actual native Card is explicitly non-nominal.
    const template=createTemplate(sections,{templateId:'synthetic-native-handoff',revision:1,title:c.title,schoolName:c.school,

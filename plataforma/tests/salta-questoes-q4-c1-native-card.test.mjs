@@ -25,7 +25,7 @@ const buildQuestion=(i,n)=>({schema:'salta.questao.v1',id:'question-'+i,revision
 export function syntheticNativeExample({counts=[4,4,4,4],points=[1250,1250,1250,1250],modes={A:'original',B:'alternatives',C:'both'}}={}){
  const c=fixtureCard;
  const h={...DEFAULT_CARD_HEADER,title:c.title,institution:c.school,subject:c.subject,className:c.className,date:'',
-    teacher:'',grade:'',schoolYear:'',logo:'',secondaryLogo:'',showStudentCode:false,showInstructions:false,
+    teacher:'',grade:'',schoolYear:'',logo:'',secondaryLogo:'',logoWidthMm:20,secondaryLogoWidthMm:20,logoAspect:1,secondaryLogoAspect:1,showStudentCode:false,showInstructions:false,
     visible:{...DEFAULT_CARD_HEADER.visible,studentName:false},customFields:[]};
  const template=createTemplate([{type:'A-D',count:1,label:'Amostra'}],{title:c.title,schoolName:c.school,identityMode:'none',showName:false,
     metadata:{...h,kind:'Prova objetiva sintética',visibleFields:h.visible}});
