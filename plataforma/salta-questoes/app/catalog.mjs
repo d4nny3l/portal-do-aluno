@@ -126,12 +126,13 @@ export function catalog({ui,api,scope,attach,mayAttach,composerV2,onDetail}){
      if(ticket!==itemSeq||!current||extended!==composerV2())return;
      current.attachment=extended?(['legacy','text-v2'].includes(gate.attachment)?gate.attachment:null):(gate.attachable===true?'legacy':null);
      ui('compatibility').textContent=current.attachment?'Revisão compatível com o rascunho.':'Revisão disponível apenas para consulta.';
-     update();
+     update();return true;
    }catch(e){
      if(ticket!==itemSeq||e.name==='AbortError')return;
      clearDetail();
      if([404,409].includes(e.status))reset('Esta revisão não está mais ativa. Pesquise novamente.');
      else ui('compatibility').textContent='Não foi possível verificar esta revisão.';
+     return false;
    }
  }
  function update(){ui('attach').hidden=!current?.attachment||!mayAttach()||(current?.attachment==='text-v2'&&!composerV2());}

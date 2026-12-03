@@ -49,7 +49,7 @@ function start(){
  }
  const listing=catalog({ui,api:call,scope,attach:(q,mode)=>draft.attach(q,mode),mayAttach:()=>draft.mayAttach(),composerV2,onDetail:value=>refs.detail(value)});
  const draft=composer({ui,api:call,scope,onChange:()=>listing.update(),composerV2,draftRecovery});
- const refs=references({ui,api:call,scope,enabled:()=>referenceFlag,open:(pin,trigger)=>void listing.openReference(pin,trigger)});
+ const refs=references({ui,api:call,scope,enabled:()=>referenceFlag,open:(pin,trigger)=>listing.openReference(pin,trigger)});
  draft.reset();refs.reset();
  async function refresh(){
    if(checking||terminated||shell.hidden||document.hidden)return;

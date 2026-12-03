@@ -72,6 +72,18 @@ test('private exact references in same populated native D1; old composer receipt
  assert.equal((await mutate(change('remove',7,folder,n)))[0],200);
  assert(!(await read(folder))[1].entries.some(x=>x.id===n.id));
  assert((await read(fav))[1].entries.some(x=>x.id===known.id));
+ const reserve=randomUUID();
+ assert.equal((await mutate(change('create',8,reserve,null,'Página de referências')))[0],200);
+ const choices=[known,...cases.filter(x=>x.id!==n.id).map(pin)];
+ let version=9;
+ for(const candidate of choices){assert.equal((await mutate(change('add',version++,reserve,candidate)))[0],200,candidate.id);}
+ const page1=await read(reserve);assert.equal(page1[0],200);assert.equal(page1[1].entries.length,10);
+ assert(Number.isSafeInteger(page1[1].next));
+ const olderPage={...scopeB,collection:reserve,before:page1[1].next,version:page1[1].version};
+ const page2=await call('references',olderPage);assert.deepEqual(page2[1].entries.map(x=>x.id),[known.id]);
+ assert.equal(page2[1].next,null);
+ assert.equal((await mutate(change('rename',version,reserve,null,'Página revisada')))[0],200);
+ assert.deepEqual(await call('references',olderPage),[409,{error:'references_changed'}]);
 
  const other=await stageSession(b);
  assert.equal((await call('references',{...scopeB,collection:fav},undefined,b,other.value.continuity))[0],403);

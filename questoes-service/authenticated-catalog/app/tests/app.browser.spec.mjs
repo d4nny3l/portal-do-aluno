@@ -39,8 +39,11 @@ async function activate(p,scope=shellScope){
  const field=p.getByLabel('Instituição, turma e período',{exact:true});await field.selectOption({label:scope});return field;
 }
 async function capture(p,file){
- await p.evaluate(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
- await p.waitForFunction(()=>scrollY===0);
+ await p.waitForFunction(async()=>{
+   window.scrollTo({top:0,left:0,behavior:'instant'});
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   return scrollY===0;
+ },null,{timeout:8000});
  await p.screenshot({path:file,fullPage:true});
 }
 async function styles(p,node){
@@ -373,6 +376,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    await b(panel,'Remover referência '+rich).press('Enter');await readStatus('Referência removida.');
    await b(panel,'Abrir referência '+rich).waitFor({state:'detached'});
    await p.getByLabel('Referências guardadas',{exact:true}).selectOption('favorites');
+   await p.getByText('Em uso: Favoritos',{exact:true}).waitFor();
    await b(panel,'Abrir referência '+exact).waitFor();
    await b(panel,'Remover referência '+exact).press('Enter');await readStatus('Referência removida.');
    await b(panel,'Abrir referência '+exact).waitFor({state:'detached'});

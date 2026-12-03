@@ -54,7 +54,7 @@ export function references({ui,api,scope,enabled,open}){
  async function load({after=null,target=0,trigger=null,quiet=false}={}){
    if(!allowed()||document.hidden)return;
    const active=scope(),folder=selected,stamp=++run,focus=focusLease(trigger);
-   viewRead?.abort();const controller=new AbortController();viewRead=controller;ready=false;controls();
+   viewRead?.abort();const controller=new AbortController();viewRead=controller;ready=false;ui('ref-list').replaceChildren();controls();
    if(!quiet)status('Carregando referências…');
    try{
      const data=await api('references',{params:{...active,collection:folder,...(after!==null?{before:after,version}:{})},signal:controller.signal});
@@ -70,9 +70,13 @@ export function references({ui,api,scope,enabled,open}){
      const rows=ui('ref-list');rows.replaceChildren();
      for(const item of data.entries){
        const li=make('li'),label=item.id+' · revisão '+item.revision;
-       li.append(make('p',label),make('p',item.availability==='unavailable'?'Revisão indisponível. Nenhuma substituição foi feita.':'Revisão fixada. Confira ao abrir.','qapp-help'));
+       const availability=make('p',item.availability==='unavailable'?'Revisão indisponível. Nenhuma substituição foi feita.':'Revisão fixada. Confira ao abrir.','qapp-help');
+       li.append(make('p',label),availability);
        if(item.availability==='verify'){
-         const openButton=button('Abrir referência '+label,()=>open(item,openButton));
+         const openButton=button('Abrir referência '+label,async()=>{
+           const state=await open(item,openButton);
+           if(state===false&&stamp===run&&active===scope()&&li.isConnected){availability.textContent='Não foi possível abrir a revisão fixada. Nenhuma substituição foi feita.';status(availability.textContent);}
+         });
          li.append(openButton);
        }
        const remove=button('Remover referência '+label,()=>mutate('remove',folder,null,item,remove));
