@@ -51,8 +51,12 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
     const approved=await cta.evaluate(n=>getComputedStyle(n).backgroundColor);
     assert.equal(approved,'rgb(22, 106, 166)');
     await cta.click();
-    await button(page,'Equações equivalentes').click();
+    await button(page,'Equações equivalentes').focus();await page.keyboard.press('Enter');
     await page.getByRole('heading',{name:'Equações equivalentes'}).waitFor();
+    assert(await page.locator('#item-heading').evaluate(n=>document.activeElement===n));
+    if(width===360)assert(await page.locator('#item-heading').evaluate(n=>{
+      const r=n.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1;
+    }));
     assert.equal(await page.locator('#item-detail').getByText('x^2 + 4',{exact:true}).count(),1);
     assert.match(await page.locator('#item-detail').textContent(),/q-001 · revisão 2/u);
     assert.doesNotMatch(await page.locator('#item-detail').textContent(),/gabarito|rubrica|resolução|data:image/u);
@@ -60,8 +64,9 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
     assert.equal(await page.getByText('Equações retiradas').count(),0);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
     if(output)await page.screenshot({path:join(output,engine+'-'+width+'-catalogo.png'),fullPage:true});
-    await button(page,'Próxima página').click();
+    await button(page,'Próxima página').focus();await page.keyboard.press('Enter');
     await button(page,'Equações com incógnita').waitFor();
+    assert(await page.locator('#list-heading').evaluate(n=>document.activeElement===n));
     assert.equal(await page.locator('#item-detail').innerText(),'');
     await button(page,'Primeira página').click();
     await button(page,'Equações equivalentes').waitFor();
@@ -104,6 +109,26 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    await scopes.selectOption({label:north});
    await button(page,'Pesquisar').click();
    await button(page,'Equações equivalentes').waitFor();
+   async function slowWithFocus(otherRequest,activate,done){
+     let signal,resume;
+     const hit=new Promise(r=>{signal=r;}), held=new Promise(r=>{resume=r;});
+     stage.holdCatalog(async (u,status)=>{
+       if(otherRequest(u)){assert.equal(status,200);signal();await held;}
+     });
+     try{
+       await activate();await hit;
+       await page.getByLabel('Buscar por palavras').focus();
+       resume();await done();
+       assert(await page.getByLabel('Buscar por palavras').evaluate(n=>document.activeElement===n));
+     }finally{stage.holdCatalog(null);resume();}
+   }
+   await slowWithFocus(u=>u.pathname.endsWith('/catalog/item'),async()=>{
+     await button(page,'Equações equivalentes').focus();await page.keyboard.press('Enter');
+   },()=>page.getByRole('heading',{name:'Equações equivalentes'}).waitFor());
+   await slowWithFocus(u=>u.pathname.endsWith('/catalog/search')&&u.searchParams.has('cursor'),async()=>{
+     await button(page,'Próxima página').focus();await page.keyboard.press('Enter');
+   },()=>button(page,'Equações com incógnita').waitFor());
+   await button(page,'Primeira página').click();await button(page,'Equações equivalentes').waitFor();
    await stage.withdrawSyntheticRevision();
    await button(page,'Equações equivalentes').click();
    await page.getByText('Esta revisão não está mais ativa. Pesquise novamente.').waitFor();
@@ -125,7 +150,11 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
      const denied=await open(browser,stage,who,360);
      await regexStatus(denied.page,/Não há escopo autorizado|Seu acesso a Questões não está autorizado|Sessão encerrada/);
      assert.equal(await denied.page.getByRole('link',{name:'Questões',exact:true}).count(),0);
-     assert.equal(await denied.page.getByRole('form',{name:'Catálogo de Questões'}).count(),0);
+     await denied.page.goto(stage.origin+'/stage/questoes');
+     await regexStatus(denied.page,/Não há escopo autorizado|Seu acesso a Questões não está autorizado|Sessão encerrada/);
+     assert.equal(await denied.page.getByRole('region',{name:'Catálogo de Questões'}).count(),0);
+     assert.equal(await button(denied.page,'Pesquisar').count(),0);
+     assert.equal(await denied.page.locator('#results li').count(),0);
      await denied.context.close();
    }
    assert(evidence.calls.every(url=>url.startsWith(stage.origin+'/')));assert.deepEqual(evidence.errors,[]);

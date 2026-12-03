@@ -24,7 +24,7 @@ function clearResults(message='Selecione um escopo para pesquisar.'){
  searchButton.disabled=!authorized||!selected;
 }
 function lock(message){
- authorized=false;grants=[];selected=null;selector.replaceChildren(make('option','Selecione o escopo'));selector.firstChild.value='';
+ authorized=false;grants=[];selected=null;form.reset();selector.replaceChildren(make('option','Selecione o escopo'));selector.firstChild.value='';
  entry.hidden=true;logout.hidden=true;view.hidden=true;$('#stage-title').textContent='Área do professor';
  clearResults();note(message,'v2-lock');
 }
@@ -94,9 +94,24 @@ function readSummary(q){
  return q&&typeof q.id==='string'&&id.test(q.id)&&Number.isInteger(q.revision)&&q.revision>0&&
   typeof q.title==='string'&&q.title.length>0&&q.title.length<=160&&q.discipline==='matematica'&&typeof q.bncc==='string';
 }
-async function find(after=null){
+function placeFocus(heading){
+ heading.focus({preventScroll:true});
+ if(document.activeElement===heading)heading.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function paginationFocus(trigger){
+ if(!trigger||document.activeElement!==trigger)return null;
+ let owned=true;
+ const focus=e=>{if(e.target!==trigger&&e.target!==document.body)owned=false;};
+ const pointer=e=>{if(!trigger.contains(e.target))owned=false;};
+ const tab=e=>{if(e.key==='Tab')owned=false;};
+ document.addEventListener('focusin',focus,true);document.addEventListener('pointerdown',pointer,true);document.addEventListener('keydown',tab,true);
+ return {owned:()=>owned&&[trigger,document.body].includes(document.activeElement),close(){
+   document.removeEventListener('focusin',focus,true);document.removeEventListener('pointerdown',pointer,true);document.removeEventListener('keydown',tab,true);
+ }};
+}
+async function find(after=null,trigger=null){
  if(!authorized||!selected||closing||busy)return;
- const scope=selected, mark=generation, req=++resultsRequest;itemRequest++;
+ const scope=selected, mark=generation, req=++resultsRequest, focus=paginationFocus(trigger);itemRequest++;
  queryAbort?.abort();detailAbort?.abort();queryAbort=new AbortController();
  busy=true;searchButton.disabled=true;next.disabled=first.disabled=true;
  list.replaceChildren();itemPanel.replaceChildren();showItem('Abra um resultado para ver a questão.');showResult('Pesquisando…');
@@ -108,15 +123,17 @@ async function find(after=null){
    page=after?page+1:1;cursor=r.cursor;
    for(const q of r.items){
      const li=make('li'), button=make('button',q.title,'stage-secondary');button.type='button';
-     button.addEventListener('click',()=>openItem(q));li.append(button,make('p',q.id+' · revisão '+q.revision+' · '+q.bncc,'stage-helper'));list.append(li);
+     button.addEventListener('click',()=>openItem(q,button));li.append(button,make('p',q.id+' · revisão '+q.revision+' · '+q.bncc,'stage-helper'));list.append(li);
    }
    showResult(r.items.length?'Página '+page+' · '+r.items.length+' resultado':'Nenhuma questão ativa nos filtros escolhidos.');
    pageNav.hidden=!cursor&&page===1;
+   if(focus?.owned())placeFocus($('#list-heading'));
  }catch(e){
    if(mark!==generation||req!==resultsRequest||e.name==='AbortError')return;
    if(unavailable(e)){lock(explain(e));return;}
    clearResults(e.status===409?'O catálogo mudou. Pesquise novamente.':'Não foi possível pesquisar. Confira os filtros.');
  }finally{
+   focus?.close();
    if(mark===generation&&req===resultsRequest){
      busy=false;searchButton.disabled=!authorized||!selected;next.disabled=!cursor;first.disabled=page<2;
    }
@@ -126,9 +143,9 @@ function putTyped(parent,node){
  if(!node||typeof node.value!=='string'||!['text','math'].includes(node.kind))throw Error('invalid_content');
  parent.append(make('p',node.value,node.kind==='math'?'stage-math':undefined));
 }
-async function openItem(q){
+async function openItem(q,activator){
  if(!authorized||!selected||closing)return;
- const active=selected, mark=generation, req=++itemRequest;
+ const active=selected, mark=generation, req=++itemRequest, beganFocused=document.activeElement===activator;
  detailAbort?.abort();detailAbort=new AbortController();
  itemPanel.replaceChildren();showItem('Abrindo revisão '+q.revision+'…');
  try{
@@ -147,6 +164,7 @@ async function openItem(q){
      out.append(choices);
    }
    itemPanel.replaceChildren(out);showItem('Revisão ativa verificada.');
+   if(beganFocused&&activator.isConnected&&document.activeElement===activator)placeFocus($('#item-heading'));
  }catch(e){
    if(mark!==generation||req!==itemRequest||e.name==='AbortError')return;
    if(unavailable(e)){lock(explain(e));return;}
@@ -162,7 +180,7 @@ selector.addEventListener('change',()=>{
 form.addEventListener('input',e=>{if(e.target!==selector&&selected)clearResults('Filtros alterados. Pesquise novamente.');});
 form.addEventListener('change',e=>{if(e.target!==selector&&selected&&e.target.tagName==='SELECT')clearResults('Filtros alterados. Pesquise novamente.');});
 form.addEventListener('submit',e=>{e.preventDefault();void find();});
-next.addEventListener('click',()=>{if(cursor)void find(cursor);});first.addEventListener('click',()=>void find());
+next.addEventListener('click',()=>{if(cursor)void find(cursor,next);});first.addEventListener('click',()=>void find(null,first));
 logout.addEventListener('click',async()=>{
  closing=true;authGeneration++;lock('Encerrando a sessão…');
  try{const r=await request('logout',{method:'POST'});if(r.ok!==true)throw Error('logout');note('Sessão encerrada.','v2-check-circle');}
