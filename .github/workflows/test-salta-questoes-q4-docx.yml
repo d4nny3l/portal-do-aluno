@@ -41,6 +41,8 @@ jobs:
           git merge-base --is-ancestor 3441f7d1bc73048b5fba22f754d287b3c178f21a HEAD
           node --check plataforma/salta-questoes/core/a4-docx-plan.mjs
           node --check questoes-service/docx-proof.mjs
+          node --check questoes-service/tests/q4-a4-docx-writer.test.mjs
+          git diff --exit-code 681995e1c52552a2b653831da65b1c9d60da782d HEAD -- plataforma/salta-questoes/core/a4-docx-plan.mjs questoes-service/docx-proof.mjs questoes-service/tests/q4-a4-docx-browser.spec.mjs questoes-service/tests/q4-a4-docx-package.test.mjs
           node --test plataforma/tests/salta-questoes-q4-a1-header.test.mjs plataforma/tests/salta-questoes-q4-a1-layout.test.mjs questoes-service/tests/q4-a4-loopback.test.mjs
       - name: Prepare isolated browsers and WordprocessingML render QA
         run: |
@@ -82,5 +84,6 @@ jobs:
           path: |
             ${{ runner.temp }}/salta-q4b2-proof/*-amostra-sintetica.docx
             ${{ runner.temp }}/salta-q4b2-proof/*-writer-raster-*.png
+            ${{ runner.temp }}/salta-q4b2-proof/*-geometry.json
           if-no-files-found: error
           retention-days: 5

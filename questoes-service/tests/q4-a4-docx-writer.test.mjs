@@ -58,21 +58,23 @@ function validateAnswerRaster(pdf,proof,tmp){
  }
 }
 
-const frameDpi=600, frameScale=frameDpi/25.4, pixel=mm=>Math.round(mm*frameScale);
-const toMM=x=>Math.round(x/frameScale*1000)/1000;
-const darkness=144, edgeWindowMm=.75;
+const frameDpi=1200, frameScale=frameDpi/25.4, pixel=mm=>Math.round(mm*frameScale);
+const toMM=x=>Math.round(x/frameScale*10000)/10000;
+const darkness=144,edgeWindowMm=.75,nominalStrokeMm=7920/36000,oldPixelMm=25.4/600;
+const coverage=gray=>Math.max(0,Math.min(1,(255-gray)/(255-51)));
 function gray(pdf,page,file){
  run('mutool',['draw','-q','-r',String(frameDpi),'-F','pgm','-c','gray','-o',file,pdf,String(page)]);
  const data=readFileSync(file);
  const m=data.subarray(0,200).toString('latin1').match(/^P5\s+(?:#[^\n]*\n\s*)?(\d+)\s+(\d+)\s+255(?:\r\n|[\n ])/u);
  assert(m,'Independent MuPDF grayscale PGM unavailable.');
  const w=Number(m[1]),h=Number(m[2]),offset=m[0].length;
- assert(Math.abs(w-pixel(210))<=2&&Math.abs(h-pixel(297))<=2&&data.length===offset+w*h,'MuPDF raster could not be registered to A4 at 600 dpi.');
+ assert(Math.abs(w-pixel(210))<=2&&Math.abs(h-pixel(297))<=2&&data.length===offset+w*h,'MuPDF raster could not be registered to A4 at '+frameDpi+' dpi.');
+ rmSync(file);
  return {w,h,g:(x,y)=>x<0||x>=w||y<0||y>=h?255:data[offset+y*w+x]};
 }
 function writeManualControls(file,boxes){
  const pt=m=>+(m*72/25.4).toFixed(6), point=(x,y)=>pt(x)+' '+pt(297-y), pdf=[];
- const cmds=['0.2 G',pt(.22)+' w','1 J 1 j'];
+ const cmds=['0.2 G',pt(nominalStrokeMm)+' w','1 J 1 j'];
  for(const {shape,x,y,w,h,r} of boxes){
    if(shape==='missing')continue;
    if(shape==='square'){
@@ -104,9 +106,13 @@ function writeManualControls(file,boxes){
 function register(g,at,lo,hi,swap){
  const search=pixel(edgeWindowMm),profile=[];
  for(let k=at-search;k<=at+search;k++){
-   let dark=0;
-   for(let j=lo;j<hi;j++)if((swap?g(k,j):g(j,k))<darkness)dark++;
-   profile.push({k,s:dark/(hi-lo)});
+   let hard=0,mass=0;
+   for(let j=lo;j<hi;j++){
+     const value=swap?g(k,j):g(j,k);
+     if(value<darkness)hard++;
+     mass+=coverage(value);
+   }
+   profile.push({k,s:hard/(hi-lo),ink:mass/(hi-lo)});
  }
  let strongest=0;for(const [i,x]of profile.entries())if(x.s>profile[strongest].s)strongest=i;
  const best=profile[strongest].s;
@@ -115,54 +121,85 @@ function register(g,at,lo,hi,swap){
  while(l>0&&profile[l-1].s>=.70)l--;
  while(r+1<profile.length&&profile[r+1].s>=.70)r++;
  if(l===0||r+1===profile.length)return {qualified:false,support:best,reason:'edge straddled registration window'};
- return {qualified:true,at:(profile[l].k+profile[r].k)/2,thickness:r-l+1,support:best};
+ // Add only contiguous antialias edge samples to the luminance centroid.
+ while(l>0&&profile[l-1].ink>.035)l--;
+ while(r+1<profile.length&&profile[r+1].ink>.035)r++;
+ const support=profile.slice(l,r+1),mass=support.reduce((sum,p)=>sum+p.ink,0);
+ if(l===0||r+1===profile.length||mass<=0)return {qualified:false,support:best,reason:'stroke centroid unavailable'};
+ return {qualified:true,at:support.reduce((sum,p)=>sum+p.k*p.ink,0)/mass,thickness:mass,support:best};
 }
-function probeCorner(g,c,dx,dy,expected,half){
+function bilinear(g,x,y){
+ const a=Math.floor(x),b=Math.floor(y),fx=x-a,fy=y-b;
+ return (1-fy)*((1-fx)*g(a,b)+fx*g(a+1,b))+fy*((1-fx)*g(a,b+1)+fx*g(a+1,b+1));
+}
+function probeCorner(g,c,dx,dy,expectedMm,half){
+ const expected=expectedMm*frameScale;
  const local=(x,y)=>g(Math.round(c.x+dx*x),Math.round(c.y+dy*y))<darkness;
- const pad=Math.ceil(half+3), max=Math.ceil(expected*1.65+pad),len=max+pad+1;
+ const pad=Math.ceil(half+pixel(.13)),max=Math.ceil(expected*1.65+pad),len=max+pad+1;
  const dark=new Uint8Array(len*len),seen=new Uint8Array(len*len);
- const id=(x,y)=>(y+pad)*len+x+pad, xy=i=>[i%len-pad,Math.floor(i/len)-pad];
+ const id=(x,y)=>(y+pad)*len+x+pad,xy=i=>[i%len-pad,Math.floor(i/len)-pad];
  for(let y=-pad;y<=max;y++)for(let x=-pad;x<=max;x++)dark[id(x,y)]=Number(local(x,y));
- const inner=Math.max(2,Math.floor(expected*.16));
+ const inner=Math.max(pixel(.084),Math.floor(expected*.16));
  let nominalInk=0;
  for(let y=-inner;y<=inner;y++)for(let x=-inner;x<=inner;x++){
    if(x*x+y*y<=inner*inner&&local(x,y))nominalInk++;
  }
- const start=Math.round(expected*1.52), stack=[];
+ const start=Math.round(expected*1.52),stack=[];
  for(let y=-pad+1;y<=pad-1;y++){const i=id(start,y);if(dark[i]){stack.push(i);seen[i]=1;}}
- let meets=false, n=0;
- const samples=new Map();
+ let meets=false;
  for(let z=0;z<stack.length;z++){
-   const i=stack[z], [x,y]=xy(i);n++;
+   const [x,y]=xy(stack[z]);
    if(y===start&&Math.abs(x)<pad)meets=true;
-   if(y>=0&&x>=0&&(!samples.has(x)||samples.get(x)>y))samples.set(x,y);
    for(let by=-1;by<=1;by++)for(let bx=-1;bx<=1;bx++){
      const xx=x+bx,yy=y+by;if(xx< -pad||xx>max||yy< -pad||yy>max)continue;
      const j=id(xx,yy);if(dark[j]&&!seen[j]){seen[j]=1;stack.push(j);}
    }
  }
- const centers=[.17,.29,.43,.58,.73].map(f=>Math.round(expected*f));
- const observed=centers.map(x=>{
-   const ys=[samples.get(x-1),samples.get(x),samples.get(x+1)].filter(Number.isFinite).sort((a,b)=>a-b);
-   return ys.length?ys[Math.floor(ys.length/2)]+half:null;
- });
- const tol=Math.max(2.2,expected*.10,half+1);
- let fit=null;
- if(observed.every(Number.isFinite))for(let rb=Math.ceil(expected*.69);rb<=Math.floor(expected*1.31);rb++){
-   const path=centers.map(x=>x>=rb?0:rb-Math.sqrt(rb*rb-(x-rb)**2));
-   const residual=path.map((y,i)=>Math.abs(y-observed[i])), maxResidual=Math.max(...residual);
-   if(!fit||maxResidual<fit.maxResidual)fit={radiusMm:toMM(rb),maxResidual,mean:residual.reduce((a,b)=>a+b,0)/residual.length};
+ // At each fractional abscissa, integrate the full physical stroke rather than
+ // quantizing its outer edge or adding a global half-stroke to diagonal slopes.
+ const xs=[.17,.29,.43,.58,.73,.95,1.15,1.33].map(x=>x*expected);
+ function sample(u,swap){
+   const layers=[];let peak=-1;
+   for(let v=-pad;v<=Math.ceil(expected+pad);v++){
+     const x=swap?v:u,y=swap?u:v;
+     const ink=coverage(bilinear(g,c.x+dx*x,c.y+dy*y));
+     if(peak<0||ink>layers[peak].ink)peak=layers.length;
+     layers.push({v,ink});
+   }
+   if(layers[peak].ink<.55)return null;
+   let l=peak,r=peak;while(l>0&&layers[l-1].ink>.035)l--;while(r+1<layers.length&&layers[r+1].ink>.035)r++;
+   if(l===0||r+1===layers.length)return null;
+   const ink=layers.slice(l,r+1),mass=ink.reduce((sum,x)=>sum+x.ink,0);
+   return ink.reduce((sum,x)=>sum+x.ink*x.v,0)/mass;
  }
- // A straight bevel is not a curved inset. Compare interior samples with their chord.
- let bend=null;
- if(observed.every(Number.isFinite)){
-   const xa=centers[0],xb=centers.at(-1),ya=observed[0],yb=observed.at(-1);
-   bend=Math.max(...centers.slice(1,-1).map((x,i)=>ya+(yb-ya)*(x-xa)/(xb-xa)-observed[i+1]));
+ const arms=[false,true].map(swap=>xs.map(u=>sample(u,swap)));
+ const complete=arms.every(ys=>ys.every(Number.isFinite));
+ // Same physical bend threshold as at 600 dpi; radius search is unchanged.
+ // The registered true stroke center needs no former outer-edge/half-width allowance.
+ const fitLimitMm=Math.max(2.2*oldPixelMm,.10*expectedMm),
+   bendLimitMm=Math.max(1.1*oldPixelMm,.055*expectedMm),tangentLimitMm=fitLimitMm/2;
+ let fit=null,bends=null,tangents=null;
+ if(complete){
+   for(let i=0;i<=248;i++){
+     const rb=expected*(.69+i*.0025);
+     const model=xs.map(x=>x>=rb?0:rb-Math.sqrt(rb*rb-(x-rb)**2));
+     const residuals=arms.flatMap(ys=>model.map((y,j)=>Math.abs(y-ys[j])));
+     const maxResidual=Math.max(...residuals);
+     if(!fit||maxResidual<fit.maxResidual)fit={r:rb,maxResidual,mean:residuals.reduce((a,b)=>a+b,0)/residuals.length};
+   }
+   bends=arms.map(ys=>{
+     const xa=xs[0],xb=xs[4],ya=ys[0],yb=ys[4];
+     return Math.max(...xs.slice(1,4).map((x,i)=>ya+(yb-ya)*(x-xa)/(xb-xa)-ys[i+1]));
+   });
+   // Final sample lies past the allowed fitted radius, on both straight tangents.
+   tangents=arms.map(ys=>Math.abs(ys.at(-1)));
  }
- const qualified=nominalInk===0&&meets&&!!fit&&fit.maxResidual<=tol&&bend>=Math.max(1.1,expected*.055);
- return {qualified,nominalInk,connected:meets,componentPixels:n,expectedRadiusMm:toMM(expected),testedInsetMm:toMM(inner),
-  curveFit:fit?{radiusMm:fit.radiusMm,maxResidualMm:toMM(fit.maxResidual),limitMm:toMM(tol)}:null,
-  bendMm:bend===null?null:toMM(bend),samplePixels:observed};
+ const qualified=nominalInk===0&&meets&&!!fit&&fit.maxResidual/frameScale<=fitLimitMm&&
+  bends.every(b=>b/frameScale>=bendLimitMm)&&tangents.every(t=>t/frameScale<=tangentLimitMm);
+ return {qualified,nominalInk,connected:meets,componentPixels:stack.length,expectedRadiusMm:expectedMm,testedInsetMm:toMM(inner),
+  curveFit:fit?{radiusMm:toMM(fit.r),maxResidualMm:toMM(fit.maxResidual),limitMm:fitLimitMm}:null,
+  bendsMm:bends?.map(toMM)??null,bendLimitMm,tangentsMm:tangents?.map(toMM)??null,tangentLimitMm,
+  centerSamplesMm:arms.map(ys=>ys.map(y=>y===null?null:toMM(y)))};
 }
 function inspectFrame(r,b,round){
  const target={x:pixel(b.x),y:pixel(b.y),r:pixel(b.x+b.w),b:pixel(b.y+b.h)};
@@ -179,7 +216,7 @@ function inspectFrame(r,b,round){
   ['bottom-right',edges.right.at??target.r,edges.bottom.at??target.b,-1,-1]
  ];
  const corners=registered?Object.fromEntries(coords.map(([name,x,y,dx,dy])=>[
-   name,probeCorner(g,{x,y},dx,dy,pixel(round),Math.max(1,Object.values(edges).reduce((s,e)=>s+e.thickness,0)/8))
+   name,probeCorner(g,{x,y},dx,dy,round,Math.max(1,Object.values(edges).reduce((s,e)=>s+e.thickness,0)/8))
  ])):{};
  return {qualified:registered&&Object.values(corners).every(x=>x.qualified),
   registered,edged:Object.fromEntries(Object.entries(edges).map(([key,e])=>[key,e.qualified?
@@ -204,12 +241,10 @@ function crop(r,coords,path,round){
    chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]));
 }
 function frameDiagnostics(cases,tmp,engine){
- const controls=[
-  {shape:'round',x:12,y:17,w:81,h:31,r:2},
-  {shape:'square',x:108,y:17,w:81,h:31,r:2},
-  {shape:'missing',x:12,y:67,w:81,h:31,r:2},
-  {shape:'bevel',x:108,y:67,w:81,h:31,r:2}
- ];
+ const shapes=['round','square','missing','bevel'],phases=[[.125,.625],[.375,.875],[.625,.125],[.875,.375]];
+ const controls=shapes.flatMap((shape,j)=>phases.map(([dx,dy],i)=>({
+  shape,phase:i,dx,dy,x:(pixel(14+46*i)+dx)/frameScale,y:(pixel(15+28*j)+dy)/frameScale,w:32,h:18,r:1.4
+ })));
  const controlPath=join(tmp,'geometry-controls.pdf');writeManualControls(controlPath,controls);
  const samples=[], calibration=[], files=[], traces=[];
  let fault;
@@ -217,13 +252,16 @@ function frameDiagnostics(cases,tmp,engine){
    const r=gray(controlPath,1,join(tmp,'control.pgm'));
    for(const c of controls){
      const measured=inspectFrame(r,c,c.r),{coords,...obs}=measured;
-     calibration.push({shape:c.shape,expected:c.shape==='round',...obs});
-     const file=join(dir,engine+'-control-corner-'+c.shape+'.png');
+     calibration.push({shape:c.shape,phase:c.phase,subpixelPhase:[c.dx,c.dy],expected:c.shape==='round',...obs});
+     const file=join(dir,engine+'-control-corner-'+c.shape+'-'+c.phase+'.png');
      crop(r,coords,file,c.r);files.push(file);
    }
-   assert(calibration.every(c=>c.qualified===c.expected)&&
-     calibration.find(c=>c.shape==='square').registered&&calibration.find(c=>c.shape==='bevel').registered&&
-     !calibration.find(c=>c.shape==='missing').registered,'MuPDF oracle calibration failed; no rounded-frame claim.');
+   assert(calibration.every(c=>c.qualified===c.expected&&
+     (c.shape==='missing'?!c.registered:c.registered)&&
+     (c.shape!=='round'||Object.values(c.corners).every(x=>Math.abs(x.curveFit.radiusMm-1.4)<=.075))),
+     'MuPDF translated physical controls failed: '+JSON.stringify(calibration.filter(c=>c.qualified!==c.expected||
+       (c.shape==='missing'?c.registered:!c.registered)||(c.shape==='round'&&Object.values(c.corners).some(x=>Math.abs((x.curveFit?.radiusMm??0)-1.4)>.075)))
+       .map(x=>[x.shape,x.phase,x.registered,x.qualified])));
    for(const [sample,pdf,proof] of cases)for(const page of proof.pages){
      const r=gray(pdf,page.number,join(tmp,sample+'-'+page.number+'.pgm'));
      const marks=page.columns.flat();
@@ -248,7 +286,7 @@ function frameDiagnostics(cases,tmp,engine){
    const rejected=samples.filter(x=>!x.qualified);
    assert.equal(rejected.length,0,'Actual Writer physical rounded frames unproved: '+JSON.stringify(rejected.map(x=>[x.sample,x.page,x.question,x.registered])));
  }catch(e){fault=e;}
- const report={synthetic:true,engine,status:fault?'failed':'geometry-passed',dpi:frameDpi,darknessThreshold:darkness,
+ const report={synthetic:true,engine,status:fault?'failed':'geometry-passed',dpi:frameDpi,darknessThreshold:darkness,nominalStrokeMm,
   registrationWindowMm:edgeWindowMm,straightCoverage:.82,controlProof:calibration,writerFrames:samples,oldSVGCounts:traces,
   cornerCropOrder:['top-left','top-right','bottom-left','bottom-right'],diagnostic:fault?.message??null};
  writeFileSync(join(dir,engine+'-geometry.json'),JSON.stringify(report,null,2)+'\n');
@@ -332,14 +370,18 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(','))t
    const pdf=render(docx,tmp,profile);validateLayout(pdf,proof);
    if(shortFailure)throw shortFailure;
    frameDiagnostics([['short',shortPdf,shortProof],['near-fit',pdf,proof]],tmp,engine);
+   console.log(engine+': every short and near-fit Writer frame passed the calibrated physical raster oracle');
    validateAnswerRaster(pdf,proof,tmp);
+   console.log(engine+': Writer answer lines physically distinct');
    run('pdftoppm',['-png','-r','114',pdf,join(dir,engine+'-writer-raster')]);
    const edit=join(tmp,'edit.docx');run('python3',['-c',xpath,docx,edit,'edit']);
    const edited=render(edit,tmp,profile);
    assert.match(run('pdftotext',[edited,'-']),/Veja atentamente a questão descrita/u);
    validateLayout(edited,proof);
+   console.log(engine+': edited native body reopened and retained layout');
    const over=join(tmp,'false-fit.docx');run('python3',['-c',xpath,docx,over,'over']);
    const tooTall=render(over,tmp,profile);
    assert.throws(()=>validateLayout(tooTall,proof),'Oversized edit must be rejected, not silently rendered as the same plan.');
+   console.log(engine+': oversized native edit rejected as evidence of original layout');
  }finally{rmSync(tmp,{recursive:true,force:true});}
 });
