@@ -18,6 +18,9 @@ function note(text,icon='v2-clock'){
 function showResult(text){$('#list-status').textContent=text;}
 function showItem(text){$('#item-status').textContent=text;}
 function clearResults(message='Selecione um escopo para pesquisar.'){
+ const caption=$('#selected-scope');
+ caption.textContent=authorized&&selected?'Escopo em uso: '+labelScope(selected):'';
+ caption.hidden=!caption.textContent;
  generation++;resultsRequest++;itemRequest++;queryAbort?.abort();detailAbort?.abort();queryAbort=detailAbort=null;
  busy=false;page=0;cursor=null;list.replaceChildren();itemPanel.replaceChildren();pageNav.hidden=true;
  next.disabled=true;first.disabled=true;showResult(message);showItem('Abra um resultado para ver a questão.');

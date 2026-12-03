@@ -42,6 +42,13 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
     const scopes=await catalog(page);
     assert.deepEqual(await scopes.locator('option').allTextContents(),['Selecione o escopo',north,second]);
     await scopes.selectOption({label:north});
+    const caption=page.getByText('Escopo em uso: '+north,{exact:true});
+    await caption.waitFor();
+    assert(await caption.evaluate(n=>{
+      const range=document.createRange();range.selectNodeContents(n);
+      const box=n.getBoundingClientRect(), lines=[...range.getClientRects()];
+      return lines.length>0&&lines.every(r=>r.left>=Math.max(0,box.left)-1&&r.right<=Math.min(innerWidth,box.right)+1);
+    }));
     await page.getByLabel('Buscar por palavras').fill('equações');
     await page.getByLabel('Etapa',{exact:true}).selectOption('ef');
     await page.getByLabel('Tópico',{exact:true}).fill('equacoes');
@@ -76,6 +83,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
     assert.equal((await context.cookies()).some(c=>c.name==='__Host-salta_session'),false);
     assert.equal(await page.getByRole('link',{name:'Questões',exact:true}).count(),0);
     assert.equal(await page.locator('#results li').count(),0);
+    assert.equal(await page.locator('#selected-scope').textContent(),'');
     assert(evidence.calls.every(url=>url.startsWith(stage.origin+'/')),evidence.calls.join(','));
     assert.deepEqual(evidence.errors,[]);
     await context.close();
@@ -102,6 +110,8 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
      await button(page,'Pesquisar').click();
      await entered;
      await scopes.selectOption({label:second});
+     await page.getByText('Escopo em uso: '+second,{exact:true}).waitFor();
+     assert.equal(await page.getByText('Escopo em uso: '+north,{exact:true}).count(),0);
      await button(page,'Pesquisar').click();
      await button(page,'Equações de outro período').waitFor();
    }finally{stage.holdCatalog(null);release();}
