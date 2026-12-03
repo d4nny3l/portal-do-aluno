@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {join} from 'node:path';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {startApp,legacyOrigin} from './shell-loopback.mjs';
 import {scopeB} from '../../tests/synthetic.mjs';
 import {cases,extras} from '../../formats/staging/synthetic.mjs';
@@ -798,7 +799,32 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
      for(let i=0;i<pixels.length;i+=4){total++;if(pixels[i]<115&&pixels[i+1]<115&&pixels[i+2]<115){dark++;columns.add((i/4)%c.width);}}
      return {part:dark/total,columns:columns.size,width:c.width,height:c.height};
     },{url:'data:image/png;base64,'+captured.toString('base64'),box:bounds});
-    assert(ink.width>100&&ink.height>=8&&ink.part>.03&&ink.part<.66&&ink.columns<ink.width,JSON.stringify(ink));
+    const readable=ink.width>100&&ink.height>=8&&ink.part>.03&&ink.part<.66&&ink.columns<ink.width;
+    if(!readable&&process.env.SALTA_A4_FAILURE_CAPTURES){
+     const folder=process.env.SALTA_A4_FAILURE_CAPTURES,stem=engine+'-'+width+'-a4-header-failure';
+     const evidence=await actual.evaluate(async (title,url)=>{
+      const paper=title.closest('.qapp-a4-paper'),header=title.closest('svg'),name=[...header.querySelectorAll('text')].find(n=>n.textContent==='NOME:');
+      const info=n=>{const r=n.getBoundingClientRect(),s=getComputedStyle(n);
+       return {x:r.x,y:r.y,width:r.width,height:r.height,fill:s.fill,stroke:s.stroke,opacity:s.opacity,visibility:s.visibility};};
+      const titleBox=info(title),paperBox=info(paper),pic=new Image();pic.src=url;await pic.decode();
+      const canvas=document.createElement('canvas');canvas.width=pic.width;canvas.height=pic.height;
+      const ctx=canvas.getContext('2d');ctx.drawImage(pic,0,0);
+      const sx=pic.width/innerWidth,sy=pic.height/innerHeight,area=(x,y,w,h)=>{
+       const left=Math.max(0,Math.floor(x*sx)),top=Math.max(0,Math.floor(y*sy));
+       const wpx=Math.min(canvas.width-left,Math.ceil(w*sx)),hpx=Math.min(canvas.height-top,Math.ceil(h*sy));
+       const raw=ctx.getImageData(left,top,wpx,hpx).data;let count=0;
+       for(let i=0;i<raw.length;i+=4)if(raw[i]<115&&raw[i+1]<115&&raw[i+2]<115)count++;
+       return {left,top,wpx,hpx,count};
+      };
+      return {viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio,scrollX,scrollY},frame:{width:pic.width,height:pic.height},
+       title:titleBox,name:name&&info(name),header:info(header),paper:paperBox,
+       adjacent:area(titleBox.x-8,titleBox.y-28,titleBox.width+16,titleBox.height+56)};
+     },'data:image/png;base64,'+captured.toString('base64'));
+     await mkdir(folder,{recursive:true});
+     await writeFile(join(folder,stem+'.png'),captured);
+     await writeFile(join(folder,stem+'.json'),JSON.stringify({ink,bounds,...evidence},null,2));
+    }
+    assert(readable,JSON.stringify(ink));
    }
    assert.equal(measured.fontsize,'12px');assert.match(measured.font,/Liberation Serif/u);assert.equal(measured.weight,'700');
    assert.equal(measured.option,'a)');assert.equal(measured.options,'a) Dois');assert.deepEqual(measured.lines,[30,30,30]);

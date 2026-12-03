@@ -81,6 +81,7 @@ jobs:
           SALTA_A4_ARCHIVED_TREE: ${{ runner.temp }}/salta-author-archive
           SALTA_BROWSERS: chromium,webkit
           SALTA_APP_ARCHIVED_TREE: ${{ runner.temp }}/salta-shell-archive
+          SALTA_A4_FAILURE_CAPTURES: ${{ runner.temp }}/salta-a4-header-failures
           SALTA_QUESTOES_STAGE_CAPTURES: ${{ runner.temp }}/salta-stage-captures
         run: node --test questoes-service/authenticated-catalog/app/tests/app.browser.spec.mjs
       - name: Attach only synthetic native-shell screenshots
@@ -90,3 +91,15 @@ jobs:
           path: ${{ runner.temp }}/salta-stage-captures/*.png
           if-no-files-found: error
           retention-days: 5
+      - name: Attach only synthetic failed A4 viewport diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: salta-a4-header-diagnostic-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/salta-a4-header-failures/chromium-1360-a4-header-failure.png
+            ${{ runner.temp }}/salta-a4-header-failures/chromium-1360-a4-header-failure.json
+            ${{ runner.temp }}/salta-a4-header-failures/webkit-1360-a4-header-failure.png
+            ${{ runner.temp }}/salta-a4-header-failures/webkit-1360-a4-header-failure.json
+          if-no-files-found: ignore
+          retention-days: 2
