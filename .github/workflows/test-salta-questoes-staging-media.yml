@@ -1,0 +1,64 @@
+name: SALTA Questões isolated staging private PNG read
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [feat/salta-questoes-contextual-png]
+    paths:
+      - '.github/workflows/test-salta-questoes-staging-media.yml'
+      - 'questoes-service/authenticated-catalog/formats/media/staging/**'
+      - 'docs/questoes/png-browser-homologacao-local.md'
+
+permissions:
+  contents: read
+
+jobs:
+  loopback-stage:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/salta-questoes-staging-media-browser' &&
+      github.event.pull_request.base.ref == 'feat/salta-questoes-contextual-png' &&
+      github.event.pull_request.base.sha == '9d559231379230357271ffb63209210473fd746a'
+    runs-on: ubuntu-latest
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exact source and real local predecessor
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git merge-base --is-ancestor 9d559231379230357271ffb63209210473fd746a HEAD
+          node --check questoes-service/authenticated-catalog/formats/media/staging/loopback.mjs
+          node --check questoes-service/authenticated-catalog/formats/media/staging/catalog-ui.mjs
+          command -v openssl
+          npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+          node --test questoes-service/authenticated-catalog/{tests/worker.integration.test.mjs,composer/composer.integration.test.mjs,editor/editor.integration.test.mjs}
+      - name: Pin disposable browser tooling
+        run: |
+          qa="$RUNNER_TEMP/salta-stage-browser"
+          mkdir -p "$qa" "$RUNNER_TEMP/salta-stage-captures"
+          npm install --prefix "$qa" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          test "$(node -p "require(process.argv[1]).version" "$qa/node_modules/playwright/package.json")" = 1.62.1
+          "$qa/node_modules/.bin/playwright" install --with-deps chromium webkit
+      - name: Actual authenticated staging at desktop and 360px
+        env:
+          NODE_PATH: ${{ runner.temp }}/salta-stage-browser/node_modules
+          SALTA_BROWSERS: chromium,webkit
+          SALTA_QUESTOES_STAGE_CAPTURES: ${{ runner.temp }}/salta-stage-captures
+        run: node --test questoes-service/authenticated-catalog/formats/media/staging/browser.spec.mjs
+      - name: Attach only synthetic grayscale screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: salta-questoes-media-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/salta-stage-captures/*.png
+          if-no-files-found: error
+          retention-days: 5

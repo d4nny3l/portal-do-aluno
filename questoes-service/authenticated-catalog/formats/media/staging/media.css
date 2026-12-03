@@ -1,0 +1,4 @@
+.stage-figure{margin:.72rem 0;min-width:0;border:1px solid var(--s6-line);border-radius:var(--s6-control);padding:.7rem;background:var(--s6-white)}
+.stage-figure img{display:block;width:min(100%,16rem);height:auto;margin:0 auto;object-fit:contain}
+.stage-figure figcaption{margin-top:.55rem;color:var(--s6-navy);font-size:.92rem;line-height:1.4;overflow-wrap:anywhere}
+.stage-figure figcaption svg{vertical-align:text-bottom;margin-inline-end:.35rem}
