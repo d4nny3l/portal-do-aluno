@@ -4,7 +4,7 @@ import {hasMixed,latest,readReceipt} from '../composer/journal.mjs';
 import {hasRecovery} from '../composer/draft-list.mjs';
 import {enabled as authoringOn} from '../authoring/worker.mjs';
 import {TECHNICAL,uuid,number,cloneCommand} from './contract.mjs';
-import {historyRows,cloneAtomic} from './journal.mjs';
+import {historyRows,cloneReady,cloneAtomic} from './journal.mjs';
 const prefix='/questoes/v1/history/';
 const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{
  'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin, Cookie',
@@ -14,7 +14,7 @@ function summary(row,extended,mixed){
  const technical=row.fingerprint===TECHNICAL&&row.version===1&&row.lane===1&&row.count===0;
  const permitted=(row.lane===1||extended)&&(row.slot_schema===1||mixed);
  return {version:row.version,...(permitted?{title:row.title,count:row.count}:{}),savedAt:technical?null:row.saved_at??null,
-  kind:technical?'technical':'recorded',lane:row.lane,available:permitted,canClone:permitted&&!technical&&row.slot_schema===1,
+  kind:technical?'technical':'recorded',lane:row.lane,available:permitted,
   ...(technical?{reason:'technical'}:!permitted?{reason:'unavailable'}:row.slot_schema===2?{reason:'mixed'}:{})};
 }
 async function handle(req,env){
@@ -72,12 +72,16 @@ async function handle(req,env){
  const meta=summary(row,extended,mixed);
  if(!meta.available||meta.kind==='technical'){await fresh();return reply({version:meta});}
  const exact=await latest(db,actor,scope,grant,id,{migrated:true,extended,mixed,exactVersion:version});
- await fresh(true);
  if(!exact||exact.version!==version||exact.slot_schema!==row.slot_schema||exact.lane!==row.lane)deny(409,'history_version_unavailable');
  const availability=JSON.parse(exact.availability),slots=JSON.parse(exact.slots).map((s,i)=>({
   ordinal:i+1,sourceKind:s.sourceKind??'official',pointsMills:s.pointsMills,availability:availability[s.slotId]===1?'active':'unavailable',
   ...(availability[s.slotId]===1?{id:s.questionId,revision:s.revision}:{})
  }));
+ if(row.slot_schema===1){
+  meta.canClone=slots.every(s=>s.availability==='active')&&await cloneReady(db,actor,scope,grant,id,version,row.lane);
+  if(!meta.canClone)meta.reason=slots.some(s=>s.availability==='unavailable')?'inactive':'unattested';
+ }
+ await fresh(true);
  return reply({version:meta,slots});
 }
 export default {async fetch(req,env){try{return await handle(req,env);}catch(e){return e instanceof CatalogFault?reply({error:e.code},e.status):reply({error:'history_unavailable'},503);}}};

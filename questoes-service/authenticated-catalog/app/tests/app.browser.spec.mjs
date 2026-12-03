@@ -570,6 +570,12 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    await p.getByLabel('Título do novo rascunho',{exact:true}).fill(source);
    await b(p,'Criar rascunho').press('Enter');await draft(p,'Salvo · versão 1');
    const sourceId=await p.locator('#qapp-code').textContent();
+   await show(p,'outra instituição','Equações de outra instituição');
+   await b(p,'Adicionar ao rascunho').press('Enter');
+   await draft(p,'Salvo · versão 2');
+   await b(panel,'Ver versões salvas').press('Enter');await b(panel,'Versão 2').press('Enter');
+   await panel.getByText('Não é possível duplicar: há referências cuja procedência não foi comprovada.',{exact:true}).waitFor();
+   assert.equal(await b(panel,'Duplicar versão 2').count(),0);
    await b(panel,'Ver versões salvas').press('Enter');await b(panel,'Versão 1').press('Enter');
    await panel.getByText('O rascunho aberto não foi alterado.',{exact:true}).waitFor();
    assert.equal(await p.locator('#qapp-code').textContent(),sourceId);

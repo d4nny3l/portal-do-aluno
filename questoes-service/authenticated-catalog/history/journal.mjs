@@ -13,11 +13,7 @@ export async function historyRows(db,a,s,g,id,before){
  .bind(...scopeKey(a,s),id,before,...check(a,s,g,Date.now())).all();
  return results;
 }
-export async function cloneAtomic(db,a,s,g,x,lane){
- const now=Date.now(),sk=scopeKey(a,s);
- // A single ordered INSERT with ABORT semantics. If row two is rejected, row one rolls back too.
- // Eligibility, exact editorial witness, current pointer, source version and no existing target are one SQLite statement.
- const stmt=db.prepare(`WITH source AS MATERIALIZED (
+const CANDIDATE=`WITH source AS MATERIALIZED (
   SELECT * FROM qcp_commits WHERE ${key} AND id=? AND version=? AND slot_schema=1 AND lane=? AND fingerprint<>?
  ), requested AS MATERIALIZED (
   SELECT d.institution_id,d.class_id,d.period_id,json_extract(slot.value,'$.questionId') AS id,json_extract(slot.value,'$.revision') AS revision
@@ -31,13 +27,26 @@ export async function cloneAtomic(db,a,s,g,x,lane){
   JOIN qed_witnesses w ON w.id=e.witness AND w.institution_id=e.institution_id AND w.class_id=e.class_id
     AND w.period_id=e.period_id AND w.item_id=e.item_id AND w.revision=e.revision AND w.digest=e.digest
   WHERE json_extract(e.projection,'$.publicDoc')=v.public_doc
- ), approved AS MATERIALIZED (
+ )`;
+const WITNESSED=`NOT EXISTS(SELECT 1 FROM requested r WHERE NOT EXISTS(SELECT 1 FROM verified v WHERE v.id=r.id AND v.revision=r.revision
+    AND (source.lane=2 OR v.attachment='legacy')))`;
+export async function cloneReady(db,a,s,g,id,version,lane){
+ const now=Date.now();
+ const row=await db.prepare(`${CANDIDATE} SELECT ${WITNESSED} AS ready FROM source WHERE ${proof}
+ AND EXISTS (SELECT 1 FROM qac_scopes WHERE institution_id=? AND class_id=? AND period_id=? AND generation=?)`)
+ .bind(...scopeKey(a,s),id,version,lane,TECHNICAL,...check(a,s,g,now),...scopeValues(s),g.generation).first();
+ return row?.ready===1;
+}
+export async function cloneAtomic(db,a,s,g,x,lane){
+ const now=Date.now(),sk=scopeKey(a,s);
+ // A single ordered INSERT with ABORT semantics. If row two is rejected, row one rolls back too.
+ // Eligibility, exact editorial witness, current pointer, source version and no existing target are one SQLite statement.
+ const stmt=db.prepare(`${CANDIDATE}, approved AS MATERIALIZED (
   SELECT * FROM source WHERE ${proof}
    AND EXISTS (SELECT 1 FROM qac_scopes s WHERE s.institution_id=? AND s.class_id=? AND s.period_id=? AND s.generation=?)
    AND NOT EXISTS(SELECT 1 FROM qcp_commits WHERE ${key} AND (id=? OR request_id IN (?,?)))
    AND (SELECT COUNT(*) FROM qcp_commits WHERE ${key} AND version=1)<100
-   AND NOT EXISTS(SELECT 1 FROM requested r WHERE NOT EXISTS(SELECT 1 FROM verified v WHERE v.id=r.id AND v.revision=r.revision
-    AND (source.lane=2 OR v.attachment='legacy')))
+   AND ${WITNESSED}
  ), step(n) AS (VALUES(1),(2))
  INSERT INTO qcp_commits(owner_id,institution_id,class_id,period_id,id,version,request_id,fingerprint,title,slots,lane,saved_at,slot_schema)
  SELECT owner_id,institution_id,class_id,period_id,?,n,

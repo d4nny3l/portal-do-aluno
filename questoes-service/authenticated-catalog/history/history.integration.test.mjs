@@ -35,7 +35,7 @@ test('exact scoped history and atomic V1/V2 distinct copies preserve a populated
  const v2={...older,requestId:randomUUID(),expectedVersion:1,slots:[q],upgrade:true};
  const r2=await s.nativeComposer(2,'save',teacher,scopeB,v2,{archived:true});
  assert.equal(r2.status,200,await r2.clone().text());const prevReceipt=await r2.json();
- const legacyBody={...legacy,requestId:randomUUID(),expectedVersion:1,slots:[]};
+ const legacyBody={...legacy,requestId:randomUUID(),expectedVersion:1,slots:[{slotId:randomUUID(),questionId:'q-009',revision:1,pointsMills:1500}]};
  const r1=await s.nativeComposer(1,'save',teacher,scopeB,legacyBody,{archived:true});
  assert.equal(r1.status,200,await r1.clone().text());
  const sql='SELECT * FROM qcp_commits WHERE id=? ORDER BY version', rows=async id=>(await s.db.prepare(sql).bind(id).all()).results;
@@ -44,8 +44,16 @@ test('exact scoped history and atomic V1/V2 distinct copies preserve a populated
  const versions=id=>go('history/list',null,{...scopeB,id});
  assert.deepEqual((await versions(older.id))[1].versions.map(v=>[v.version,v.lane]),[[2,2],[1,1]]);
  assert.equal((await get(older.id,1))[1].slots.length,0);
+ assert.equal((await get(older.id,2))[1].version.canClone,true);
  assert.deepEqual((await get(older.id,2))[1].slots,[{ordinal:1,sourceKind:'official',pointsMills:2750,availability:'active',id:q.questionId,revision:1}]);
  const cloneOf=(x,sourceVersion,consentV2)=>({sourceId:x.id,sourceVersion,id:randomUUID(),requestId:randomUUID(),title:'Cópia histórica',consentV2});
+ const unwitnessed=await get(legacy.id,2);
+ assert.equal(unwitnessed[0],200,JSON.stringify(unwitnessed));
+ assert.equal(unwitnessed[1].slots[0].availability,'active');
+ assert.equal(unwitnessed[1].version.canClone,false);assert.equal(unwitnessed[1].version.reason,'unattested');
+ const noWitness=cloneOf(legacy,2,false);
+ assert.deepEqual(await go('history/clone',noWitness),[409,{error:'history_clone_unavailable'}]);
+ assert.deepEqual(await rows(noWitness.id),[]);
  const clone1=cloneOf(legacy,1,false),clone2=cloneOf(older,2,true);
  const ok1=await go('history/clone',clone1);assert.equal(ok1[0],200,JSON.stringify(ok1));assert.equal(ok1[1].receipt.version,1);
  assert.deepEqual(await go('history/clone',clone1),ok1);
