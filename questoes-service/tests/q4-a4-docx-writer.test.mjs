@@ -70,6 +70,7 @@ function validateLayout(pdf,proof){
    assert(ws.some(x=>x.word==='AMOSTRA'&&x.y<8)&&ws.some(x=>x.word==='VERDANA'&&x.y<8),'Margin test warning missing.');
    const leaf=ws.filter(x=>x.y>282);
    assert.equal(leaf.length,1);assert.equal(leaf[0].word,String(i+1));
+   const seenOptions=new Set(), opticalMarkers=/^[a-c]\)$/u;
    const ordinals=ws.filter(x=>/^\d{2}\.$/u.test(x.word));
    assert.equal(ordinals.length,wanted.columns.flat().length,'Missing or doubled editable marker.');
    for(const item of wanted.columns.flat()){
@@ -82,13 +83,30 @@ function validateLayout(pdf,proof){
      const b=item.box, inside=x=>x.x>=b.x/1000-2&&x.r<=(b.x+b.w)/1000+2&&x.y>=b.y/1000-2&&x.b<=(b.y+b.h)/1000+1.5;
      const lines=ws.filter(inside);
      if(item.responseLines.length===0){
-       const alt=lines.filter(x=>/^[a-c]\)$/u.test(x.word));
-       assert.deepEqual(alt.map(x=>x.word),['a)','b)','c)']);
-       assert(alt[0].y<alt[1].y&&alt[1].y<alt[2].y);
+       const expected=item.content.flatMap(line=>line.runs.flatMap((r,idx)=>!opticalMarkers.test(r.text)?[]:
+         [{letter:r.text,x:r.x/1000,baseline:line.y/1000,textStart:line.runs[idx+1]?.text.split(/\s/u)[0]}]));
+       assert.deepEqual(expected.map(x=>x.letter),['a)','b)','c)'],'Native expected option structure changed.');
+       // Poppler traverses text blocks in logical extraction order, which can
+       // differ from the physical order of baselines inside a single column.
+       const actual=lines.filter(x=>opticalMarkers.test(x.word)).sort((a,b)=>a.b-b.b||a.x-b.x);
+       const coordinates=JSON.stringify({slot:item.number,column:item.column,expected,
+         actual:actual.map(x=>({letter:x.word,x:x.x,baselineBoxBottom:x.b}))});
+       assert.equal(actual.length,expected.length,'Missing, extra or duplicate visual option: '+coordinates);
+       for(const [j,m] of actual.entries()){
+         const a=expected[j];
+         assert(!seenOptions.has(m),'Option appears in multiple editable regions: '+coordinates);
+         assert(m.word===a.letter&&Math.abs(m.x-a.x)<=2&&Math.abs(m.b-a.baseline)<=2,
+           'Visual option left its expected order or line: '+coordinates);
+         assert(j===0||actual[j-1].b+1<m.b,'Alternatives do not occupy three distinct physical lines: '+coordinates);
+         const firstText=lines.filter(w=>w!==m&&w.x>=m.r-.2&&Math.abs(w.b-m.b)<1.2).sort((a,b)=>a.x-b.x)[0];
+         assert(a.textStart&&firstText?.word===a.textStart,'Alternative label detached from its editable text: '+coordinates);
+         seenOptions.add(m);
+       }
      }
      assert(lines.length>6,'Expected editable text contained within measured row.');
      all.push(item.number);
    }
+   for(const marker of ws.filter(x=>opticalMarkers.test(x.word)))assert(seenOptions.has(marker),'Unbound visual option marker.');
    for(const word of ws.filter(x=>x.y>Math.max(8,wanted.top/1000-2)&&x.b<282))
      assert(wanted.columns.flat().some(v=>word.x>=v.box.x/1000-2&&word.r<=(v.box.x+v.box.w)/1000+2&&
        word.y>=v.box.y/1000-2&&word.b<=(v.box.y+v.box.h)/1000+1.5),'Writer painted text outside every measured body box.');
