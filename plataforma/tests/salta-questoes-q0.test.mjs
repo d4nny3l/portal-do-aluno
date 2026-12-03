@@ -32,8 +32,9 @@ function make(id='q-teste',kind='multiple_choice',override={}){
     difficulty:'media',title:null,content:{stem:line('Enunciado sintético.'),response:responses[kind]},
     resolution:line('Resolução sintética.'),assets:[],sources:[source],classifications:[classify()],issues:[],...override});
 }
+const live=q=>({id:q.id,revision:q.revision,state:'active'});
 const opts=(items,extra={})=>({actor:teacher,resource:roleScope,assessmentId:roleScope.assessmentId,revision:1,headerRevision:'cabecalho-aprovado-v1',
-  items,scoring:{mode:'shared',pointsMilli:500},...extra});
+  items,publications:[...new Map(items.filter(x=>x.question.scope==='official').map(({question:q})=>[q.id,live(q)])).values()],scoring:{mode:'shared',pointsMilli:500},...extra});
 const one=(question,slotId='slot-1')=>({slotId,question});
 
 test('14 approved formats through 11 response modes and composable structures',()=>{
@@ -89,35 +90,37 @@ test('role denial, domain transitions and recursive answer redaction',()=>{
   assert.equal(can('assessment.read',teacher,{...roleScope,ownerId:'outro-docente'}),false);
   assert.equal(can('references.read',teacher,{ownerId:teacher.id}),true);
   assert.equal(can('unknown',owner),false);
-  assert.equal(mayTransition({actor:owner,from:'review',to:'published',blockers:['rights']}),false);
-  assert.equal(mayTransition({actor:owner,from:'review',to:'published',blockers:[]}),true);
-  assert.equal(mayTransition({actor:teacher,from:'review',to:'published',blockers:[]}),false);
+  const review=make('pronta','multiple_choice',{state:'review'});
+  assert.equal(mayTransition({actor:owner,question:{...review,sources:[]},to:'published',blockers:[]}),false);
+  assert.equal(mayTransition({actor:owner,question:review,to:'published'}),true);
+  assert.equal(mayTransition({actor:teacher,question:review,to:'published'}),false);
   const q=make();q.content={stem:line('Itens'),children:[
     {id:'i',stem:line('Lacuna'),response:responses.blanks},{id:'ii',stem:line('Justifique'),response:responses.discursive},
   ]};
-  const out=officialView(q,teacher);
+  const publication=live(q),out=officialView(q,teacher,{publication});
+  assert.equal(officialView(q,teacher),null);
   assert.equal(officialView(q,student),null);
   assert.equal(officialView({...q,state:'draft'},teacher),null);
-  assert.equal(officialView({...q,issues:[{code:'hold',severity:'critical',detail:'Pendência artificial.'}]},teacher,{showAnswers:true}),null);
+  assert.equal(officialView({...q,issues:[{code:'hold',severity:'critical',detail:'Pendência artificial.'}]},teacher,{publication,showAnswers:true}),null);
   assert.equal('resolution' in out,false);
   assert.equal('accepted' in out.content.children[0].response.fields[0],false);
   assert.equal('criteria' in out.content.children[1].response,false);
-  assert.equal(officialView(q,teacher,{showAnswers:true}).content.children[0].response.fields[0].accepted[0],'três');
+  assert.equal(officialView(q,teacher,{publication,showAnswers:true}).content.children[0].response.fields[0].accepted[0],'três');
 });
 test('seeded quota matching avoids greed, repeats, critical revisions and unverified codes',()=>{
   const q=make('a'),r=make('b','numeric',{classifications:[classify('geometria')]});
-  const args={actor:teacher,candidates:[q,r],seed:'repetível',quotas:[
+  const args={actor:teacher,candidates:[q,r],publications:[live(q),live(r)],seed:'repetível',quotas:[
     {id:'qualquer',count:1,filter:{}},{id:'precisa-fracao',count:1,filter:{topic:'fracoes'}}]};
   const result=selectOfficial(args);
   assert.equal(result.complete,true);assert.deepEqual(result.items.map(x=>x.id),['b','a']);
   assert.deepEqual(selectOfficial({...args,candidates:[r,q]}),result);
   const blocked={...q,revision:2,issues:[{code:'erro',severity:'critical',detail:'Exemplo.'}]};
-  const short=selectOfficial({...args,candidates:[r,q,blocked]});
+  const short=selectOfficial({...args,candidates:[r,q,blocked],publications:[live(r),live(blocked)]});
   assert.deepEqual(short.shortages,[{quotaId:'precisa-fracao',count:1}]);
   assert.equal(selectOfficial({...args,actor:student}),null);
   const c={system:'bncc',code:'SINTETICO-01',matrix:'fixture',revision:'v1',status:'pending',evidence:null};
   const item=make('verificar','multiple_choice',{classifications:[classify('fracoes',[c])]});
-  assert.equal(selectOfficial({...args,candidates:[item],quotas:[{id:'curricular',count:1,filter:{curriculum:{
+  assert.equal(selectOfficial({...args,candidates:[item],publications:[live(item)],quotas:[{id:'curricular',count:1,filter:{curriculum:{
     system:c.system,code:c.code,matrix:c.matrix,revision:c.revision
   }}}]}).complete,false);
 });
@@ -134,16 +137,59 @@ test('snapshots freeze the exact version/keys/points and bind scoped authorials'
   assert.throws(()=>createSnapshot(opts([one(official)],{resource:{...roleScope,ownerId:'outro'}})),/acesso/);
   assert.equal(createSnapshot(opts([one(official),one(official,'repetição'.normalize('NFD').replace(/[\u0300-\u036f]/g,''))])).items.length,2);
 });
-test('fixed A4 Model B and strict first-page header/actual key order invariant',()=>{
+test('fixed A4 Model B and strict first-page header and declared logical slot order',()=>{
   const plan={policy:{...PRINT_POLICY},approvedHeaderRevision:'cabecalho-aprovado-v1',
     pages:[{numberText:'1',headerRevision:'cabecalho-aprovado-v1'},{numberText:'2',headerRevision:null}],pageCount:2,duplexSheets:1,
-    keyOrder:['objetiva','discursiva'],items:[
-      {slotId:'objetiva',number:1,manual:false,split:false,alternatives:[{marker:'a',boldMarker:true,boldContent:false,onePerLine:true}]},
-      {slotId:'discursiva',number:2,manual:true,split:false,alternatives:[]},
+    logicalSlotOrder:['objetiva','discursiva'],items:[
+      {slotId:'objetiva',number:1,questionMarker:'01.',boldQuestionMarker:true,inlineStem:true,discursive:false,requiresManual:true,split:false,
+        alternatives:[{marker:'a)',boldMarker:true,boldContent:false,onePerLine:true}]},
+      {slotId:'discursiva',number:2,questionMarker:'02.',boldQuestionMarker:true,inlineStem:true,discursive:true,requiresManual:true,split:false,alternatives:[]},
     ]};
   assert.deepEqual(auditPrintPlan(plan),{ok:true,errors:[]});
   plan.policy.columns=1;plan.pages[1].numberText='Página 2 de 2';
-  plan.pages[1].headerRevision=plan.approvedHeaderRevision;plan.keyOrder.reverse();plan.items[0].split=true;
-  plan.items[0].alternatives[0].marker='A';
-  assert.deepEqual(auditPrintPlan(plan).errors,['fixed_format','exact_first_header','page_number_labels','renumber_and_key_order','unjustified_split','alternative_format']);
+  plan.pages[1].headerRevision=plan.approvedHeaderRevision;plan.logicalSlotOrder.reverse();plan.items[0].split=true;
+  plan.items[0].questionMarker='1';plan.items[0].inlineStem=false;plan.items[0].alternatives[0].marker='a';
+  assert.deepEqual(auditPrintPlan(plan).errors,['fixed_format','exact_first_header','page_number_labels','renumber_and_slot_order','question_marker_format','unjustified_split','alternative_format']);
+});
+
+test('teacher projection keeps visible and shared image metadata but never solution-only or unused assets',()=>{
+  const q=make('ativos');
+  const img=(assetId,c)=>({kind:'image',assetId,sha256:c.repeat(64),alt:'Ilustração sintética '+assetId});
+  const asset=(id,c)=>({id,sha256:c.repeat(64),rights:license,print:'grayscale',adapted:false});
+  q.assets=[asset('enunciado','a'),asset('alternativa','b'),asset('compartilhada','c'),asset('solucao','d'),asset('sem-uso','e')];
+  q.content={stem:[img('enunciado','a')],children:[{id:'i',stem:[img('compartilhada','c')],
+    response:{kind:'multiple_choice',options:[{id:'a',body:[img('alternativa','b')]},{id:'b',body:line('Teste')}],correct:['a']}}]};
+  q.resolution=[img('compartilhada','c'),img('solucao','d')];
+  const publication=live(q);
+  assert.deepEqual(officialView(q,teacher,{publication}).assets.map(x=>x.id),['enunciado','alternativa','compartilhada']);
+  assert.deepEqual(officialView(q,teacher,{publication,showAnswers:true}).assets.map(x=>x.id),['enunciado','alternativa','compartilhada','solucao']);
+});
+test('same question ID and revision reject conflicting bytes but allow canonically equal repeats',()=>{
+  const q=make('fixada'), repeat=Object.fromEntries(Object.entries(structuredClone(q)).reverse());
+  assert.equal(createSnapshot(opts([one(q),one(repeat,'slot-2')])).items.length,2);
+  repeat.content.response.correct=['c'];
+  assert.throws(()=>createSnapshot(opts([one(q),one(repeat,'slot-2')])),/mesma-revisão-conflitante/);
+});
+test('active publication pointer is distinct from draft and prevents archived or held revision resurrection',()=>{
+  const q=make('ativa'),draft={...q,revision:2,state:'draft'},archived={...q,revision:2,state:'archived'};
+  const args={actor:teacher,candidates:[q,draft],publications:[live(q)],seed:'ativa',quotas:[{id:'uma',count:1,filter:{}}]};
+  assert.deepEqual(selectOfficial(args).items,[{quotaId:'uma',id:q.id,revision:1}]);
+  for(const state of ['withdrawn','held']){
+    const publication={id:q.id,revision:2,state};
+    assert.deepEqual(selectOfficial({...args,candidates:[q,archived],publications:[publication]}).items,[]);
+    assert.equal(officialView(q,teacher,{publication,showAnswers:true}),null);
+    assert.throws(()=>createSnapshot(opts([one(q)],{publications:[publication]})),/oficial-bloqueada/);
+  }
+  assert.equal(selectOfficial({...args,publications:[]}).complete,false);
+  assert.equal(selectOfficial({...args,candidates:[q,archived],publications:[live(archived)]}).complete,false);
+});
+test('manual objective can precede objective OMR candidate; mixed groups fail without moving or splitting',()=>{
+  const q=make('num','numeric'),o=make('multipla'),d=make('disc','discursive');
+  const result=createSnapshot(opts([one(q),one(o,'slot-2'),one(d,'slot-3')]));
+  assert.deepEqual(result.items.map(x=>[x.position,x.discursive,x.requiresManual]),[[1,false,true],[2,false,false],[3,true,true]]);
+  const mixed=make('mista');
+  mixed.content={stem:line('Composto'),children:[{id:'a',stem:line('Objetiva'),response:responses.numeric},{id:'b',stem:line('Discursiva'),response:responses.discursive}]};
+  assert.throws(()=>createSnapshot(opts([one(mixed)])),/grupo-misto/);
+  q.content.stimulus={id:stimulus.id,revision:stimulus.revision};d.content.stimulus={...q.content.stimulus};
+  assert.throws(()=>createSnapshot(opts([one(q),one(d,'slot-2')],{stimuli:[stimulus]})),/grupo-misto/);
 });

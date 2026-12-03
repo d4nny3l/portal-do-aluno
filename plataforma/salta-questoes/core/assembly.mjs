@@ -12,26 +12,51 @@ export function can(action,actor,resource){
   return false;
 }
 const transitions={draft:['review','archived'],review:['published','draft','archived'],published:['review','archived'],archived:['draft']};
-export function mayTransition({actor,from,to,blockers}){
-  return can('official.update',actor)&&own(transitions,from)&&transitions[from].includes(to)&&
-    (to!=='published'||Array.isArray(blockers)&&blockers.length===0);
+export function mayTransition({actor,question,to,stimuli=[]}){
+  if(!can('official.update',actor))return false;
+  let q;
+  try {q=validateQuestion(question);}
+  catch {return false;}
+  return q.scope==='official'&&own(transitions,q.state)&&transitions[q.state].includes(to)&&
+    (to!=='published'||publicationBlocks(q,{stimuli}).length===0);
+}
+function publicationMap(entries){
+  const records=new Map();
+  for(const r of list(entries,'catálogo.publicações',0,5000)){
+    shape(r,['id','revision','state'],[],'catálogo.publicação');id(r.id,'catálogo.publicação.id');
+    ensure(['active','withdrawn','held'].includes(r.state)&&
+      (Number.isSafeInteger(r.revision)&&r.revision>0||r.state!=='active'&&r.revision===null),'catálogo.publicação.estado');
+    ensure(!records.has(r.id),'catálogo.publicação.duplicada');records.set(r.id,r);
+  }
+  return records;
+}
+function live(q,pointer){return pointer?.state==='active'&&pointer.id===q.id&&pointer.revision===q.revision&&q.state==='published';}
+function visibleAssets(tree,refs=new Map()){
+  if(!tree||typeof tree!=='object')return refs;
+  if(tree.kind==='image')refs.set(tree.assetId,tree.sha256);
+  else for(const value of Object.values(tree))visibleAssets(value,refs);
+  return refs;
 }
 function redact(response){
   const {correct,answer,expected,criteria,accepted,pairs,value,tolerance,...publicPart}=response;
   if(response.kind==='blanks')publicPart.fields=response.fields.map(({accepted,...x})=>x);
   return publicPart;
 }
-export function officialView(raw,actor,{showAnswers=false,stimuli=[]}={}){
+export function officialView(raw,actor,{showAnswers=false,stimuli=[],publication}={}){
   if(!can('official.read',actor,{scope:'official',state:'published'}))return null;
   const q=validateQuestion(raw);
   if(!can('official.read',actor,q))return null;
-  if(actor.role!=='owner'&&publicationBlocks(q,{stimuli}).length)return null;
+  if(actor.role!=='owner'&&(!live(q,publicationMap(publication===undefined?[]:[publication]).get(q.id))||publicationBlocks(q,{stimuli}).length))return null;
   const result=structuredClone(q);delete result.issues;
   if(showAnswers!==true||!can('official.answers',actor,q)){
     delete result.resolution;
     if(result.content.response)result.content.response=redact(q.content.response);
     if(result.content.children)result.content.children=result.content.children.map(x=>({...x,response:redact(x.response)}));
   }
+  // A projected question has only its own visible assets; separately resolved stimulus
+  // media must be projected from its canonical, authorized stimulus, never from an arbitrary asset list.
+  const reachable=visibleAssets([result.content,result.resolution]);
+  result.assets=result.assets.filter(x=>reachable.get(x.id)===x.sha256);
   return freeze(result);
 }
 const pin=x=>x.id+'@'+x.revision;
@@ -59,21 +84,21 @@ function matches(q,f){
   return q.classifications.some(c=>used.every(k=>c[k]===f[k])&&(!own(f,'curriculum')||
     c.curriculum.some(k=>k.status==='verified'&&Object.entries(f.curriculum).every(([a,b])=>k[a]===b))));
 }
-export function selectOfficial({actor,candidates,quotas,seed,existingIds=[],stimuli=[]}){
+export function selectOfficial({actor,candidates,quotas,seed,existingIds=[],stimuli=[],publications=[]}){
   if(!can('official.read',actor,{scope:'official',state:'published'}))return null;
   ensure(typeof seed==='string'&&seed.length>0&&seed.length<=120,'seleção.seed');
   list(quotas,'seleção.cotas',1,120).forEach(quota);
   ensure(new Set(quotas.map(q=>q.id)).size===quotas.length&&quotas.reduce((n,q)=>n+q.count,0)<=200,'seleção.cotas');
   list(existingIds,'seleção.existentes',0,200).forEach(x=>id(x,'seleção.existentes.id'));
-  const skipped=new Set(existingIds),seen=new Set(),latest=new Map();
+  const skipped=new Set(existingIds),seen=new Set(),active=publicationMap(publications),selected=[];
   for(const raw of list(candidates,'seleção.candidatas',0,5000)){
     const q=validateQuestion(raw);
-    if(q.scope!=='official'||q.state!=='published'||skipped.has(q.id))continue;
-    ensure(!seen.has(pin(q)),'seleção.snapshot-duplicado');seen.add(pin(q));
-    if((latest.get(q.id)?.revision??0)<q.revision)latest.set(q.id,q);
+    if(q.scope!=='official'||skipped.has(q.id)||!live(q,active.get(q.id)))continue;
+    ensure(!seen.has(pin(q)),'seleção.snapshot-duplicado');seen.add(pin(q));selected.push(q);
   }
-  // Strictly selects existing records, not substitutes. Highest published held revision cannot fall back.
-  const available=[...latest.values()].filter(q=>publicationBlocks(q,{stimuli}).length===0)
+  // Only an authoritative active publication pointer can make a revision live.
+  // Drafts, withdrawals, holds and missing pointers never select old archived content.
+  const available=selected.filter(q=>publicationBlocks(q,{stimuli}).length===0)
     .sort((a,b)=>hash(seed,a.id)-hash(seed,b.id)||(a.id<b.id?-1:a.id>b.id?1:0));
   const slots=quotas.flatMap(q=>Array.from({length:q.count},()=>q));
   const relations=slots.map(s=>available.filter(q=>matches(q,s.filter)));
@@ -96,31 +121,50 @@ export function selectOfficial({actor,candidates,quotas,seed,existingIds=[],stim
 }
 export const SNAPSHOT='salta.avaliacao.questoes.snapshot.v1';
 const positive=x=>Number.isSafeInteger(x)&&x>0;
-const manual=q=>((c)=>c.children?.some(x=>['discursive','text_production'].includes(x.response.kind))??['discursive','text_production'].includes(c.response.kind))(q.content);
-export function createSnapshot({actor,resource,assessmentId,revision,headerRevision,items,scoring,stimuli=[]}){
+const kinds=q=>q.content.children?.map(x=>x.response.kind)??[q.content.response.kind];
+const isDiscursive=kind=>['discursive','text_production'].includes(kind);
+// Q0 proves no OMR route. Single-choice and binary responses are only candidates.
+const manualInQ0=kind=>!['multiple_choice','right_wrong','true_false'].includes(kind);
+function canonical(v){
+  if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';
+  if(v!==null&&typeof v==='object')return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';
+  return JSON.stringify(v);
+}
+export function createSnapshot({actor,resource,assessmentId,revision,headerRevision,items,scoring,stimuli=[],publications=[]}){
   ensure(resource?.assessmentId===assessmentId&&can('assessment.finalize',actor,resource),'avaliação.acesso');
   id(assessmentId,'avaliação.id');id(headerRevision,'avaliação.cabeçalho');ensure(positive(revision),'avaliação.revisão');
   ensure(plain(scoring)&&['shared','individual'].includes(scoring.mode),'avaliação.pontuação');
   shape(scoring,scoring.mode==='shared'?['mode','pointsMilli']:['mode'],[],'avaliação.pontuação');
-  const pool=list(stimuli,'avaliação.estímulos',0,512).map(validateStimulus),byKey=new Map(),used=new Map();
+  const pool=list(stimuli,'avaliação.estímulos',0,512).map(validateStimulus),byKey=new Map(),used=new Map(),active=publicationMap(publications);
   for(const s of pool){ensure(!byKey.has(pin(s)),'avaliação.estímulo.duplicado');byKey.set(pin(s),s);}
-  const seen=new Set();let totalPointsMilli=0,requiresManual=false;
+  const seen=new Set(),questions=new Map(),groups=new Map();let totalPointsMilli=0,requiresManual=false,seenDiscursive=false;
   const rows=list(items,'avaliação.itens',1,200).map((entry,i)=>{
     shape(entry,scoring.mode==='shared'?['slotId','question']:['slotId','question','pointsMilli'],[],'avaliação.item');
     id(entry.slotId,'avaliação.slotId');ensure(!seen.has(entry.slotId),'avaliação.slotId.duplicado');seen.add(entry.slotId);
     const question=validateQuestion(entry.question),official=question.scope==='official';
-    if(official)ensure(question.state==='published'&&publicationBlocks(question,{stimuli:pool}).length===0,'avaliação.questão-oficial-bloqueada');
+    if(official)ensure(live(question,active.get(question.id))&&publicationBlocks(question,{stimuli:pool}).length===0,'avaliação.questão-oficial-bloqueada');
     else{
       ensure(question.assessmentId===assessmentId&&can('assessment.author',actor,resource),'avaliação.autoral.escopo');
       ensure(!question.issues.some(x=>x.severity==='critical')&&question.sources.every(availableRights)&&question.assets.every(a=>a.print==='grayscale'&&availableRights(a)), 'avaliação.autoral.direitos-ou-pendência');
     }
-    const needsManual=manual(question);
-    ensure(!requiresManual||needsManual,'avaliação.objetivas-antes-de-discursivas');requiresManual ||= needsManual;
-    for(const r of stimulusRefs(question)){const s=byKey.get(pin(r));ensure(s&&stimulusReady(s,{allowOriginal:!official}),'avaliação.estímulo');used.set(pin(r),s);}
+    const questionPin=pin(question), bytes=canonical(question);
+    ensure(!questions.has(questionPin)||questions.get(questionPin)===bytes,'avaliação.mesma-revisão-conflitante');
+    questions.set(questionPin,bytes);
+    const modes=kinds(question), containsDiscursive=modes.some(isDiscursive), onlyDiscursive=modes.every(isDiscursive);
+    ensure(!containsDiscursive||onlyDiscursive,'avaliação.grupo-misto-incompatível');
+    ensure(!seenDiscursive||onlyDiscursive,'avaliação.objetivas-antes-de-discursivas');
+    seenDiscursive ||= onlyDiscursive;
+    const needsManual=modes.some(manualInQ0);requiresManual ||= needsManual;
+    for(const r of stimulusRefs(question)){
+      const key=pin(r),s=byKey.get(key);
+      ensure(s&&stimulusReady(s,{allowOriginal:!official}),'avaliação.estímulo');
+      ensure(!groups.has(key)||groups.get(key)===onlyDiscursive,'avaliação.grupo-misto-incompatível');
+      groups.set(key,onlyDiscursive);used.set(key,s);
+    }
     const pointsMilli=scoring.mode==='shared'?scoring.pointsMilli:entry.pointsMilli;
     ensure(positive(pointsMilli),'avaliação.pontuação.'+i);totalPointsMilli+=pointsMilli;
     ensure(Number.isSafeInteger(totalPointsMilli),'avaliação.pontuação-total');
-    return {slotId:entry.slotId,position:i+1,pointsMilli,requiresManual:needsManual,question};
+    return {slotId:entry.slotId,position:i+1,pointsMilli,discursive:onlyDiscursive,requiresManual:needsManual,question};
   });
   return freeze({schema:SNAPSHOT,assessmentId,revision,headerRevision,scoring:scoring.mode,totalPointsMilli,requiresManual,
     items:rows,stimuli:[...used.values()]});
