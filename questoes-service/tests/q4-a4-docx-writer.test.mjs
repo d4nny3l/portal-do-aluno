@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,mkdirSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {execFileSync} from 'node:child_process';
+const dir=process.env.SALTA_Q4_DOCX_PROOFS;
+const run=(bin,args)=>execFileSync(bin,args,{encoding:'utf8',timeout:75000,maxBuffer:8*1024*1024,env:{...process.env,LC_ALL:'C.UTF-8'}});
+const mm=pt=>pt*25.4/72;
+const xpath=String.raw`
+import zipfile,sys
+source,target,how=sys.argv[1:]
+with zipfile.ZipFile(source) as zin,zipfile.ZipFile(target,'w') as zout:
+ for f in zin.infolist():
+  x=zin.read(f)
+  if f.filename=='word/document.xml':
+   old='Leia atentamente a situação descrita.'.encode()
+   assert old in x
+   new='Veja atentamente a questão descrita.' if how=='edit' else ('Extra conteúdo causa quebra normal em um editor. ' * 290)
+   x=x.replace(old,new.encode(),1)
+  zout.writestr(f,x)
+`;
+function readPages(pdf){
+ const raw=run('pdftotext',['-bbox-layout',pdf,'-']);
+ return [...raw.matchAll(/<page[^>]*>([\s\S]*?)<\/page>/g)].map(page=>
+  [...page[1].matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)].map(x=>
+   ({x:mm(+x[1]),y:mm(+x[2]),r:mm(+x[3]),b:mm(+x[4]),word:x[5]})));
+}
+function render(file,output,profile){
+ const result=run('soffice',['-env:UserInstallation='+pathToFileURL(profile).href,'--headless','--convert-to','pdf:writer_pdf_Export','--outdir',output,file]);
+ assert.match(result,/using filter.*writer_pdf_Export/);
+ return join(output,file.split('/').at(-1).replace(/\.docx$/,'.pdf'));
+}
+function validateLayout(pdf,proof){
+ const metrics=run('pdfinfo',['-box',pdf]);assert.match(metrics,/Page size:\s+595\.27\d? x 841\.89\d? pts/);
+ const pages=readPages(pdf);
+ assert.equal(pages.length,proof.pages.length,'Writer repaginated the measured proof.');
+ const all=[];
+ for(const [i,ws] of pages.entries()){
+   const wanted=proof.pages[i];
+   assert(ws.some(x=>x.word==='AMOSTRA'&&x.y<8)&&ws.some(x=>x.word==='VERDANA'&&x.y<8),'Margin test warning missing.');
+   const leaf=ws.filter(x=>x.y>282);
+   assert.equal(leaf.length,1);assert.equal(leaf[0].word,String(i+1));
+   const ordinals=ws.filter(x=>/^\d{2}\.$/u.test(x.word));
+   assert.equal(ordinals.length,wanted.columns.flat().length,'Missing or doubled editable marker.');
+   for(const item of wanted.columns.flat()){
+     const marker=String(item.number).padStart(2,'0')+'.', word=ordinals.find(x=>x.word===marker);
+     assert(word,marker+' not in expected Word page');
+     const line=item.content.find(x=>x.runs.some(r=>r.text===marker));
+     const rel=line.runs.find(r=>r.text===marker);
+     const dx=Math.abs(word.x-rel.x/1000), dy=Math.abs(word.b-line.y/1000);
+     assert(dx<=3&&dy<=3.8,marker+' moved in Writer '+dx.toFixed(2)+'mm / '+dy.toFixed(2)+'mm.');
+     const b=item.box, inside=x=>x.x>=b.x/1000-2&&x.r<=(b.x+b.w)/1000+2&&x.y>=b.y/1000-2&&x.b<=(b.y+b.h)/1000+1.5;
+     const lines=ws.filter(inside);
+     if(item.number<20){
+       const alt=lines.filter(x=>/^[a-c]\)$/u.test(x.word));
+       assert.deepEqual(alt.map(x=>x.word),['a)','b)','c)']);
+       assert(alt[0].y<alt[1].y&&alt[1].y<alt[2].y);
+     }
+     assert(lines.length>6,'Expected editable text contained within measured row.');
+     all.push(item.number);
+   }
+   for(const word of ws.filter(x=>x.y>Math.max(8,wanted.top/1000-2)&&x.b<282))
+     assert(wanted.columns.flat().some(v=>word.x>=v.box.x/1000-2&&word.r<=(v.box.x+v.box.w)/1000+2&&
+       word.y>=v.box.y/1000-2&&word.b<=(v.box.y+v.box.h)/1000+1.5),'Writer painted text outside every measured body box.');
+ }
+ assert.deepEqual(all,Array.from({length:20},(_,i)=>i+1));
+ const images=run('pdfimages',['-list',pdf]).split('\n').slice(2).filter(x=>/^\s*\d+\s+\d+\s+image\s/u.test(x));
+ assert.equal(images.length,1,'One native header raster; no page images or repeated header.');
+ assert.equal(Number(images[0].trim().split(/\s+/)[0]),1);
+ const text=run('pdftotext',[pdf,'-']);
+ assert.doesNotMatch(text,/RUBRICA_PRIVADA|RESOLUCAO_PRIVADA|CÓDIGO DO ALUNO/u);
+ return pages;
+}
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(','))test(engine+' DOCX renders in independent Writer, edited native body reopens, false fit rejects',()=>{
+ assert(dir,'Use o diretório sintético do ensaio.');
+ const tmp=join(dir,engine+'-private-writer'),profile=join(tmp,'profile');mkdirSync(tmp,{recursive:true});
+ const docx=join(dir,engine+'-amostra-sintetica.docx'), {proof}=JSON.parse(readFileSync(join(dir,engine+'-internal.json'),'utf8'));
+ try{
+   const pdf=render(docx,tmp,profile), pages=validateLayout(pdf,proof);
+   for(let i=1;i<=pages.length;i++){
+     const svg=join(tmp,'page-'+i+'.svg');run('pdftocairo',['-f',String(i),'-l',String(i),'-svg',pdf,svg]);
+     const s=readFileSync(svg,'utf8');
+     const curve=[...s.matchAll(/<path[^>]+>/gu)].filter(x=>/fill\s*:\s*none/.test(x[0])&&/stroke-width/.test(x[0])&&/\bC\s*[-\d]/.test(x[0]));
+     assert(curve.length>=proof.pages[i-1].columns.flat().length,'Writer did not render every rounded frame: page '+i+' curves '+curve.length);
+   }
+   run('pdftoppm',['-png','-r','114',pdf,join(dir,engine+'-writer-raster')]);
+   const edit=join(tmp,'edit.docx');run('python3',['-c',xpath,docx,edit,'edit']);
+   const edited=render(edit,tmp,profile);
+   assert.match(run('pdftotext',[edited,'-']),/Veja atentamente a questão descrita/u);
+   validateLayout(edited,proof);
+   const over=join(tmp,'false-fit.docx');run('python3',['-c',xpath,docx,over,'over']);
+   const tooTall=render(over,tmp,profile);
+   assert.throws(()=>validateLayout(tooTall,proof),'Oversized edit must be rejected, not silently rendered as the same plan.');
+ }finally{rmSync(tmp,{recursive:true,force:true});}
+});
