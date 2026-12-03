@@ -76,11 +76,11 @@ export async function renderMedia(item,scope,signal,api){
 
 import {make,focusIn} from './view.mjs';
 const compare=(a,b)=>!!a&&!!b&&['institutionId','classId','periodId'].every(k=>a[k]===b[k]);
-export function catalog({ui,api,scope,attach,mayAttach,composerV2}){
+export function catalog({ui,api,scope,attach,mayAttach,composerV2,onDetail}){
  let seq=0,itemSeq=0,nextCursor=null,read=null,find=null,release=null,current=null;
  function clearDetail(){
    itemSeq++;read?.abort();read=null;release?.();release=null;current=null;
-   ui('detail').replaceChildren();ui('compatibility').textContent='';ui('attach').hidden=true;
+   ui('detail').replaceChildren();ui('compatibility').textContent='';ui('attach').hidden=true;onDetail(null);
  }
  function reset(m='Selecione um escopo para pesquisar.'){
    seq++;find?.abort();find=null;nextCursor=null;ui('results').replaceChildren();ui('next').hidden=true;ui('search-status').textContent=m;
@@ -114,11 +114,11 @@ export function catalog({ui,api,scope,attach,mayAttach,composerV2}){
    ui('compatibility').textContent='Abrindo revisão fixa…';
    try{
      const params={...here,id:q.id,revision:q.revision},r=await api('catalog/item',{params,signal:controller.signal}), part=r.item;
-     if(ticket!==itemSeq||!compare(here,r.scope)||part?.id!==q.id||part?.revision!==q.revision||part?.kind!==q.kind)return;
+     if(ticket!==itemSeq||!compare(here,r.scope)||part?.id!==q.id||part?.revision!==q.revision||(q.kind&&part?.kind!==q.kind))return;
      const rendered=await renderMedia(part,here,controller.signal,api);
      if(ticket!==itemSeq||!compare(here,scope())||document.hidden){rendered.release();return;}
      release=rendered.release;ui('detail').replaceChildren(rendered.node);
-     current={params,q,attachment:null};
+     current={params,q:{id:part.id,revision:part.revision,kind:part.kind,title:part.title},attachment:null};onDetail({id:part.id,revision:part.revision});
      if(focused&&document.activeElement===trigger)focusIn(ui('item'));
      // Server authoritative compatibility, not inferred from title or response kind.
      const extended=composerV2();
@@ -147,5 +147,5 @@ export function catalog({ui,api,scope,attach,mayAttach,composerV2}){
  ui('query').addEventListener('input',()=>reset('Pesquise com os filtros atuais.'));
  ui('next').addEventListener('click',()=>{if(nextCursor)void findItems(nextCursor,true);});
  ui('attach').addEventListener('click',()=>{if(current?.attachment&&mayAttach()&&(current.attachment!=='text-v2'||composerV2()))attach(current.q,current.attachment);});
- return {reset,clearDetail,update,verify};
+ return {reset,clearDetail,update,verify,openReference:(pin,trigger)=>openItem(pin,trigger)};
 }

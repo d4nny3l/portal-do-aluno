@@ -329,3 +329,68 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
   }
  });
 }
+
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
+ test(engine+' private exact favorites and collections open in the existing catalog and respect composer compatibility',async t=>{
+  const browser=await browsers[engine].launch();t.after(()=>browser.close());
+  const stage=await startApp({enabled:true,optIn:true,composerV2:true,teacherReferences:true});t.after(()=>stage.close());
+  for(const width of [1360,360]){
+   const {c,p,errors,requests}=await opened(browser,stage,'teacher-b',width);const selectScope=await activate(p);
+   const panel=p.getByRole('region',{name:'Favoritos e coleções'}),refStatus=p.locator('#qapp-ref-status');
+   const exact='q-009 · revisão 1',rich=direct.id+' · revisão 1',title='Funções para revisar no período '+width;
+   const readStatus=s=>refStatus.getByText(s,{exact:true}).waitFor();
+   await panel.waitFor();await readStatus('Nenhuma referência guardada.');
+   await p.getByLabel('Título do novo rascunho',{exact:true}).fill('Rascunho com referências '+width);
+   await b(p,'Criar rascunho').press('Enter');await draft(p,'Salvo · versão 1');
+   const code=await p.locator('#qapp-code').textContent();
+   await show(p,'outra instituição','Equações de outra instituição');
+   assert.deepEqual(await styles(p,b(p,'Favoritar revisão')),['rgb(255, 255, 255)','rgb(23, 50, 77)','rgb(129, 149, 168)']);
+   let lost=false;
+   stage.hold(async({u,result})=>{if(u.pathname.endsWith('/references/change')&&!lost){lost=true;assert.equal(result.status,200);throw Error('discard exact just-committed receipt');}});
+   await b(p,'Favoritar revisão').press('Enter');await readStatus('Mudança não confirmada. Confirme a mesma operação.');
+   stage.hold(null);await b(panel,'Confirmar a mesma mudança').press('Enter');await readStatus('Referência guardada.');
+   await b(panel,'Abrir referência '+exact).waitFor();
+   assert.equal(await b(panel,'Abrir referência '+exact).count(),1);
+   await p.getByLabel('Nova coleção',{exact:true}).fill(title);
+   await b(panel,'Criar coleção').press('Enter');await readStatus('Coleção criada.');
+   await p.getByText('Em uso: '+title,{exact:true}).waitFor();
+   await p.getByLabel('Nome da coleção selecionada',{exact:true}).fill(title+' revisadas');
+   await b(panel,'Renomear coleção').press('Enter');await readStatus('Coleção atualizada.');
+   await b(p,'Adicionar à coleção selecionada').press('Enter');await readStatus('Referência guardada.');
+   await b(panel,'Abrir referência '+exact).press('Enter');
+   await p.locator('#qapp-detail').getByRole('heading',{name:'Equações de outra instituição',exact:true}).waitFor();
+   assert(await p.locator('#qapp-item').evaluate(n=>n===document.activeElement));
+   await b(p,'Adicionar ao rascunho').press('Enter');await b(p,'Salvar rascunho').press('Enter');await draft(p,'Salvo · versão 2');
+   assert.equal(await p.locator('#qapp-code').textContent(),code);
+   await show(p,'figura direta',direct.title);
+   assert(await p.locator('#qapp-detail').getByRole('img',{name:direct.alt,exact:true}).count());
+   await b(p,'Adicionar à coleção selecionada').press('Enter');await readStatus('Referência guardada.');
+   await b(panel,'Abrir referência '+rich).press('Enter');
+   await p.getByText('Revisão disponível apenas para consulta.',{exact:true}).waitFor();
+   assert.equal(await b(p,'Adicionar ao rascunho').count(),0);
+   if(output)await capture(p,join(output,engine+'-'+width+'-favoritos-colecoes.png'));
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+   await b(panel,'Remover referência '+rich).press('Enter');await readStatus('Referência removida.');
+   await b(panel,'Abrir referência '+rich).waitFor({state:'detached'});
+   await p.getByLabel('Referências guardadas',{exact:true}).selectOption('favorites');
+   await b(panel,'Abrir referência '+exact).waitFor();
+   await b(panel,'Remover referência '+exact).press('Enter');await readStatus('Referência removida.');
+   await b(panel,'Abrir referência '+exact).waitFor({state:'detached'});
+   await p.getByLabel('Nova coleção',{exact:true}).fill('Nome restrito ao escopo antigo');
+   const start=requests.length;await selectScope.selectOption({label:another});
+   await readStatus('Nenhuma referência guardada.');
+   assert.equal(await p.getByLabel('Nova coleção',{exact:true}).inputValue(),'');
+   assert.equal(await p.getByLabel('Referências guardadas',{exact:true}).inputValue(),'favorites');
+   assert.equal(await p.getByText('Em uso: '+title+' revisadas',{exact:true}).count(),0);
+   assert(!requests.slice(start).some(raw=>/restrito|revisadas/u.test(decodeURIComponent(raw))));
+   stage.referencesEnable(false);
+   await panel.waitFor({state:'hidden'});
+   stage.referencesEnable(true);
+   await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
+   assert.equal(await p.locator('#qapp-ref-list li').count(),0);
+   assert.equal(await p.locator('#qapp-ref-new').inputValue(),'');
+   assert.equal(await p.evaluate(()=>[...Object.values(localStorage),...Object.values(sessionStorage)].some(s=>/Funções para revisar/u.test(s))),false);
+   assert.deepEqual(errors,[]);await c.close();
+  }
+ });
+}
