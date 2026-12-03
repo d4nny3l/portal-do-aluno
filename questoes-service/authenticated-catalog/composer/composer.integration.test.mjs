@@ -23,7 +23,9 @@ async function context(t,{enable=true}={}){
  const worker={name:'composer',script:bundle,modules:true,compatibilityDate:'2026-10-01',bindings:{
   QUESTOES_ADMITTED_ORIGIN:origin,QUESTOES_CURSOR_SIGNING_SECRET:key,...(enable?{QUESTOES_COMPOSER_ENABLED:'true'}:{})
  },serviceBindings:{QUESTOES_AUTH:'auth'},d1Databases:{QUESTOES_CATALOG_DB:dbid}};
- const options=convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[worker,{...worker,name:'catalog',script:catalog,bindings:{...worker.bindings,QUESTOES_READ_ONLY_ENABLED:'true'}},{
+ const options=convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[{name:'fixture-router',modules:true,compatibilityDate:'2026-10-01',
+  script:"export default {fetch(request, env) { return (new URL(request.url).pathname.startsWith('/questoes/v1/catalog/') ? env.CATALOG : env.COMPOSER).fetch(request); }}",
+  serviceBindings:{CATALOG:'catalog',COMPOSER:'composer'}},worker,{...worker,name:'catalog',script:catalog,bindings:{...worker.bindings,QUESTOES_READ_ONLY_ENABLED:'true'}},{
    name:'auth',script:readFileSync(path('../../../auth-worker/worker.js'),'utf8'),modules:true,compatibilityDate:'2026-09-29',
    durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}}
  }]});
@@ -51,7 +53,7 @@ async function context(t,{enable=true}={}){
    assert.match(r.headers.get('Cache-Control')??'',/no-store/,'Unexpected workerd response: '+r.status+' '+raw.slice(0,250));assert.equal(r.headers.has('Access-Control-Allow-Origin'),false);
    assert.equal(r.headers.has('Set-Cookie'),false);return {status:r.status,body:JSON.parse(raw)};
  };
- return {db,token,run,catalog:async cookie=>{const u=new URL(apparent+'/questoes/v1/catalog/search');for(const [k,v] of Object.entries(scopeA))u.searchParams.set(k,v);return (await mf.getWorker('catalog')).fetch(u,{headers:{Origin:origin,Cookie:cookie}});},logout:async cookie=>(await mf.getWorker('auth')).fetch('https://salta-auth/logout',{
+ return {db,token,run,catalog:async cookie=>{const u=new URL(apparent+'/questoes/v1/catalog/search');for(const [k,v] of Object.entries(scopeA))u.searchParams.set(k,v);return mf.dispatchFetch(u,{headers:{Origin:origin,Cookie:cookie}});},logout:async cookie=>(await mf.getWorker('auth')).fetch('https://salta-auth/logout',{
    method:'POST',headers:{Cookie:cookie}
  })};
 }
@@ -68,7 +70,7 @@ test('native SALTA Auth + actual D1: teacher-owned exact scope, persistence, rec
  const req=open(),aOff=await off.token('teacher-a');
  await fail(send(off,'/create',aOff,req),503,'composer_disabled');
  assert.equal(await count(off),0);
- const unaffected=await off.catalog(aOff);assert.equal(unaffected.status,200);
+ const unaffected=await off.catalog(aOff);assert.equal(unaffected.status,200,await unaffected.clone().text());
  assert.equal((await unaffected.json()).items[0].id,'q-001');
  await fail(send(ctx,'/create',null,req),401,'session_required');
  await fail(send(ctx,'/create',student,req),403,'catalog_access_denied');
