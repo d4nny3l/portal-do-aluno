@@ -785,9 +785,12 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    if(width===1360){
     await anchorSheet();
     const actual=output.locator('svg.qapp-a4-header text').filter({hasText:/^Avaliação técnica SALTA$/u});
-    const bounds=await actual.boundingBox();
+    const viewportFrame=()=>actual.evaluate(n=>({bounds:n.getBoundingClientRect().toJSON(),
+     scrollX,scrollY,width:innerWidth,height:innerHeight,dpr:devicePixelRatio}));
+    const frame=await viewportFrame(),{bounds}=frame;
     assert(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=width&&bounds.y+bounds.height<=900,JSON.stringify(bounds));
     const captured=await p.screenshot();
+    assert.deepEqual(await viewportFrame(),frame,'Native viewport and SVG text coordinates remain stable across screenshot');
     const ink=await p.evaluate(async ({url,box})=>{
      const picture=new Image();picture.src=url;await picture.decode();
      const scaleX=picture.width/innerWidth,scaleY=picture.height/innerHeight;
