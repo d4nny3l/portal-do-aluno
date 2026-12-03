@@ -39,3 +39,8 @@
 #qapp-root[data-salta-questoes-app] .qapp-references p,#qapp-root[data-salta-questoes-app] .qapp-references li{overflow-wrap:anywhere}
 #qapp-root[data-salta-questoes-app] .qapp-reference-actions:not([hidden]){display:flex;flex-wrap:wrap;gap:.5rem;margin-block-start:.75rem}
 #qapp-root[data-salta-questoes-app] .qapp-references button,#qapp-root[data-salta-questoes-app] .qapp-reference-actions button{max-width:100%;white-space:normal}
+
+#qapp-root[data-salta-questoes-app] .qapp-auto{margin-block:1rem;padding-block-end:1rem;border-block-end:1px solid #BBC7D2;min-width:0}
+#qapp-root[data-salta-questoes-app] .qapp-auto fieldset{min-width:0;max-width:100%;border:1px solid #BBC7D2;border-radius:.5rem;margin-block:.5rem;padding:.65rem}
+#qapp-root[data-salta-questoes-app] .qapp-auto input,#qapp-root[data-salta-questoes-app] .qapp-auto select{width:100%;min-width:0}
+#qapp-root[data-salta-questoes-app] .qapp-auto li,#qapp-root[data-salta-questoes-app] .qapp-auto p{overflow-wrap:anywhere}

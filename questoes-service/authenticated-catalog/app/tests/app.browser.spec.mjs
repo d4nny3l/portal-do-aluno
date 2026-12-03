@@ -398,3 +398,66 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
   }
  });
 }
+
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
+ test(engine+' automatic official Math preview is read-only, selection accepted and reopened in the same Professor draft',async t=>{
+  const browser=await browsers[engine].launch();t.after(()=>browser.close());
+  const stage=await startApp({enabled:true,optIn:true,composerV2:true,automaticAssembly:true});t.after(()=>stage.close());
+  for(const width of [1360,360]){
+   const {c,p,errors}=await opened(browser,stage,'teacher-b',width);await activate(p);
+   const panel=p.getByRole('region',{name:'Montagem automática',exact:true}),status=p.locator('#qapp-auto-status');
+   const wait=s=>status.getByText(s,{exact:true}).waitFor();
+   const row=panel.getByRole('group',{name:'Critério 1',exact:true});
+   const apply=b(panel,'Aplicar seleção ao rascunho'),run=b(panel,'Gerar prévia');
+   await panel.waitFor();
+   assert.equal(await run.isDisabled(),true);
+   await p.getByLabel('Título do novo rascunho',{exact:true}).fill('Seleção matemática '+width);
+   await b(p,'Criar rascunho').press('Enter');await draft(p,'Salvo · versão 1');
+   const id=await p.locator('#qapp-code').textContent(),title=p.getByLabel('Título do rascunho',{exact:true});
+   const current=()=>stage.db.prepare('SELECT version,slots FROM qcp_commits WHERE id=? ORDER BY version DESC LIMIT 1').bind(id).first();
+   await title.fill('Alteração manual não salva');
+   assert.equal(await run.isDisabled(),true);
+   await b(p,'Salvar rascunho').press('Enter');await draft(p,'Salvo · versão 2');
+   const count=row.getByLabel('Quantidade',{exact:true});
+   await row.getByLabel('Conteúdo (identificador do catálogo)',{exact:true}).fill('equacoes');
+   await count.fill('24');await run.press('Enter');
+   await wait('Seleção incompleta. Ajuste os critérios ou continue no montador manual.');
+   assert.equal(await apply.count(),0);assert.equal((await current()).version,2);
+   await count.fill('3');await panel.getByLabel('Pontos por questão selecionada',{exact:true}).fill('1,750');
+   await run.press('Enter');await wait('Prévia pronta. Revise antes de aplicar.');
+   assert(await p.locator('#qapp-auto-result-heading').evaluate(n=>n===document.activeElement));
+   assert.deepEqual((await styles(p,apply)).slice(0,2),['rgb(22, 106, 166)','rgb(255, 255, 255)']);
+   assert.equal((await current()).version,2);
+   if(output)await capture(p,join(output,engine+'-'+width+'-montagem-automatica.png'));
+   p.once('dialog',async d=>d.dismiss());await apply.press('Enter');assert.equal((await current()).version,2);
+   let lost=false,applied;
+   stage.hold(async({u,result})=>{
+    if(u.pathname.endsWith('/assembly/apply')&&!lost){lost=true;assert.equal(result.status,200);throw Error('fixture: committed response lost');}
+   });
+   p.once('dialog',async d=>d.accept());await apply.press('Enter');
+   await wait('Aplicação não confirmada. Confirme o mesmo pedido.');applied=await current();
+   assert.equal(applied.version,3);assert.equal(JSON.parse(applied.slots).length,3);
+   assert(JSON.parse(applied.slots).every(s=>s.pointsMills===1750));
+   stage.hold(null);await b(panel,'Confirmar a mesma aplicação').press('Enter');
+   await wait('Seleção aplicada. Rascunho na versão 3.');await draft(p,'Salvo · versão 3');
+   assert.deepEqual(await current(),applied);
+   await p.goto(stage.pageUrl);await activate(p);
+   await p.getByLabel('Código do rascunho',{exact:true}).fill(id);
+   await b(p,'Reabrir rascunho').press('Enter');await draft(p,'Versão 3 reaberta.');
+   assert.equal(await p.getByLabel('Pontos da questão 3',{exact:true}).inputValue(),'1,75');
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+   let arrived,resume;
+   const started=new Promise(r=>{arrived=r;}),release=new Promise(r=>{resume=r;});
+   stage.hold(async({u,result})=>{if(u.pathname.endsWith('/assembly/preview')){assert.equal(result.status,200);arrived();await release;}});
+   try{
+     await run.press('Enter');await started;
+     await p.getByLabel('Instituição, turma e período',{exact:true}).selectOption({label:another});
+     resume();await p.getByText('Nenhuma prévia gerada.',{exact:true}).waitFor();
+     assert.equal(await apply.count(),0);assert.equal(await p.locator('#qapp-auto-items li').count(),0);
+   }finally{resume();stage.hold(null);}
+   stage.assemblyEnable(false);await panel.waitFor({state:'hidden'});stage.assemblyEnable(true);
+   await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
+   assert.equal(await p.locator('#qapp-auto-items li').count(),0);assert.deepEqual(errors,[]);await c.close();
+  }
+ });
+}
