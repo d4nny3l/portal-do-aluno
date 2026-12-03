@@ -193,3 +193,74 @@ test('real SQLite binary artifact survives closing and a new DB handle, preservi
    assert.equal(Object.values(restored.db.prepare('PRAGMA integrity_check').get())[0],'ok');
  }finally{restored.db.close();}
 });
+
+test('last live check denies stale projections after hold, withdrawal and replacement',()=>{
+ for(const change of ['held','withdrawn','republished']){
+   const picture=sha(Buffer.from('fixture-late-media'));
+   let onMedia;
+   const {db,repo,opts,claims}=fixture({assetReady:()=>{onMedia?.();return true;}});
+   try{
+     const q=show();q.assets=[{id:'foto',sha256:picture,rights:license,print:'grayscale',adapted:false}];
+     q.resolution.push({kind:'image',assetId:'foto',sha256:picture,alt:'Solução sintética'});
+     published(repo,q);
+     assert.equal(read(repo,q.id,{showAnswers:true}).assets.length,1);
+     if(change==='republished'){
+       const second={...q,revision:2,title:'Edição nova'};
+       save(repo,second,'save-2');review(repo,second,'review-2');
+       let checks=0;
+       const reading=createLocalRepository({...opts,resolvePrincipal(key){
+         // Move the pointer inside the final principal recheck to prove ordering.
+         if(key==='a'&&++checks===2)live(repo,second,1,'publish-2');
+         return claims.get(key);
+       }});
+       assert.equal(read(reading,q.id,{showAnswers:true}),null);
+       assert.equal(read(repo,q.id).revision,2);
+     }else{
+       onMedia=()=>{onMedia=undefined;repo.suspend('owner',{requestId:'late-'+change,id:q.id,revision:1,expectedEpoch:1,state:change});};
+       assert.equal(read(repo,q.id,{showAnswers:true}),null);
+       assert.equal(read(repo,q.id),null);
+     }
+   }finally{db.close();}
+ }
+});
+
+test('native schema blocks conflicting inserts with recursive triggers disabled, preserving original identities and epochs',()=>{
+ const {db,repo}=fixture();
+ try{
+   db.exec('PRAGMA recursive_triggers = OFF');
+   assert.equal(db.prepare('PRAGMA recursive_triggers').get().recursive_triggers,0);
+   const q=show();published(repo,q);
+   repo.saveStimulus('owner',{requestId:'stim-locked',expectedHead:0,stimulus:{
+     schema:'salta.estimulo.v1',id:'est-locked',revision:1,body:line('Figura intocada'),sources:[source],assets:[]
+   }});
+   repo.suspend('owner',{requestId:'withdraw-lock',id:q.id,revision:1,expectedEpoch:1,state:'withdrawn'});
+   const writes=[
+     ['q1_questions',"SELECT id,2 FROM q1_questions",/head already exists/],
+     ['q1_revisions',"SELECT question_id,revision,'{}',body_sha256,created_at FROM q1_revisions",/immutable revision/],
+     ['q1_review_state',"SELECT question_id,revision,'published' FROM q1_review_state",/editorial row already exists/],
+     ['q1_publications',"SELECT question_id,revision,1,'active' FROM q1_publications",/publication witness/],
+     ['q1_stimulus_revisions',"SELECT stimulus_id,revision,'{}',body_sha256,created_at FROM q1_stimulus_revisions",/immutable stimulus/],
+     ['q1_audit',"SELECT seq,actor_id,issuer,subject,request_id,'forged',object_id,revision,at FROM q1_audit WHERE seq=1",/immutable audit/],
+     ['q1_receipts',"SELECT issuer,subject,request_id,actor_id,action,body_sha256,'{}',audit_seq FROM q1_receipts WHERE audit_seq=1",/immutable receipt/],
+     ['q1_receipts',"SELECT issuer,subject,'other-request',actor_id,action,body_sha256,'{}',audit_seq FROM q1_receipts WHERE audit_seq=1",/immutable receipt/],
+     ['q1_receipts',"SELECT issuer,subject,request_id,actor_id,action,body_sha256,'{}',2 FROM q1_receipts WHERE audit_seq=1",/immutable receipt/],
+   ];
+   db.exec('BEGIN IMMEDIATE');
+   try{
+     for(const [table,rows,message] of writes){
+       const before=db.prepare('SELECT * FROM '+table).all();
+       assert.throws(()=>db.exec('INSERT OR REPLACE INTO '+table+' '+rows),message);
+       assert.deepEqual(db.prepare('SELECT * FROM '+table).all(),before);
+     }
+     assert.throws(()=>db.exec("INSERT OR REPLACE INTO q1_revisions(rowid,question_id,revision,body,body_sha256,created_at) SELECT 1,question_id,revision+1,body,body_sha256,created_at FROM q1_revisions"),/no column named rowid/);
+     db.exec('COMMIT');
+   }catch(error){db.exec('ROLLBACK');throw error;}
+   assert.equal(read(repo),null);
+   assert.deepEqual({...db.prepare('SELECT revision,epoch,state FROM q1_publications').get()},{revision:1,epoch:2,state:'withdrawn'});
+   assert.equal(live(repo,q).replayed,true);
+   const second=show(q.id,2);
+   save(repo,second,'save-2');review(repo,second,'review-2');assert.equal(live(repo,second,2,'publish-2').epoch,3);
+   assert.equal(read(repo).revision,2);
+   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+ }finally{db.close();}
+});

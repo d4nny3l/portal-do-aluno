@@ -181,13 +181,20 @@ export function createLocalRepository({db, resolvePrincipal, owner, clock=Date.n
       });
     },
     getOfficial(credential,{scope,id,showAnswers=false}={}){
-      const a=teacher(credential,scope);req(validId(id)&&typeof showAnswers==='boolean');
+      knownScope(scope);req(validId(id)&&typeof showAnswers==='boolean');
+      const requestedScope=immutable(Object.fromEntries(keys.map(k=>[k,scope[k]])));
+      const a=teacher(credential,requestedScope);
       const p=pointer(id);if(p?.state!=='active')return null;
       const q=official(id,p.revision),stimuli=stimuliFor(q);
       if(q.state!=='published'||publicationBlocks(q,{stimuli}).length||!mediaVerified(q,stimuli))return null;
-      const projection=officialView(q,a,{publication:p?{id:p.id,revision:p.revision,state:p.state}:undefined,stimuli,showAnswers});
-      req(same(a,teacher(credential,scope)),'actor_changed',403);
-      return projection;
+      const projection=officialView(q,a,{publication:{id:p.id,revision:p.revision,state:p.state},stimuli,showAnswers});
+      req(same(a,teacher(credential,requestedScope)),'actor_changed',403);
+      // Last local validation point: never call an external adapter after this SELECT.
+      const current=db.prepare(`SELECT 1 AS live FROM q1_publications p
+        JOIN q1_review_state e USING (question_id,revision)
+        WHERE p.question_id=? AND p.revision=? AND p.epoch=? AND p.state='active' AND e.state='published'`)
+        .get(id,p.revision,p.epoch);
+      return current ? projection : null;
     },
     getEditorialRevision(credential,{id,revision}={}){
       editorial(credential);typedRef({id,revision});
