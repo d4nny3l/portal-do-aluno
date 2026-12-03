@@ -1,5 +1,6 @@
 import {CatalogFault,deny,cookieFrom,authenticate,scopeNames,scopeFrom,assertSameActor,authorizedScope} from '../authority.mjs';
-import {latest,append} from './journal.mjs';
+import {latest,append,eligibility} from './journal.mjs';
+import {hasLanes} from './eligibility-v2.mjs';
 
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin, Cookie',
  'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'Referrer-Policy':'no-referrer'};
@@ -20,9 +21,10 @@ async function body(request){
  }catch(e){if(e instanceof CatalogFault)throw e;deny(400,'invalid_draft');}
  finally{reader.releaseLock();}
 }
-async function mutation(request,create){
+async function mutation(request,create,extended){
  const x=await body(request);
- if(!shape(x,['id','requestId','expectedVersion','title','slots'])||
+ if(!shape(x,['id','requestId','expectedVersion','title','slots',...(extended?['upgrade']:[])])||
+  (extended&&typeof x.upgrade!=='boolean')||
   typeof x.id!=='string'||!uuid.test(x.id)||typeof x.requestId!=='string'||!uuid.test(x.requestId)||
   !integer(x.expectedVersion,create?0:1,create?0:499)||typeof x.title!=='string'||!Array.isArray(x.slots)||
   x.slots.length>24||(create&&x.slots.length))deny(400,'invalid_draft');
@@ -37,50 +39,60 @@ async function mutation(request,create){
    return {slotId:o.slotId,questionId:o.questionId,revision:o.revision,pointsMills:o.pointsMills};
  });
  const slots=JSON.stringify(ordered);
- const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([x.id,x.expectedVersion,title,slots])));
- return {id:x.id,requestId:x.requestId,expectedVersion:x.expectedVersion,title,slots,
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([x.id,x.expectedVersion,title,slots,...(extended?['composer-v2',x.upgrade]:[])])));
+ return {id:x.id,requestId:x.requestId,expectedVersion:x.expectedVersion,title,slots,upgrade:extended&&x.upgrade,
    fingerprint:[...new Uint8Array(hash)].map(n=>n.toString(16).padStart(2,'0')).join('')};
 }
 async function handle(request,env){
- const url=new URL(request.url),prefix='/questoes/v1/composer/';
+ const url=new URL(request.url),extended=url.pathname.startsWith('/questoes/v2/composer/'),prefix=extended?'/questoes/v2/composer/':'/questoes/v1/composer/';
  const route=url.pathname.startsWith(prefix)?url.pathname.slice(prefix.length):'';
- if(!['create','save','draft'].includes(route))deny(404,'not_found');
+ if(!(extended?['save','draft','eligible']:['create','save','draft']).includes(route))deny(404,'not_found');
  if(env.QUESTOES_COMPOSER_ENABLED!=='true'||!exactOrigin(env.QUESTOES_ADMITTED_ORIGIN)||
     !env.QUESTOES_AUTH?.fetch||!env.QUESTOES_CATALOG_DB?.batch)deny(503,'composer_disabled');
  if(url.protocol!=='https:'||request.headers.get('Origin')!==env.QUESTOES_ADMITTED_ORIGIN)deny(403,'origin_denied');
- const reading=route==='draft';
+ const reading=route==='draft'||route==='eligible';
  if(request.method!==(reading?'GET':'POST'))deny(405,'method_denied');
- const allowed=new Set(reading?[...scopeNames,'id']:scopeNames),params=url.searchParams;
+ const allowed=new Set(reading?[...scopeNames,'id',...(route==='eligible'?['revision']:[])]:scopeNames),params=url.searchParams;
  if(url.search.length>500||[...params].length!==allowed.size||[...params].some(([k,v])=>!allowed.delete(k)||!v))deny(400,'invalid_query');
  const scope=scopeFrom(params), cookie=cookieFrom(request),db=env.QUESTOES_CATALOG_DB;
  const actor=await authenticate(env,cookie);
  if(actor.role!=='teacher')deny(403,'teacher_required');
  const grant=await authorizedScope(db,actor,scope);
+ const migrated=await hasLanes(db);
+ if(extended&&(!migrated||env.QUESTOES_COMPOSER_V2_ENABLED!=='true'))deny(503,'composer_v2_disabled');
  const fresh=async()=>{
    const current=await authenticate(env,cookie);assertSameActor(actor,current);
    const live=await authorizedScope(db,current,scope);
    if(live.epoch!==grant.epoch||live.expires_at!==grant.expires_at)deny(403,'authority_changed');
  };
+ if(route==='eligible'){
+   const id=params.get('id'),value=params.get('revision'),revision=Number(value);
+   if(!qid.test(id)||!/^\d+$/u.test(value)||!integer(revision,1,2147483647)||String(revision)!==value)deny(400,'invalid_pin');
+   await fresh();return reply({attachment:await eligibility(db,actor,scope,grant,id,revision)});
+ }
  if(reading){
    const id=params.get('id');if(!uuid.test(id))deny(400,'invalid_draft');
    await fresh();
-   const row=await latest(db,actor,scope,grant,id);
+   const row=await latest(db,actor,scope,grant,id,{migrated,extended});
    if(!row)deny(404,'draft_not_found');
+   if(!extended&&row.lane===2)deny(409,'draft_requires_v2');
    const active=JSON.parse(row.availability);
    const slots=JSON.parse(row.slots).map(slot=>({...slot,availability:active[slot.slotId]===1?'active':'unavailable'}));
-   return reply({draft:{id,version:row.version,title:row.title,slots}});
+   return reply({draft:{id,version:row.version,title:row.title,slots,...(extended?{lane:row.lane}:{} )}});
  }
- const command=await mutation(request,route==='create');
+ const command=await mutation(request,route==='create',extended);
  await fresh();
- const result=await append(db,actor,scope,grant,command);
+ const lane=extended?2:1,from=extended&&!command.upgrade?2:1;
+ const result=await append(db,actor,scope,grant,command,{migrated,lane,from,upgrade:command.upgrade});
  // If logout or entitlement loss overlaps commit, never return a receipt to the now-denied session.
  await fresh();
  if(result.receipt){
-   if(result.receipt.fingerprint!==command.fingerprint)deny(409,'request_conflict');
+   if(result.receipt.lane!==lane||result.receipt.fingerprint!==command.fingerprint)deny(409,'request_conflict');
    return reply({receipt:{id:result.receipt.id,version:result.receipt.version,requestId:result.receipt.request_id}});
  }
  if(route==='save'&&!result.version)deny(404,'draft_not_found');
- if(result.version!==command.expectedVersion)deny(409,'version_conflict');
+ if(!extended&&result.lane===2)deny(409,'draft_requires_v2');
+ if(result.version!==command.expectedVersion||result.lane!==from)deny(409,'version_conflict');
  deny(409,route==='create'?'draft_capacity':'inactive_reference');
 }
 export default {async fetch(request,env){

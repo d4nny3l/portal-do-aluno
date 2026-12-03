@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {join} from 'node:path';
 import {startApp,legacyOrigin} from './shell-loopback.mjs';
+import {cases,extras} from '../../formats/staging/synthetic.mjs';
 import {direct} from '../../formats/media/staging/fixture.mjs';
 const browsers=createRequire(import.meta.url)('playwright'),output=process.env.SALTA_QUESTOES_STAGE_CAPTURES;
 const b=(p,label)=>p.getByRole('button',{name:label,exact:true});
@@ -153,5 +154,67 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
     await denied.c.close();
    }
    await c.close();
+ });
+}
+
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
+ test(engine+' same Professor shell explicitly upgrades and reopens a real mixed private draft',async t=>{
+  const browser=await browsers[engine].launch();t.after(()=>browser.close());
+  const stage=await startApp({enabled:true,optIn:true,composerV2:true});t.after(()=>stage.close());
+  const number=cases.find(x=>x.kind==='numeric');
+  for(const width of [1360,360]){
+   const {c,p,errors}=await opened(browser,stage,'teacher-b',width);
+   await activate(p);
+   await p.getByLabel('Título do novo rascunho',{exact:true}).fill('Avaliação com formatos ampliados');
+   await b(p,'Criar rascunho').press('Enter');await draft(p,'Salvo · versão 1');
+   const code=await p.locator('#qapp-code').textContent();
+   await show(p,'outra instituição','Equações de outra instituição');
+   await b(p,'Adicionar ao rascunho').press('Enter');
+   await show(p,'Interpretação de texto',extras[0].title);
+   await p.getByText('Revisão disponível apenas para consulta.',{exact:true}).waitFor();
+   assert.equal(await b(p,'Adicionar ao rascunho').count(),0);
+   await show(p,'Numérica',number.title);
+   assert(!((await p.locator('#qapp-detail').textContent()).includes('98125.33')));
+   await b(p,'Adicionar ao rascunho').press('Enter');
+   const point=p.getByLabel('Pontos da questão 2',{exact:true});
+   assert(await point.evaluate(n=>n===document.activeElement));
+   await point.fill('2,375');
+   let confirmation;
+   p.once('dialog',async d=>{confirmation=d.message();await d.dismiss();});
+   await b(p,'Salvar rascunho').press('Enter');
+   await p.waitForFunction(()=>document.querySelector('#qapp-draft-status').textContent.includes('Alterações não salvas.'));
+   assert.match(confirmation,/deixará de abrir no modo anterior/u);
+   const rows=async()=>Number((await stage.db.prepare('SELECT COUNT(*) AS n FROM qcp_commits WHERE id=?').bind(code).first()).n);
+   assert.equal(await rows(),1);
+   p.once('dialog',async d=>d.accept());
+   let lost=false;
+   stage.hold(async ({u,result})=>{
+    if(u.pathname.endsWith('/draft-v2/save')&&!lost){lost=true;assert.equal(result.status,200);throw Error('synthetic response loss');}
+   });
+   await b(p,'Salvar rascunho').press('Enter');
+   await draft(p,'Gravação não confirmada. Confirme a mesma operação.');
+   stage.hold(null);await b(p,'Confirmar a mesma gravação').press('Enter');
+   await draft(p,'Salvo · versão 2');assert.equal(await rows(),2);
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+   assert(await p.locator('#qapp-composer').evaluate(n=>n===document.activeElement));
+   if(output)await capture(p,join(output,engine+'-'+width+'-formatos-ampliados.png'));
+   await p.goto(stage.pageUrl);await activate(p);
+   await p.getByLabel('Código do rascunho',{exact:true}).fill(code);
+   await b(p,'Reabrir rascunho').press('Enter');await draft(p,'Versão 2 reaberta.');
+   assert.equal(await p.getByLabel('Pontos da questão 2',{exact:true}).inputValue(),'2,375');
+   assert(await p.locator('#qapp-slots').textContent().then(x=>x.includes(number.id)));
+   stage.composerEnable(false);
+   await p.goto(stage.pageUrl);await activate(p);
+   await p.getByLabel('Código do rascunho',{exact:true}).fill(code);
+   await b(p,'Reabrir rascunho').press('Enter');await draft(p,'Este rascunho requer o acesso aos formatos ampliados.');
+   await show(p,'Numérica',number.title);
+   await p.getByText('Revisão disponível apenas para consulta.',{exact:true}).waitFor();
+   assert.equal(await b(p,'Adicionar ao rascunho').count(),0);
+   stage.composerEnable(true);
+   await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
+   assert.equal(await p.locator('#qapp-code').textContent(),'');
+   assert.equal(await p.evaluate(()=>localStorage.getItem('salta-questoes')),null);
+   assert.deepEqual(errors,[]);await c.close();
+  }
  });
 }

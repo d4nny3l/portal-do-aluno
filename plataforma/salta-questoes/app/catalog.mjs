@@ -76,7 +76,7 @@ export async function renderMedia(item,scope,signal,api){
 
 import {make,focusIn} from './view.mjs';
 const compare=(a,b)=>!!a&&!!b&&['institutionId','classId','periodId'].every(k=>a[k]===b[k]);
-export function catalog({ui,api,scope,attach,mayAttach}){
+export function catalog({ui,api,scope,attach,mayAttach,composerV2}){
  let seq=0,itemSeq=0,nextCursor=null,read=null,find=null,release=null,current=null;
  function clearDetail(){
    itemSeq++;read?.abort();read=null;release?.();release=null;current=null;
@@ -118,13 +118,14 @@ export function catalog({ui,api,scope,attach,mayAttach}){
      const rendered=await renderMedia(part,here,controller.signal,api);
      if(ticket!==itemSeq||!compare(here,scope())||document.hidden){rendered.release();return;}
      release=rendered.release;ui('detail').replaceChildren(rendered.node);
-     current={params,q,attachable:false};
+     current={params,q,attachment:null};
      if(focused&&document.activeElement===trigger)focusIn(ui('item'));
      // Server authoritative compatibility, not inferred from title or response kind.
-     const gate=await api('compatible/item',{params,signal:controller.signal});
-     if(ticket!==itemSeq||!current)return;
-     current.attachable=gate.attachable===true;
-     ui('compatibility').textContent=current.attachable?'Revisão compatível com o rascunho.':'Revisão disponível apenas para consulta.';
+     const extended=composerV2();
+     const gate=await api(extended?'draft-v2/eligible':'compatible/item',{params,signal:controller.signal});
+     if(ticket!==itemSeq||!current||extended!==composerV2())return;
+     current.attachment=extended?(['legacy','text-v2'].includes(gate.attachment)?gate.attachment:null):(gate.attachable===true?'legacy':null);
+     ui('compatibility').textContent=current.attachment?'Revisão compatível com o rascunho.':'Revisão disponível apenas para consulta.';
      update();
    }catch(e){
      if(ticket!==itemSeq||e.name==='AbortError')return;
@@ -133,7 +134,7 @@ export function catalog({ui,api,scope,attach,mayAttach}){
      else ui('compatibility').textContent='Não foi possível verificar esta revisão.';
    }
  }
- function update(){ui('attach').hidden=!current?.attachable||!mayAttach();}
+ function update(){ui('attach').hidden=!current?.attachment||!mayAttach()||(current?.attachment==='text-v2'&&!composerV2());}
  async function verify(){
    const active=current,ticket=itemSeq;if(!active)return;
    try{
@@ -145,6 +146,6 @@ export function catalog({ui,api,scope,attach,mayAttach}){
  ui('search').addEventListener('submit',e=>{e.preventDefault();void findItems();});
  ui('query').addEventListener('input',()=>reset('Pesquise com os filtros atuais.'));
  ui('next').addEventListener('click',()=>{if(nextCursor)void findItems(nextCursor,true);});
- ui('attach').addEventListener('click',()=>{if(current?.attachable&&mayAttach())attach(current.q);});
+ ui('attach').addEventListener('click',()=>{if(current?.attachment&&mayAttach()&&(current.attachment!=='text-v2'||composerV2()))attach(current.q,current.attachment);});
  return {reset,clearDetail,update,verify};
 }
