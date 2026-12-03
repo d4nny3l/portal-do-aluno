@@ -62,3 +62,9 @@
 #qapp-root[data-salta-questoes-app] .qapp-versions-controls fieldset label{display:flex;align-items:baseline;gap:.5rem}
 #qapp-root[data-salta-questoes-app] .qapp-versions-letters{display:flex;flex-wrap:wrap;gap:.4rem}
 #qapp-root[data-salta-questoes-app] .qapp-versions-options{list-style:none;padding-inline-start:.65rem}
+
+#qapp-root[data-salta-questoes-app] .qapp-versions-controls fieldset input[type=checkbox]{inline-size:auto;min-inline-size:auto;flex:none}
+#qapp-root[data-salta-questoes-app] .qapp-versions-controls fieldset label{min-block-size:44px;align-items:center}
+#qapp-root[data-salta-questoes-app] .qapp-recipe-panel{display:grid;gap:.5rem;border-top:1px solid var(--s6-line);padding-block:.7rem}
+#qapp-root[data-salta-questoes-app] .qapp-recipe-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.6rem}
+#qapp-root[data-salta-questoes-app] .qapp-recipe-columns section{min-inline-size:0;overflow-wrap:anywhere}

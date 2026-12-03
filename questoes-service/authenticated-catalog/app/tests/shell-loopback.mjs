@@ -30,7 +30,7 @@ const allowfiles={
 };
 const mime={css:'text/css; charset=utf-8',mjs:'text/javascript; charset=utf-8',woff2:'font/woff2',svg:'image/svg+xml'};
 const options={format:'esm',bundle:true,write:false,platform:'browser',target:'es2022'};
-export async function startApp({enabled=false,optIn=false,baseline=false,composerV2=false,populatedUpgrade=false,draftRecovery=false,populatedRecovery=false,teacherReferences=false,populatedReferences=false,automaticAssembly=false,populatedAssembly=false,privateAuthoring=false,populatedAuthoring=false,draftHistory=false,populatedHistory=false,versionPreview=false,populatedVersions=false}={}){
+export async function startApp({enabled=false,optIn=false,baseline=false,composerV2=false,populatedUpgrade=false,draftRecovery=false,populatedRecovery=false,teacherReferences=false,populatedReferences=false,automaticAssembly=false,populatedAssembly=false,privateAuthoring=false,populatedAuthoring=false,draftHistory=false,populatedHistory=false,versionPreview=false,populatedVersions=false,versionRecipes=false,populatedRecipes=false}={}){
  const dir=await mkdtemp(join(tmpdir(),'salta-app-native-'));let server,mf,origin,on=enabled===true,hold=null,media=null,laneOn=composerV2,recoveryOn=draftRecovery,refsOn=teacherReferences,autoOn=automaticAssembly,authorOn=privateAuthoring;
  const pending=new Map(),calls=[];
  const close=async()=>{
@@ -42,7 +42,7 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
      '../../../../plataforma/salta-questoes/app/bootstrap.mjs'].map(f=>build({...options,entryPoints:[path(f)]}).then(r=>r.outputFiles[0].text)));
    const [app,editor,stimulus,web]=bundles;
    const nativeComposer=[await build({...options,entryPoints:[path('../../composer/worker.mjs')]}).then(r=>r.outputFiles[0].text)];
-   if(populatedVersions||populatedHistory||populatedAuthoring||populatedAssembly||populatedReferences||populatedRecovery||populatedUpgrade)nativeComposer.push(await build({...options,entryPoints:[join(populatedVersions?process.env.SALTA_VERSIONS_ARCHIVED_TREE:populatedHistory?process.env.SALTA_HISTORY_ARCHIVED_TREE:populatedAuthoring?process.env.SALTA_AUTHOR_ARCHIVED_TREE:populatedAssembly?process.env.SALTA_AUTO_ARCHIVED_TREE:populatedReferences?process.env.SALTA_REFS_ARCHIVED_TREE:populatedRecovery?process.env.SALTA_RECOVERY_ARCHIVED_TREE:process.env.SALTA_COMPOSER_ARCHIVED_TREE,'questoes-service/authenticated-catalog/composer/worker.mjs')]}).then(r=>r.outputFiles[0].text));
+   if(populatedRecipes||populatedVersions||populatedHistory||populatedAuthoring||populatedAssembly||populatedReferences||populatedRecovery||populatedUpgrade)nativeComposer.push(await build({...options,entryPoints:[join(populatedRecipes?process.env.SALTA_RECIPES_ARCHIVED_TREE:populatedVersions?process.env.SALTA_VERSIONS_ARCHIVED_TREE:populatedHistory?process.env.SALTA_HISTORY_ARCHIVED_TREE:populatedAuthoring?process.env.SALTA_AUTHOR_ARCHIVED_TREE:populatedAssembly?process.env.SALTA_AUTO_ARCHIVED_TREE:populatedReferences?process.env.SALTA_REFS_ARCHIVED_TREE:populatedRecovery?process.env.SALTA_RECOVERY_ARCHIVED_TREE:process.env.SALTA_COMPOSER_ARCHIVED_TREE,'questoes-service/authenticated-catalog/composer/worker.mjs')]}).then(r=>r.outputFiles[0].text));
    const cert=join(dir,'fixture.pem'),key=join(dir,'fixture.key');
    execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1',
      '-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore',timeout:15000});
@@ -84,7 +84,7 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
    const common={modules:true,compatibilityDate:'2026-10-01',serviceBindings:{QUESTOES_AUTH:'auth'},d1Databases:{QUESTOES_CATALOG_DB:'unified-app-synthetic-only'},
     r2Buckets:{QUESTOES_PRIVATE_PNG:'unified-app-private-synthetic-only'}};
    const flags={QUESTOES_APP_ORIGIN:origin,QUESTOES_ADMITTED_ORIGIN:virtual,QUESTOES_APP_ENABLED:'true',QUESTOES_APP_CONTINUITY_KEY:salt(),
-    QUESTOES_VERSION_PREVIEW_ENABLED:String(versionPreview),QUESTOES_HISTORY_ENABLED:String(draftHistory),QUESTOES_AUTHORING_ENABLED:'true',QUESTOES_ASSEMBLY_ENABLED:'true',QUESTOES_ASSEMBLY_KEY:salt(),QUESTOES_TEACHER_REFERENCES_ENABLED:'true',QUESTOES_DRAFT_RECOVERY_ENABLED:'true',QUESTOES_COMPOSER_V2_ENABLED:'true',QUESTOES_READ_ONLY_ENABLED:'true',QUESTOES_FORMATS_CATALOG_ENABLED:'true',QUESTOES_COMPOSER_ENABLED:'true',QUESTOES_CURSOR_SIGNING_SECRET:salt(),
+    QUESTOES_VERSION_RECIPES_ENABLED:String(versionRecipes),QUESTOES_VERSION_RECIPE_KEY:salt(),QUESTOES_VERSION_PREVIEW_ENABLED:String(versionPreview),QUESTOES_HISTORY_ENABLED:String(draftHistory),QUESTOES_AUTHORING_ENABLED:'true',QUESTOES_ASSEMBLY_ENABLED:'true',QUESTOES_ASSEMBLY_KEY:salt(),QUESTOES_TEACHER_REFERENCES_ENABLED:'true',QUESTOES_DRAFT_RECOVERY_ENABLED:'true',QUESTOES_COMPOSER_V2_ENABLED:'true',QUESTOES_READ_ONLY_ENABLED:'true',QUESTOES_FORMATS_CATALOG_ENABLED:'true',QUESTOES_COMPOSER_ENABLED:'true',QUESTOES_CURSOR_SIGNING_SECRET:salt(),
     QUESTOES_SYNTHETIC_MEDIA_ENABLED:'true',QUESTOES_SYNTHETIC_STIMULUS_ENABLED:'true',QUESTOES_SYNTHETIC_EDITOR_ENABLED:'true',QUESTOES_FORMATS_EDITOR_ENABLED:'true',
     QUESTOES_EDITOR_PRINCIPAL_ID:'fixture-mapped-owner',QUESTOES_EDITOR_SCOPE:'inst-sul/turma-comum/periodo-um'};
    // Fixture-only routing: exercise all independent capability switches against the same native stores.
@@ -102,7 +102,7 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
    {...common,name:'composer',script:nativeComposer[0],bindings:flags},
    {...common,name:'composer-off',script:nativeComposer[0],bindings:{...flags,QUESTOES_COMPOSER_V2_ENABLED:'false'}},
    {...common,name:'composer-no-recovery',script:nativeComposer[0],bindings:{...flags,QUESTOES_DRAFT_RECOVERY_ENABLED:'false'}},
-   {...common,name:'archived',script:nativeComposer[1]??nativeComposer[0],bindings:{...flags,QUESTOES_COMPOSER_V2_ENABLED:(populatedAuthoring||populatedHistory||populatedVersions)?'true':'false',QUESTOES_DRAFT_RECOVERY_ENABLED:'false'}},
+   {...common,name:'archived',script:nativeComposer[1]??nativeComposer[0],bindings:{...flags,QUESTOES_COMPOSER_V2_ENABLED:(populatedAuthoring||populatedHistory||populatedVersions||populatedRecipes)?'true':'false',QUESTOES_DRAFT_RECOVERY_ENABLED:'false'}},
    {...common,name:'editor',script:editor,bindings:flags},{...common,name:'stimulus',script:stimulus,bindings:flags},
    {name:'auth',script:readFileSync(join(root,'auth-worker/worker.js'),'utf8'),modules:true,compatibilityDate:'2026-09-29',
     durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}}}]});
@@ -135,6 +135,8 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
    const applyAuthoring=()=>db.batch(readFileSync(path('../../authoring/0012_authored_draft_revisions.sql'),'utf8')
     .split('-- qpa:statement').slice(1).map(sql=>db.prepare(sql.trim())));
    if(privateAuthoring&&!populatedAuthoring)await applyAuthoring();
+   const applyRecipes=()=>db.batch(readFileSync(path('../../versions/0013_logical_version_recipes.sql'),'utf8').split(/^-- qvp:statement$/mu).slice(1).map(sql=>db.prepare(sql.trim())));
+   if(versionRecipes&&!populatedRecipes)await applyRecipes();
    const applyRefs=()=>db.batch(readFileSync(path('../../references/0011_teacher_references.sql'),'utf8')
     .split('-- qrf:statement').slice(1).map(sql=>db.prepare(sql.trim())));
    if(teacherReferences&&!populatedReferences)await applyRefs();
@@ -146,10 +148,10 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
    };
    if(!baseline){await publishFixtures({db,actor,request:req});media=await seedMedia({db,objects,actor,request:req});}
    return {origin,pageUrl:origin+filePage,close,db,calls:()=>calls.slice(),enable:v=>{on=v===true;},hold:fn=>{hold=fn;},...media,
-    token:newToken,applyAuthoring,authoringEnable:v=>{if(v&&!privateAuthoring)throw Error('not provisioned');authorOn=v===true;},assemblyKey:flags.QUESTOES_ASSEMBLY_KEY,assemblyEnable:v=>{if(v&&!automaticAssembly)throw Error('not provisioned');autoOn=v===true;},applyLane,applyRecovery,applyRefs,referencesEnable:v=>{refsOn=v===true;},recoveryEnable:v=>{recoveryOn=v===true;},composerEnable:v=>{laneOn=v===true;},
+    token:newToken,applyRecipes,recipeKey:flags.QUESTOES_VERSION_RECIPE_KEY,applyAuthoring,authoringEnable:v=>{if(v&&!privateAuthoring)throw Error('not provisioned');authorOn=v===true;},assemblyKey:flags.QUESTOES_ASSEMBLY_KEY,assemblyEnable:v=>{if(v&&!automaticAssembly)throw Error('not provisioned');autoOn=v===true;},applyLane,applyRecovery,applyRefs,referencesEnable:v=>{refsOn=v===true;},recoveryEnable:v=>{recoveryOn=v===true;},composerEnable:v=>{laneOn=v===true;},
     editor:(verb,body,scope)=>req('/editor/'+verb,actor,scope,body),
     nativeComposer:(version,verb,cookie,params,body,{archived=false,enabled=true,recovery=true}={})=>{
-      if(archived&&!populatedUpgrade&&!populatedRecovery&&!populatedReferences&&!populatedAssembly&&!populatedAuthoring&&!populatedHistory&&!populatedVersions)throw Error('no archived fixture');
+      if(archived&&!populatedUpgrade&&!populatedRecovery&&!populatedReferences&&!populatedAssembly&&!populatedAuthoring&&!populatedHistory&&!populatedVersions&&!populatedRecipes)throw Error('no archived fixture');
       const url=virtual+'/questoes/v'+version+'/composer/'+verb+'?'+new URLSearchParams(params);
       return mf.dispatchFetch(url,{method:body?'POST':'GET',headers:{Cookie:cookie,Origin:virtual,'Content-Type':'application/json',
        ...(archived?{'X-Fixture-Archived':'1'}:{}),...(!enabled?{'X-Fixture-Composer-Off':'1'}:{}),...(!recovery?{'X-Fixture-Recovery-Off':'1'}:{})},...(body?{body:JSON.stringify(body)}:{})});
