@@ -1,0 +1,53 @@
+name: SALTA Questões isolated authenticated response primitives
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [feat/salta-questoes-format-families]
+    paths:
+      - '.github/workflows/test-salta-questoes-response-primitives.yml'
+      - 'questoes-service/authenticated-catalog/formats/**'
+      - 'docs/questoes/primitivas-documentais-autenticadas.md'
+
+permissions:
+  contents: read
+
+jobs:
+  local-authenticated-primitives:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/salta-questoes-response-primitives' &&
+      github.event.pull_request.base.ref == 'feat/salta-questoes-format-families' &&
+      github.event.pull_request.base.sha == 'd11218ba7b4ad5bc58c483828d8b88262c9ab1b0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Assert exact candidate ancestry and syntax
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git merge-base --is-ancestor d11218ba7b4ad5bc58c483828d8b88262c9ab1b0 HEAD
+          node --check questoes-service/authenticated-catalog/formats/catalog-worker.mjs
+          node --check questoes-service/authenticated-catalog/formats/editor-worker.mjs
+      - name: Existing pinned lab-only dependencies
+        run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+      - name: Actual local workerd and dedicated D1 with real local SALTA Auth
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/salta-formats-legacy" dad0480975dd94b6ecc76a9bca6cbb4c9fe83a96
+          test "$(git -C "$RUNNER_TEMP/salta-formats-legacy" rev-parse HEAD)" = "dad0480975dd94b6ecc76a9bca6cbb4c9fe83a96"
+          export SALTA_QUESTOES_LEGACY_TREE="$RUNNER_TEMP/salta-formats-legacy"
+          git worktree add --detach "$RUNNER_TEMP/salta-formats-predecessor-206" d11218ba7b4ad5bc58c483828d8b88262c9ab1b0
+          test "$(git -C "$RUNNER_TEMP/salta-formats-predecessor-206" rev-parse HEAD)" = "d11218ba7b4ad5bc58c483828d8b88262c9ab1b0"
+          export SALTA_QUESTOES_PREDECESSOR_206_TREE="$RUNNER_TEMP/salta-formats-predecessor-206"
+          NODE_PATH="$GITHUB_WORKSPACE/assessments-lab/node_modules" node --test "$SALTA_QUESTOES_PREDECESSOR_206_TREE/questoes-service/authenticated-catalog/formats/formats.integration.test.mjs"
+          node --test questoes-service/authenticated-catalog/{tests/worker.integration.test.mjs,composer/composer.integration.test.mjs,editor/editor.integration.test.mjs,formats/response-primitives.integration.test.mjs}
