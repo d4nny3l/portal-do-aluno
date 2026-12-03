@@ -1,4 +1,5 @@
 // Trust boundary: Auth proves only the issuer subject. D1 owns roles and grants.
+export const capability='salta-questions-read-only-catalog-v1';
 export const issuer='salta-auth';
 export const scopeNames=['institutionId','classId','periodId'];
 const id=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;

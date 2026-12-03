@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomBytes} from 'node:crypto';
-import {capability} from '../worker.mjs';
+import {capability} from '../authority.mjs';
 import {seedSyntheticCatalog,scopeA,scopeA2,scopeB} from './synthetic.mjs';
 
 const require=createRequire(new URL('../../../assessments-lab/package.json',import.meta.url));

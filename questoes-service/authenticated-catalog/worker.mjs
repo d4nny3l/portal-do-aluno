@@ -1,7 +1,6 @@
-import {CatalogFault,deny,cookieFrom,authenticate,scopeNames,scopeFrom,assertSameActor,authorizedScope,authorizedGrants} from './authority.mjs';
+import {capability,CatalogFault,deny,cookieFrom,authenticate,scopeNames,scopeFrom,assertSameActor,authorizedScope,authorizedGrants} from './authority.mjs';
 import {configuredCursorSecret,cursorContext,cursorRead,cursorWrite,parseSearch,parseRef,search,pinned,detail} from './queries.mjs';
 
-export const capability='salta-questions-read-only-catalog-v1';
 const prefix='/questoes/v1';
 const routes=new Map([
  [prefix+'/session',[]],[prefix+'/grants',[]],
