@@ -2,6 +2,7 @@ import {CatalogFault,authenticate,cookieFrom,authorizedGrants,scopeNames,scopeFr
 import v2 from '../formats/catalog-worker.mjs';
 import v1 from '../worker.mjs';
 import composer from '../composer/worker.mjs';
+import {hasLanes} from '../composer/eligibility-v2.mjs';
 
 const prefix='/salta-questoes/api/';
 const sc=scopeNames, entry=new Map([
@@ -9,6 +10,9 @@ const sc=scopeNames, entry=new Map([
  ['catalog/item',['GET',[...sc,'id','revision'],v2,'/questoes/v2/catalog/item']],
  ['catalog/media',['GET',[...sc,'id','revision','sourceKind','sourceId','sourceRevision','assetId'],v2,'/questoes/v2/catalog/media']],
  ['compatible/item',['GET',[...sc,'id','revision'],v1,'/questoes/v1/catalog/item']],
+ ['draft-v2/eligible',['GET',[...sc,'id','revision'],composer,'/questoes/v2/composer/eligible']],
+ ['draft-v2',['GET',[...sc,'id'],composer,'/questoes/v2/composer/draft']],
+ ['draft-v2/save',['POST',sc,composer,'/questoes/v2/composer/save']],
  ['draft',['GET',[...sc,'id'],composer,'/questoes/v1/composer/draft']],
  ['draft/create',['POST',sc,composer,'/questoes/v1/composer/create']],['draft/save',['POST',sc,composer,'/questoes/v1/composer/save']]
 ]);
@@ -41,7 +45,7 @@ async function handle(req,env){
  if(actor.role!=='teacher')deny(403,'teacher_required');
  const records=await authorizedGrants(db,actor);if(!records.length)deny(403,'scope_denied');
  if(!service)return json({enabled:true,contract:'salta-questions-app-v1',scopes:records.map(g=>Object.fromEntries(sc.map(k=>[k,g[k]]))),
-  continuity:await continuity(env,cookie,actor,records)});
+  composerV2:env.QUESTOES_COMPOSER_V2_ENABLED==='true'&&await hasLanes(db),continuity:await continuity(env,cookie,actor,records)});
  if(req.headers.get('X-Salta-Continuity')!==await continuity(env,cookie,actor,records))deny(403,'session_changed');
  await authorizedScope(db,actor,scopeFrom(u.searchParams));
  const content=req.headers.get('Content-Type');

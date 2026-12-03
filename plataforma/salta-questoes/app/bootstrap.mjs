@@ -10,11 +10,12 @@ function start(){
  const grid=tools?.querySelector('.modules-grid');
  if(!host||!shell||!grid||host.closest('#appShell')!==shell)return;
  const ui=markup(host);
- let active=false,scopes=[],selection=null,proof=null,entry=null,stamp=0,checking=false,terminated=false,paused=false;
+ let active=false,scopes=[],selection=null,proof=null,entry=null,stamp=0,checking=false,terminated=false,paused=false,extended=false;
+ const composerV2=()=>extended;
  const scope=()=>active&&!paused?selection:null;
  const state=text=>spellStatus(ui('status'),text);
  function wipe(){
-   stamp++;selection=null;scopes=[];proof=null;paused=false;host.removeAttribute('data-suspended');ui('scope').replaceChildren();ui('selected').textContent='';
+   stamp++;selection=null;scopes=[];proof=null;paused=false;extended=false;host.removeAttribute('data-suspended');ui('scope').replaceChildren();ui('selected').textContent='';
    listing.reset();draft.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;entry?.remove();entry=null;
  }
  function deactivate(restore=false){
@@ -44,8 +45,8 @@ function start(){
    }
    return data;
  }
- const listing=catalog({ui,api:call,scope,attach:q=>draft.attach(q),mayAttach:()=>draft.mayAttach()});
- const draft=composer({ui,api:call,scope,onChange:()=>listing.update()});
+ const listing=catalog({ui,api:call,scope,attach:(q,mode)=>draft.attach(q,mode),mayAttach:()=>draft.mayAttach(),composerV2});
+ const draft=composer({ui,api:call,scope,onChange:()=>listing.update(),composerV2});
  draft.reset();
  async function refresh(){
    if(checking||terminated||shell.hidden||document.hidden)return;
@@ -56,6 +57,8 @@ function start(){
        typeof r.continuity!=='string'||!/^[a-f0-9]{64}$/u.test(r.continuity)){wipe();return;}
      if(proof&&proof!==r.continuity){wipe();}
      proof=r.continuity;
+     const nextV2=r.composerV2===true;
+     if(extended!==nextV2){extended=nextV2;listing.clearDetail();}
      if(!entry)entry=link(grid,activate);
      if(JSON.stringify(scopes)!==JSON.stringify(r.scopes)){
        scopes=r.scopes;ui('scope').replaceChildren(new Option('Selecione o escopo',''),...scopes.map((x,i)=>new Option(label(x),String(i))));
