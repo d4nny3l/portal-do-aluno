@@ -1,11 +1,12 @@
 import {createHash} from 'node:crypto';
-import {freeze,validId} from './contract.mjs';
+import {freeze,validId,plain} from './contract.mjs';
+import {simulateVersions} from './version-plan.mjs';
 import {PRINT_POLICY,auditPrintPlan} from './print-contract.mjs';
 import {isSyntheticCardHeaderArtifact} from './card-header-artifact.mjs';
 
 export const A4_LAYOUT_PROFILE=freeze({schema:'salta.questoes.a4.synthetic.um.v1',widthUm:210000,heightUm:297000,
  columnWidthUm:92000,columnXUm:[10000,108000],topUm:10000,bodyBottomUm:283000,footerYUm:291000,gapUm:3000});
-const p=A4_LAYOUT_PROFILE, made=new WeakMap(), disc=new Set(['discursive','text_production']);
+const p=A4_LAYOUT_PROFILE, made=new WeakMap(), authorizedLocks=new WeakSet(), disc=new Set(['discursive','text_production']);
 const objective=new Set(['multiple_choice','right_wrong','true_false']);
 const allowed=new Set([...disc,...objective,'multiple_answers','ordering','short_text','numeric','blanks','matching']);
 const marker=i=>String.fromCharCode(97+i)+')';
@@ -39,6 +40,35 @@ function normalized(v){
 }
 const sha=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 export const fingerprintVariantForSyntheticMeasurements=v=>sha(normalized(v));
+const canonical=value=>Array.isArray(value)?value.map(canonical):plain(value)?
+ Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
+function fromSource(source,letter){
+ need(plain(source)&&Object.hasOwn(source,'fixedSlots')&&list(source.fixedSlots,24)&&['A','B','C'].includes(letter),'trusted_lock_configuration_required');
+ const saved=structuredClone(source), v=simulateVersions({...saved,includeKeys:false}).versions.find(x=>x.letter===letter);
+ need(v,'trusted_lock_configuration_required');
+ return {variant:v,sourceSha256:sha(canonical(saved)),variantSha256:sha(normalized(v)),
+   pins:saved.fixedSlots.map(({slotId,position})=>({slotId,position}))};
+}
+// Candidate fixture evidence only. Does not brand or approve optimization.
+export function fingerprintSyntheticA4Source(source,letter){
+ const {sourceSha256,variantSha256}=fromSource(source,letter);
+ return freeze({sourceSha256,variantSha256});
+}
+// The approved source loader is supplied by the trusted local caller, never a browser form.
+export function createSyntheticA4LockReader({loadApproved}={}){
+ need(typeof loadApproved==='function','trusted_lock_configuration_required');
+ return Object.freeze({read(id,letter){
+   need(validId(id),'trusted_lock_configuration_required');
+   const r=loadApproved(id);
+   need(plain(r)&&r.id===id&&r.scope==='a4-locks-synthetic-v1','trusted_lock_configuration_required');
+   const {variant,sourceSha256,variantSha256,pins}=fromSource(r.source,letter);
+   need(r.sourceSha256===sourceSha256&&r.variantSha256===variantSha256&&r.letter===letter,'trusted_lock_source_changed');
+   const envelope=freeze({id,letter,variant,sourceSha256,variantSha256,pins,
+     digest:sha({schema:'a4-locks-synthetic-v1',sourceSha256,variantSha256,pins})});
+   authorizedLocks.add(envelope);return envelope;
+ }});
+}
+
 function blocks(items,fixed){
  const ids=new Map(items.map(x=>[x.slotId,x.position])), pins=new Set();
  need(list(fixed,24),'invalid_fixed_positions');
@@ -56,12 +86,14 @@ function blocks(items,fixed){
    return {rows,d:rows[0].discursive,pinned:rows.some(r=>pins.has(r.slotId))};
  });
 }
-export function planSyntheticA4({variant,header,measurement,fixedSlots=[],packing='preserve'}={}){
+export function planSyntheticA4({variant,header,measurement,lockEnvelope=null,packing='preserve'}={}){
  need(isSyntheticCardHeaderArtifact(header),'approved_synthetic_header_required');
  const v=normalized(variant);
  need(['preserve','approved-safe'].includes(packing),'packing_invalid');
+ if(lockEnvelope!==null||packing==='approved-safe')need(authorizedLocks.has(lockEnvelope)&&lockEnvelope.variant===variant&&lockEnvelope.variantSha256===sha(v)&&lockEnvelope.letter===v.letter,'trusted_lock_envelope_required');
+ const fixedSlots=lockEnvelope?.pins??[];
  need(measurement?.schema===p.schema&&measurement.columnWidthUm===p.columnWidthUm&&
- measurement.variantSha256===sha(v)&&measurement.headerFragmentSha256===header.fragmentSha256&&
+ measurement.variantSha256===sha(v)&&(measurement.lockEnvelopeDigest??null)===(lockEnvelope?.digest??null)&&measurement.headerFragmentSha256===header.fragmentSha256&&
  list(measurement.rows,24)&&measurement.rows.length===v.items.length,'synthetic_measurement_binding');
  const used=new Set(), heights=new Map(), measuredStimuli=new Map();
  for(const [i,r] of v.items.entries()){
