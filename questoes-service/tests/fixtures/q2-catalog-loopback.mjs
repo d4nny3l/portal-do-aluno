@@ -8,11 +8,13 @@ import {createLocalRepository,RepositoryError} from '../../repository.mjs';
 import {createLocalCatalog} from '../../catalog.mjs';
 import {createDraftRepository} from '../../draft-repository.mjs';
 import {createLocalAuthoredDraft} from '../../authored-draft.mjs';
+import {createLocalVersionPreview} from '../../version-preview.mjs';
 import {ContractError} from '../../../plataforma/salta-questoes/core/contract.mjs';
 
 export const fixturePath='/__q2/catalogo';
 const paths={
  [fixturePath]:['./q2-catalog-preview.html','text/html; charset=utf-8'],
+ '/__q2/version-preview-ui.mjs':['../../../plataforma/salta-questoes/version-preview-ui.mjs','text/javascript; charset=utf-8'],
  '/__q2/draft-author-ui.mjs':['../../../plataforma/salta-questoes/draft-author-ui.mjs','text/javascript; charset=utf-8'],
  '/__q2/catalog-ui.mjs':['../../../plataforma/salta-questoes/catalog-ui.mjs','text/javascript; charset=utf-8'],
  '/__q2/catalog-ui.css':['../../../plataforma/salta-questoes/catalog-ui.css','text/css; charset=utf-8'],
@@ -24,7 +26,7 @@ const paths={
 };
 const scope={institutionId:'fixture-escola',classId:'fixture-turma',periodId:'fixture-periodo'};
 const owner={id:'fixture-owner',issuer:'fixture-auth',subject:'titular-local'};
-const routes=new Set(['/__q2/session','/__q2/search','/__q2/detail','/__q2/draft-create','/__q2/draft-read','/__q2/draft-apply','/__q2/draft-list','/__q2/author-list','/__q2/author-read','/__q2/author-create','/__q2/author-revise']);
+const routes=new Set(['/__q2/session','/__q2/search','/__q2/detail','/__q2/draft-create','/__q2/draft-read','/__q2/draft-apply','/__q2/draft-list','/__q2/author-list','/__q2/author-read','/__q2/author-create','/__q2/author-revise','/__q2/version-preview']);
 const now=1740000000000, ttl=20*60*1000;
 const entries=[
  ['mat-01','Álgebra: equação do primeiro grau','equacoes','media','Resolva a equação 2x + 3 = 11.'],
@@ -175,7 +177,8 @@ export async function startFixture({clock=Date.now}={}){
    return {...base,id:'teacher-'+tag,issuer:owner.issuer,subject:'subject-'+tag,role:'teacher'};
  };
  const opts={db,owner,resolvePrincipal:claims,clock:()=>now,mediaMode:true};
- const repo=createLocalRepository(opts),cat=createLocalCatalog({...opts,cursorKey:key}),drafts=createDraftRepository({...opts,cursorKey:key,mixedMode:true}), authored=createLocalAuthoredDraft({...opts,cursorKey:key});
+ const repo=createLocalRepository(opts),cat=createLocalCatalog({...opts,cursorKey:key}),drafts=createDraftRepository({...opts,cursorKey:key,mixedMode:true}), authored=createLocalAuthoredDraft({...opts,cursorKey:key}),
+  versions=createLocalVersionPreview({...opts,cursorKey:key,mixedMode:true});
  for(const [id,...rest] of entries){
    repo.saveQuestion(owner,{requestId:'save-'+id,expectedHead:0,question:body(id,...rest)});
    if(id==='mat-10')continue;
@@ -218,6 +221,10 @@ export async function startFixture({clock=Date.now}={}){
      if(!strictKeys(input,['id','text','filters','sort','cursor']))return send(res,400,{error:'catalog_query_invalid'});
      if(failSearch){failSearch=false;return send(res,503,{error:'fixture_retry'});}
      return send(res,200,cat.search(cred,{...input,scope,limit:3}));
+   }
+   if(target==='/__q2/version-preview'){
+     if(!keySet(input,['id','expectedRevision','seed','modes']))return send(res,400,{error:'version_input_invalid'});
+     return send(res,200,versions.preview(cred,{...input,scope,includeKeys:false}));
    }
    if(target==='/__q2/draft-list'){
      if(!strictKeys(input,[]))return send(res,400,{error:'draft_input_invalid'});

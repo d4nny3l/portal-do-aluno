@@ -1,0 +1,69 @@
+name: SALTA Questões Q3-D2 isolated logical preview QA
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [feat/salta-questoes-q3-author-ui]
+    paths:
+      - '.github/workflows/test-salta-questoes-q3-version-ui.yml'
+      - 'plataforma/salta-questoes/catalog-ui.*'
+      - 'plataforma/salta-questoes/version-preview-ui.mjs'
+      - 'questoes-service/tests/fixtures/q2-catalog-*'
+      - 'questoes-service/tests/q2-catalog-loopback.test.mjs'
+      - 'questoes-service/tests/q2-catalog-browser.spec.mjs'
+      - 'docs/questoes/q3-previa-logica-interface-local.md'
+
+permissions:
+  contents: read
+
+jobs:
+  loopback-browser:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/salta-questoes-q3-version-ui' &&
+      github.event.pull_request.base.ref == 'feat/salta-questoes-q3-author-ui' &&
+      github.event.pull_request.base.sha == '9fe0dce0ef21fa80dba7156c5045f26e2cdf35b5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify exact candidate and run native loopback tests
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git merge-base --is-ancestor 9fe0dce0ef21fa80dba7156c5045f26e2cdf35b5 HEAD
+          set -o pipefail
+          node --test --test-reporter=tap questoes-service/tests/q3-draft-repository.test.mjs questoes-service/tests/q3-authored-draft.test.mjs questoes-service/tests/q3-mixed-draft.test.mjs questoes-service/tests/q3-version-preview.test.mjs plataforma/tests/salta-questoes-q3-versions.test.mjs | tee "$RUNNER_TEMP/salta-q3-disk.tap"
+          grep -E '^ok [0-9]+ - SQLite file can close and reopen with draft and receipts on a writable host$' "$RUNNER_TEMP/salta-q3-disk.tap"
+          grep -E '^ok [0-9]+ - a writable host physically closes and reopens private authored draft revisions$' "$RUNNER_TEMP/salta-q3-disk.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/salta-q3-disk.tap"
+          node --test questoes-service/tests/q2-catalog-loopback.test.mjs
+      - name: Install pinned test runner outside the checkout
+        run: |
+          qa="$RUNNER_TEMP/salta-q3d2"
+          mkdir -p "$qa" "$RUNNER_TEMP/salta-q3d2-screenshots"
+          npm install --prefix "$qa" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          test "$(node -p "require(process.argv[1]).version" "$qa/node_modules/playwright/package.json")" = 1.62.1
+          "$qa/node_modules/.bin/playwright" install --with-deps chromium webkit
+      - name: Run synthetic Chromium and WebKit journeys
+        env:
+          NODE_PATH: ${{ runner.temp }}/salta-q3d2/node_modules
+          SALTA_BROWSERS: chromium,webkit
+          SALTA_Q2_SCREENSHOTS: ${{ runner.temp }}/salta-q3d2-screenshots
+        run: node --test questoes-service/tests/q2-catalog-browser.spec.mjs
+      - name: Attach synthetic desktop/mobile captures
+        uses: actions/upload-artifact@v4
+        with:
+          name: salta-q3d2-synthetic-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/salta-q3d2-screenshots
+          if-no-files-found: error
+          retention-days: 5

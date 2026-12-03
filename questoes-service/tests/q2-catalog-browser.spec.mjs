@@ -382,3 +382,110 @@ for(const name of names)test('private authored form, exact attachment and pinned
   assert.equal(requests.some(u=>!u.startsWith(f.origin+'/__q2/')),false);
  }finally{await browser?.close();await f.close();}
 });
+
+for(const name of names)test('explicit local A/B/C logical preview, impediment labels and invalidation in '+name,async()=>{
+ const f=await startFixture();let browser;
+ try{
+  const executablePath=name==='chromium'?process.env.SALTA_CHROMIUM_PATH:undefined;
+  browser=await pw[name].launch({headless:true,...(executablePath?{executablePath}:{})});
+  const page=await browser.newPage({viewport:{width:1240,height:920},reducedMotion:'reduce'});
+  const requests=[],pageErrors=[],previewBodies=[];
+  page.on('pageerror',e=>pageErrors.push(String(e)));
+  page.on('request',r=>{requests.push(r.url());if(r.url().endsWith('/version-preview'))previewBodies.push(r.postDataJSON());});
+  await page.goto(f.origin+fixturePath);
+  const draft=page.getByRole('region',{name:'Rascunho de avaliação'});
+  await draft.getByRole('button',{name:'Criar rascunho',exact:true}).click();
+  await page.getByText('Salvo · revisão 1.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Selecionar mat-01',exact:true}).click();
+  await draft.getByRole('button',{name:'Adicionar selecionadas ao rascunho',exact:true}).click();
+  await page.getByText('Salvo · revisão 2.',{exact:true}).waitFor();
+  // Use the real authorized fixture author/create and draft/apply paths to seed
+  // this focused preview journey; the preceding tests cover the actual editor.
+  const snapshot=await page.evaluate(async()=>{
+    const ref=JSON.parse(sessionStorage.getItem('salta.q3.fixture.current-ref.v1'));
+    const post=async(route,data)=>{
+      const r=await fetch('/__q2/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+      if(!r.ok)throw Error(route+' '+r.status);
+      return r.json();
+    };
+    const a=await post('author-create',{draftId:ref.id,expectedDraftRevision:2,requestId:'variant-question',form:{
+      title:'Autoral para versões',stem:'Escolha a opção.',math:'',kind:'multiple_choice',
+      options:[{id:'opt-1',label:'Primeira'},{id:'opt-2',label:'Segunda'}],correct:'opt-2'
+    }});
+    return (await post('draft-apply',{id:ref.id,expectedRevision:2,requestId:'variant-pin',command:{type:'add',
+      refs:[{sourceKind:'authored',id:a.receipt.id,revision:a.receipt.revision}]}})).draft;
+  });
+  await page.reload();await page.getByText('Rascunho retomado · revisão 3.',{exact:true}).waitFor();
+  const panel=page.getByRole('region',{name:'Prévia lógica das versões'});
+  const simulate=panel.getByRole('button',{name:'Simular versões',exact:true});
+  await simulate.click();await page.getByText('Informe a semente e escolha a estratégia de cada versão.',{exact:true}).waitFor();
+  assert.equal(previewBodies.length,0);
+  await panel.getByLabel('Semente da simulação').fill('fixture-mixed-versions');
+  for(const [letter,mode] of [['A','original'],['B','questions'],['C','alternatives']])
+    await panel.getByLabel('Estratégia da versão '+letter).selectOption(mode);
+  let unblock;
+  const held=new Promise(resolve=>{unblock=resolve;});
+  const delayPreview=async route=>{
+    if(route.request().postDataJSON()?.seed==='teste atrasado'){
+      const reply=await route.fetch();await held;await route.fulfill({response:reply});
+    }else await route.continue();
+  };
+  await page.route('**/__q2/version-preview',delayPreview);
+  await panel.getByLabel('Semente da simulação').fill('teste atrasado');
+  await simulate.click();
+  await page.getByText('Simulando a revisão confirmada…',{exact:true}).waitFor();
+  await panel.getByLabel('Semente da simulação').fill('fixture-mixed-versions');
+  const oldResponse=page.waitForResponse(r=>r.url().endsWith('/version-preview')&&r.request().postDataJSON()?.seed==='teste atrasado');
+  unblock();await oldResponse;
+  await page.getByText('Configuração alterada. Simule novamente para ver as versões.',{exact:true}).waitFor();
+  assert.equal(await panel.getByRole('button',{name:'Ver versão A',exact:true}).count(),0);
+  await page.unroute('**/__q2/version-preview',delayPreview);
+  await simulate.click();
+  await page.getByText('Simulação pronta. Escolha A, B ou C para ver a ordem.',{exact:true}).waitFor();
+  assert.equal(await panel.getByRole('list',{name:'Ordem lógica da versão selecionada'}).count(),0);
+  for(const l of ['A','B','C'])assert.equal(await panel.getByRole('button',{name:'Ver versão '+l,exact:true}).getAttribute('aria-pressed'),'false');
+  const incompatibility='Impedimento lógico: formatos diferentes por posição. O manifesto físico não foi verificado.';
+  await panel.getByText(incompatibility,{exact:true}).waitFor();
+  assert.equal(previewBodies.length,2);assert.equal(Object.hasOwn(previewBodies[1],'includeKeys'),false);
+  assert.equal(previewBodies[1].expectedRevision,3);
+  const rows=panel.getByRole('list',{name:'Ordem lógica da versão selecionada'});
+  async function open(letter){
+    await panel.getByRole('button',{name:'Ver versão '+letter,exact:true}).click();
+    await panel.getByRole('heading',{name:'Versão '+letter+' · ordem lógica',exact:true}).waitFor();
+    assert.equal(await page.locator(':focus').getAttribute('id'),'q3-version-result-title');
+    return rows.getByRole('listitem').allTextContents();
+  }
+  const A=await open('A');assert.match(A[0],/Álgebra/);assert.match(A[1],/Autoral para versões/);
+  const B=await open('B');assert.match(B[0],/Autoral para versões/);assert.match(B[1],/Álgebra/);
+  const C=await open('C');assert.match(C[0],/Álgebra/);assert.match(C[1],/Autoral para versões/);
+  assert.match(C[1],/a\) opt-2/);
+  assert.equal((await panel.innerText()).includes('fixture-resposta-reservada'),false);
+  assert.equal((await panel.innerText()).includes('Segunda'),false);
+  if(screenshots)await page.screenshot({path:join(screenshots,name+'-versions-desktop.png'),fullPage:true,animations:'disabled'});
+  await page.setViewportSize({width:360,height:850});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await panel.locator('#q3-version-gate').evaluate(e=>{e.style.filter='grayscale(1)';});
+  assert.match(await panel.locator('#q3-version-gate use').getAttribute('href'),/v2-circle-x$/);
+  if(screenshots)await page.screenshot({path:join(screenshots,name+'-versions-mobile.png'),fullPage:true,animations:'disabled'});
+  // An ordinary composer edit clears the view before its autosave receipt.
+  await draft.getByLabel('Título do rascunho').fill('Alteração após a prévia');
+  await page.getByText('A prévia foi fechada porque há alterações no rascunho.',{exact:true}).waitFor();
+  assert.equal(await rows.count(),0);
+  await page.getByText('Salvo · revisão 4.',{exact:true}).waitFor();
+  for(const l of ['A','B','C'])await panel.getByLabel('Estratégia da versão '+l).selectOption('original');
+  await simulate.click();
+  await panel.getByText('Manifesto físico ainda não verificado. Esta é apenas uma ordem lógica.',{exact:true}).waitFor();
+  await open('A');
+  await panel.getByLabel('Semente da simulação').fill('Outra semente');
+  assert.equal(await rows.count(),0);
+  await page.getByText('Configuração alterada. Simule novamente para ver as versões.',{exact:true}).waitFor();
+  await simulate.click();await page.getByText('Simulação pronta. Escolha A, B ou C para ver a ordem.',{exact:true}).waitFor();
+  f.hold('mat-01');
+  await panel.getByRole('button',{name:'Ver versão B',exact:true}).click();
+  await panel.getByText('O rascunho ou uma publicação mudou. Retome o estado salvo e simule de novo.',{exact:true}).waitFor();
+  assert.equal(await rows.count(),0);
+  assert.equal(snapshot.revision,3);
+  assert.deepEqual(pageErrors,[]);
+  assert.equal(requests.some(u=>!u.startsWith(f.origin+'/__q2/')),false);
+ }finally{await browser?.close();await f.close();}
+});

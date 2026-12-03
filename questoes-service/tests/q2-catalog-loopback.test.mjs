@@ -172,3 +172,30 @@ test('author form normalizes at the editor bound and will not silently drop cano
    }
  }finally{await f.close();}
 });
+
+test('mixed logical preview uses the committed scope and refuses keys, writes, stale or withdrawn refs',async()=>{
+ const f=await startFixture();
+ try{
+   const a=await session(f),b=await session(f);
+   const initial=(await (await a.post('draft-create',{requestId:'version-draft'})).json()).draft;
+   const {receipt:q}=await (await a.post('author-create',questionRequest(initial,choiceForm,'version-author'))).json();
+   const attach=await a.post('draft-apply',{id:initial.id,expectedRevision:1,requestId:'version-pin',
+     command:{type:'add',refs:[{sourceKind:'official',id:'mat-01',revision:1},{sourceKind:'authored',id:q.id,revision:1}]}});
+   assert.equal(attach.status,200);const d=(await attach.json()).draft;
+   const args={id:d.id,expectedRevision:d.revision,seed:'fixture-mixed-versions',modes:{A:'original',B:'questions',C:'alternatives'}};
+   const reply=await a.post('version-preview',args);assert.equal(reply.status,200);
+   const plan=await reply.json();
+   assert.deepEqual(plan.versions.map(x=>x.letter),['A','B','C']);assert.equal(plan.draftRevision,2);
+   assert.equal(plan.q4.status,'incompatible_logical_layout');assert.equal(plan.q4.sharedPhysicalManifestProved,false);
+   assert.equal(Object.hasOwn(plan,'correction'),false);assert.equal(Object.hasOwn(plan,'selectedVersion'),false);
+   assert.equal(JSON.stringify(plan).includes('fixture-resposta-reservada'),false);
+   assert.deepEqual(plan.versions[0].items.map(x=>x.id),['mat-01',q.id]);
+   assert.deepEqual(plan.versions[1].items.map(x=>x.id),[q.id,'mat-01']);
+   assert.deepEqual((await (await a.post('draft-read',{id:d.id})).json()),d);
+   assert.equal((await a.post('version-preview',{...args,includeKeys:true})).status,400);
+   assert.equal((await a.post('version-preview',{...args,scope:{}})).status,400);
+   assert.equal((await b.post('version-preview',args)).status,404);
+   assert.equal((await a.post('version-preview',{...args,expectedRevision:1})).status,409);
+   f.hold('mat-01');assert.equal((await a.post('version-preview',args)).status,409);
+ }finally{await f.close();}
+});
