@@ -50,11 +50,12 @@ jobs:
           npm install --prefix "$qa" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.62.1
           test "$(node -p "require(process.argv[1]).version" "$qa/node_modules/playwright/package.json")" = 1.62.1
           "$qa/node_modules/.bin/playwright" install --with-deps chromium webkit
-          if ! command -v soffice >/dev/null || ! command -v pdftocairo >/dev/null; then
+          if ! command -v soffice >/dev/null || ! command -v pdftocairo >/dev/null || ! command -v mutool >/dev/null; then
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends libreoffice-writer poppler-utils
+            sudo apt-get install -y --no-install-recommends libreoffice-writer poppler-utils mupdf-tools
           fi
           soffice --version
+          command -v mutool
       - name: Generate native editable sample and independently reopen and render
         env:
           NODE_PATH: ${{ runner.temp }}/salta-q4b2-browser/node_modules
@@ -64,6 +65,16 @@ jobs:
           node --test questoes-service/tests/q4-a4-docx-browser.spec.mjs
           node --test questoes-service/tests/q4-a4-docx-package.test.mjs
           node --test questoes-service/tests/q4-a4-docx-writer.test.mjs
+      - name: Attach only independent diagnostic corner crops and measurements if blocked
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: salta-q4b2-raster-diagnosis-only-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/salta-q4b2-proof/*-corner-*.png
+            ${{ runner.temp }}/salta-q4b2-proof/*-geometry.json
+          if-no-files-found: ignore
+          retention-days: 5
       - name: Attach only marked synthetic DOCX and independent raster pages
         uses: actions/upload-artifact@v4
         with:

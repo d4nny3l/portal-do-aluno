@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,mkdirSync,rmSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdirSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {execFileSync} from 'node:child_process';
+import {deflateSync} from 'node:zlib';
 const dir=process.env.SALTA_Q4_DOCX_PROOFS;
 const run=(bin,args)=>execFileSync(bin,args,{encoding:'utf8',timeout:75000,maxBuffer:8*1024*1024,env:{...process.env,LC_ALL:'C.UTF-8'}});
 const mm=pt=>pt*25.4/72;
@@ -56,6 +57,205 @@ function validateAnswerRaster(pdf,proof,tmp){
   assert(peaks.every((value,i)=>!i||value-peaks[i-1]>=dot(3)),'Answer lines visually overlap.');
  }
 }
+
+const frameDpi=600, frameScale=frameDpi/25.4, pixel=mm=>Math.round(mm*frameScale);
+const toMM=x=>Math.round(x/frameScale*1000)/1000;
+const darkness=144, edgeWindowMm=.75;
+function gray(pdf,page,file){
+ run('mutool',['draw','-q','-r',String(frameDpi),'-F','pgm','-c','gray','-o',file,pdf,String(page)]);
+ const data=readFileSync(file);
+ const m=data.subarray(0,200).toString('latin1').match(/^P5\s+(?:#[^\n]*\n\s*)?(\d+)\s+(\d+)\s+255(?:\r\n|[\n ])/u);
+ assert(m,'Independent MuPDF grayscale PGM unavailable.');
+ const w=Number(m[1]),h=Number(m[2]),offset=m[0].length;
+ assert(Math.abs(w-pixel(210))<=2&&Math.abs(h-pixel(297))<=2&&data.length===offset+w*h,'MuPDF raster could not be registered to A4 at 600 dpi.');
+ return {w,h,g:(x,y)=>x<0||x>=w||y<0||y>=h?255:data[offset+y*w+x]};
+}
+function writeManualControls(file,boxes){
+ const pt=m=>+(m*72/25.4).toFixed(6), point=(x,y)=>pt(x)+' '+pt(297-y), pdf=[];
+ const cmds=['0.2 G',pt(.22)+' w','1 J 1 j'];
+ for(const {shape,x,y,w,h,r} of boxes){
+   if(shape==='missing')continue;
+   if(shape==='square'){
+     cmds.push(point(x,y+h)+' '+pt(w)+' '+pt(h)+' re S');continue;
+   }
+   const k=.552284749831;
+   const v=(...pairs)=>pairs.map(([x,y])=>point(x,y)).join(' ');
+   cmds.push(v([x+r,y])+' m',v([x+w-r,y])+' l',
+     shape==='bevel'?v([x+w,y+r])+' l':v([x+w-r+k*r,y],[x+w,y+r-k*r],[x+w,y+r])+' c',
+     v([x+w,y+h-r])+' l',
+     shape==='bevel'?v([x+w-r,y+h])+' l':v([x+w,y+h-r+k*r],[x+w-r+k*r,y+h],[x+w-r,y+h])+' c',
+     v([x+r,y+h])+' l',
+     shape==='bevel'?v([x,y+h-r])+' l':v([x+r-k*r,y+h],[x,y+h-r+k*r],[x,y+h-r])+' c',
+     v([x,y+r])+' l',
+     shape==='bevel'?v([x+r,y])+' l':v([x,y+r-k*r],[x+r-k*r,y],[x+r,y])+' c','h S');
+ }
+ const stream=cmds.join('\n')+'\n';
+ const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+pt(210)+' '+pt(297)+'] /Resources << >> /Contents 4 0 R >>',
+  '<< /Length '+Buffer.byteLength(stream)+' >>\nstream\n'+stream+'endstream'];
+ pdf.push('%PDF-1.4\n');let length=pdf[0].length;const starts=[];
+ for(const [i,value]of objects.entries()){
+   starts.push(length);const entry=(i+1)+' 0 obj\n'+value+'\nendobj\n';pdf.push(entry);length+=Buffer.byteLength(entry);
+ }
+ pdf.push('xref\n0 5\n0000000000 65535 f \n'+starts.map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+
+  'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n'+length+'\n%%EOF\n');
+ writeFileSync(file,pdf.join(''));
+}
+function register(g,at,lo,hi,swap){
+ const search=pixel(edgeWindowMm),profile=[];
+ for(let k=at-search;k<=at+search;k++){
+   let dark=0;
+   for(let j=lo;j<hi;j++)if((swap?g(k,j):g(j,k))<darkness)dark++;
+   profile.push({k,s:dark/(hi-lo)});
+ }
+ let strongest=0;for(const [i,x]of profile.entries())if(x.s>profile[strongest].s)strongest=i;
+ const best=profile[strongest].s;
+ if(best<.82)return {qualified:false,support:best};
+ let l=strongest,r=strongest;
+ while(l>0&&profile[l-1].s>=.70)l--;
+ while(r+1<profile.length&&profile[r+1].s>=.70)r++;
+ if(l===0||r+1===profile.length)return {qualified:false,support:best,reason:'edge straddled registration window'};
+ return {qualified:true,at:(profile[l].k+profile[r].k)/2,thickness:r-l+1,support:best};
+}
+function probeCorner(g,c,dx,dy,expected,half){
+ const local=(x,y)=>g(Math.round(c.x+dx*x),Math.round(c.y+dy*y))<darkness;
+ const pad=Math.ceil(half+3), max=Math.ceil(expected*1.65+pad),len=max+pad+1;
+ const dark=new Uint8Array(len*len),seen=new Uint8Array(len*len);
+ const id=(x,y)=>(y+pad)*len+x+pad, xy=i=>[i%len-pad,Math.floor(i/len)-pad];
+ for(let y=-pad;y<=max;y++)for(let x=-pad;x<=max;x++)dark[id(x,y)]=Number(local(x,y));
+ const inner=Math.max(2,Math.floor(expected*.16));
+ let nominalInk=0;
+ for(let y=-inner;y<=inner;y++)for(let x=-inner;x<=inner;x++){
+   if(x*x+y*y<=inner*inner&&local(x,y))nominalInk++;
+ }
+ const start=Math.round(expected*1.52), stack=[];
+ for(let y=-pad+1;y<=pad-1;y++){const i=id(start,y);if(dark[i]){stack.push(i);seen[i]=1;}}
+ let meets=false, n=0;
+ const samples=new Map();
+ for(let z=0;z<stack.length;z++){
+   const i=stack[z], [x,y]=xy(i);n++;
+   if(y===start&&Math.abs(x)<pad)meets=true;
+   if(y>=0&&x>=0&&(!samples.has(x)||samples.get(x)>y))samples.set(x,y);
+   for(let by=-1;by<=1;by++)for(let bx=-1;bx<=1;bx++){
+     const xx=x+bx,yy=y+by;if(xx< -pad||xx>max||yy< -pad||yy>max)continue;
+     const j=id(xx,yy);if(dark[j]&&!seen[j]){seen[j]=1;stack.push(j);}
+   }
+ }
+ const centers=[.17,.29,.43,.58,.73].map(f=>Math.round(expected*f));
+ const observed=centers.map(x=>{
+   const ys=[samples.get(x-1),samples.get(x),samples.get(x+1)].filter(Number.isFinite).sort((a,b)=>a-b);
+   return ys.length?ys[Math.floor(ys.length/2)]+half:null;
+ });
+ const tol=Math.max(2.2,expected*.10,half+1);
+ let fit=null;
+ if(observed.every(Number.isFinite))for(let rb=Math.ceil(expected*.69);rb<=Math.floor(expected*1.31);rb++){
+   const path=centers.map(x=>x>=rb?0:rb-Math.sqrt(rb*rb-(x-rb)**2));
+   const residual=path.map((y,i)=>Math.abs(y-observed[i])), maxResidual=Math.max(...residual);
+   if(!fit||maxResidual<fit.maxResidual)fit={radiusMm:toMM(rb),maxResidual,mean:residual.reduce((a,b)=>a+b,0)/residual.length};
+ }
+ // A straight bevel is not a curved inset. Compare interior samples with their chord.
+ let bend=null;
+ if(observed.every(Number.isFinite)){
+   const xa=centers[0],xb=centers.at(-1),ya=observed[0],yb=observed.at(-1);
+   bend=Math.max(...centers.slice(1,-1).map((x,i)=>ya+(yb-ya)*(x-xa)/(xb-xa)-observed[i+1]));
+ }
+ const qualified=nominalInk===0&&meets&&!!fit&&fit.maxResidual<=tol&&bend>=Math.max(1.1,expected*.055);
+ return {qualified,nominalInk,connected:meets,componentPixels:n,expectedRadiusMm:toMM(expected),testedInsetMm:toMM(inner),
+  curveFit:fit?{radiusMm:fit.radiusMm,maxResidualMm:toMM(fit.maxResidual),limitMm:toMM(tol)}:null,
+  bendMm:bend===null?null:toMM(bend),samplePixels:observed};
+}
+function inspectFrame(r,b,round){
+ const target={x:pixel(b.x),y:pixel(b.y),r:pixel(b.x+b.w),b:pixel(b.y+b.h)};
+ const centralX=[pixel(b.x+.19*b.w),pixel(b.x+.81*b.w)];
+ const centralY=[pixel(b.y+.2*b.h),pixel(b.y+.8*b.h)];
+ const g=r.g;
+ const edges={top:register(g,target.y,...centralX,false),bottom:register(g,target.b,...centralX,false),
+  left:register(g,target.x,...centralY,true),right:register(g,target.r,...centralY,true)};
+ const registered=Object.values(edges).every(e=>e.qualified);
+ const coords=[
+  ['top-left',edges.left.at??target.x,edges.top.at??target.y,1,1],
+  ['top-right',edges.right.at??target.r,edges.top.at??target.y,-1,1],
+  ['bottom-left',edges.left.at??target.x,edges.bottom.at??target.b,1,-1],
+  ['bottom-right',edges.right.at??target.r,edges.bottom.at??target.b,-1,-1]
+ ];
+ const corners=registered?Object.fromEntries(coords.map(([name,x,y,dx,dy])=>[
+   name,probeCorner(g,{x,y},dx,dy,pixel(round),Math.max(1,Object.values(edges).reduce((s,e)=>s+e.thickness,0)/8))
+ ])):{};
+ return {qualified:registered&&Object.values(corners).every(x=>x.qualified),
+  registered,edged:Object.fromEntries(Object.entries(edges).map(([key,e])=>[key,e.qualified?
+    {qualified:true,atMm:toMM(e.at),support:Math.round(e.support*1000)/1000,thicknessMm:toMM(e.thickness)}:e])),
+  corners,coords};
+}
+function crop(r,coords,path,round){
+ const dim=pixel(Math.max(3.0,round*1.9)),tile=dim*2+1,gap=12,w=tile*2+gap,h=tile*2+gap,raw=Buffer.alloc((w+1)*h,255);
+ for(let y=0;y<h;y++)raw[y*(w+1)]=0;
+ for(const [i,[,cx,cy]]of coords.entries())for(let y=0;y<tile;y++)for(let x=0;x<tile;x++){
+   const a=(i%2)*(tile+gap), b=Math.floor(i/2)*(tile+gap);
+   raw[(y+b)*(w+1)+x+a+1]=r.g(Math.round(cx)+x-dim,Math.round(cy)+y-dim);
+ }
+ const header=Buffer.alloc(13);header.writeUInt32BE(w);header.writeUInt32BE(h,4);header[8]=8;
+ function chunk(name,body){
+   const payload=Buffer.concat([Buffer.from(name),body]),out=Buffer.alloc(payload.length+8);
+   let q=0xffffffff;
+   for(const n of payload){q^=n;for(let i=0;i<8;i++)q=q&1?0xedb88320^(q>>>1):q>>>1;}
+   out.writeUInt32BE(body.length);payload.copy(out,4);out.writeUInt32BE((q^0xffffffff)>>>0,out.length-4);return out;
+ }
+ writeFileSync(path,Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),
+   chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]));
+}
+function frameDiagnostics(cases,tmp,engine){
+ const controls=[
+  {shape:'round',x:12,y:17,w:81,h:31,r:2},
+  {shape:'square',x:108,y:17,w:81,h:31,r:2},
+  {shape:'missing',x:12,y:67,w:81,h:31,r:2},
+  {shape:'bevel',x:108,y:67,w:81,h:31,r:2}
+ ];
+ const controlPath=join(tmp,'geometry-controls.pdf');writeManualControls(controlPath,controls);
+ const samples=[], calibration=[], files=[], traces=[];
+ let fault;
+ try{
+   const r=gray(controlPath,1,join(tmp,'control.pgm'));
+   for(const c of controls){
+     const measured=inspectFrame(r,c,c.r),{coords,...obs}=measured;
+     calibration.push({shape:c.shape,expected:c.shape==='round',...obs});
+     const file=join(dir,engine+'-control-corner-'+c.shape+'.png');
+     crop(r,coords,file,c.r);files.push(file);
+   }
+   assert(calibration.every(c=>c.qualified===c.expected)&&
+     calibration.find(c=>c.shape==='square').registered&&calibration.find(c=>c.shape==='bevel').registered&&
+     !calibration.find(c=>c.shape==='missing').registered,'MuPDF oracle calibration failed; no rounded-frame claim.');
+   for(const [sample,pdf,proof] of cases)for(const page of proof.pages){
+     const r=gray(pdf,page.number,join(tmp,sample+'-'+page.number+'.pgm'));
+     const marks=page.columns.flat();
+     try{
+       const svg=join(tmp,sample+'-vector-'+page.number+'.svg');
+       run('pdftocairo',['-f',String(page.number),'-l',String(page.number),'-svg',pdf,svg]);
+       const v=readFileSync(svg,'utf8'), count=[...v.matchAll(/<path[^>]+>/gu)]
+         .filter(x=>/fill\s*:\s*none/.test(x[0])&&/stroke-width/.test(x[0])&&/\bC\s*[-\d]/.test(x[0])).length;
+       traces.push({sample,page:page.number,oldPopplerInlineCurveCount:count,notAGate:true});
+     }catch(e){traces.push({sample,page:page.number,notice:'Optional old syntax diagnostic unavailable'});}
+     for(const [i,item]of marks.entries()){
+       const b=Object.fromEntries(Object.entries(item.box).map(([k,x])=>[k,x/1000]));
+       const round=Math.min(Math.max(item.round/1000,.005*Math.min(b.w,b.h)),.15*Math.min(b.w,b.h));
+       const {coords,...obs}=inspectFrame(r,b,round);
+       samples.push({sample,page:page.number,column:item.column,question:item.number,boxMm:b,declaredRadiusMm:round,...obs});
+       if(!obs.qualified||i===0||i===marks.length-1){
+         const file=join(dir,engine+'-'+sample+'-corner-p'+page.number+'-q'+item.number+'.png');
+         crop(r,coords,file,round);files.push(file);
+       }
+     }
+   }
+   const rejected=samples.filter(x=>!x.qualified);
+   assert.equal(rejected.length,0,'Actual Writer physical rounded frames unproved: '+JSON.stringify(rejected.map(x=>[x.sample,x.page,x.question,x.registered])));
+ }catch(e){fault=e;}
+ const report={synthetic:true,engine,status:fault?'failed':'geometry-passed',dpi:frameDpi,darknessThreshold:darkness,
+  registrationWindowMm:edgeWindowMm,straightCoverage:.82,controlProof:calibration,writerFrames:samples,oldSVGCounts:traces,
+  cornerCropOrder:['top-left','top-right','bottom-left','bottom-right'],diagnostic:fault?.message??null};
+ writeFileSync(join(dir,engine+'-geometry.json'),JSON.stringify(report,null,2)+'\n');
+ if(!fault)for(const file of files)rmSync(file,{force:true});
+ if(fault)throw fault;
+}
+
 function validateLayout(pdf,proof){
  const metrics=run('pdfinfo',['-box',pdf]), size=metrics.match(/Page size:\s+([\d.]+) x ([\d.]+) pts/);
  assert(size&&Math.abs(mm(+size[1])-210)<=.025&&Math.abs(mm(+size[2])-297)<=.025,'Writer sheet differs from A4 beyond twip precision.');
@@ -127,15 +327,11 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(','))t
    const shortDoc=join(dir,engine+'-short.diagnostic.docx'),shortProof=JSON.parse(readFileSync(join(dir,engine+'-short-internal.json'),'utf8')).proof;
    assert.equal(shortProof.pages.length,1);assert(shortProof.pages[0].columns.every(col=>col.length>0));
    let shortFailure=null;
-   try{validateLayout(render(shortDoc,tmp,profile),shortProof);}catch(e){shortFailure=e;console.error('Diagnóstico curto:',e.message);}
-   const pdf=render(docx,tmp,profile), pages=validateLayout(pdf,proof);
+   const shortPdf=render(shortDoc,tmp,profile);
+   try{validateLayout(shortPdf,shortProof);}catch(e){shortFailure=e;console.error('Diagnóstico curto:',e.message);}
+   const pdf=render(docx,tmp,profile);validateLayout(pdf,proof);
    if(shortFailure)throw shortFailure;
-   for(let i=1;i<=pages.length;i++){
-     const svg=join(tmp,'page-'+i+'.svg');run('pdftocairo',['-f',String(i),'-l',String(i),'-svg',pdf,svg]);
-     const s=readFileSync(svg,'utf8');
-     const curve=[...s.matchAll(/<path[^>]+>/gu)].filter(x=>/fill\s*:\s*none/.test(x[0])&&/stroke-width/.test(x[0])&&/\bC\s*[-\d]/.test(x[0]));
-     assert(curve.length>=proof.pages[i-1].columns.flat().length,'Writer did not render every rounded frame: page '+i+' curves '+curve.length);
-   }
+   frameDiagnostics([['short',shortPdf,shortProof],['near-fit',pdf,proof]],tmp,engine);
    validateAnswerRaster(pdf,proof,tmp);
    run('pdftoppm',['-png','-r','114',pdf,join(dir,engine+'-writer-raster')]);
    const edit=join(tmp,'edit.docx');run('python3',['-c',xpath,docx,edit,'edit']);
