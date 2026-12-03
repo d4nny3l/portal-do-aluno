@@ -1,0 +1,59 @@
+name: SALTA Scan V1 — synthetic only
+on:
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'plataforma/professor.html'
+      - 'plataforma/salta-scan/**'
+      - 'plataforma/tests/salta-scan-v1*'
+      - '.github/workflows/test-salta-scan-v1.yml'
+permissions:
+  contents: read
+jobs:
+  scanner-browser:
+    if: github.event.pull_request.head.ref == 'feat/salta-scan-v1-01'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify scanner scope and scanner-specific unit tests
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --check "$BASE"...HEAD
+          git diff --name-only "$BASE"...HEAD | awk '!/^(index\.html|plataforma\/professor\.html|plataforma\/salta-scan\/[^/]+|plataforma\/tests\/salta-scan-v1(-browser)?\.(test\.)?mjs|\.github\/workflows\/test-salta-scan-v1\.yml)$/ {bad=1; print "Out of scanner scope: "$0} END {exit bad}'
+          node --test plataforma/tests/salta-scan-v1.test.mjs
+      - name: Install isolated synthetic browser harness
+        run: |
+          if ! command -v pdftoppm >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
+          mkdir -p "$RUNNER_TEMP/salta-playwright"
+          npm install --prefix "$RUNNER_TEMP/salta-playwright" --no-audit --no-fund --no-package-lock playwright@1.51.1
+          "$RUNNER_TEMP/salta-playwright/node_modules/.bin/playwright" install --with-deps chromium webkit
+      - name: Real portal entry, isolated synthetic auth/camera, Chromium and WebKit
+        run: SALTA_PLAYWRIGHT="$RUNNER_TEMP/salta-playwright/node_modules/playwright" node plataforma/tests/salta-scan-v1-browser.mjs
+  full-unchanged-regressions:
+    if: github.event.pull_request.head.ref == 'feat/salta-scan-v1-01'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: SALTA current modules and Corretor
+        run: node --test corretor/v2/tests/*.test.mjs stats-worker/tests/*.test.mjs plataforma/tests/*.test.mjs
+      - name: Scan Safe and unchanged optical integrity guard
+        if: always()
+        run: node --test corretor/v2/scan-safe/tests/*.test.mjs
