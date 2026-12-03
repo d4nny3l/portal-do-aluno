@@ -599,3 +599,57 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
   }
  });
 }
+
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
+ test(engine+' logical A/B/C uses the same committed draft and never applies a variant',async t=>{
+  const browser=await browsers[engine].launch();t.after(()=>browser.close());
+  const stage=await startApp({enabled:true,optIn:true,composerV2:true,versionPreview:true,privateAuthoring:true});t.after(()=>stage.close());
+  for(const width of [1360,360]){
+   const {c,p,errors,requests}=await opened(browser,stage,'teacher-b',width);await activate(p);
+   const panel=p.getByRole('region',{name:'Versões A, B e C'});
+   assert.equal(await panel.count(),0);
+   await p.getByLabel('Título do novo rascunho',{exact:true}).fill('Prévia da avaliação '+width);
+   await b(p,'Criar rascunho').press('Enter');await draft(p,'Salvo · versão 1');
+   const id=await p.locator('#qapp-code').textContent();
+   const choice=cases[0];
+   await show(p,'Múltipla escolha',choice.title);
+   await b(p,'Adicionar ao rascunho').press('Enter');await b(p,'Salvar rascunho').press('Enter');await draft(p,'Salvo · versão 2');
+   const initial=await stage.db.prepare('SELECT slots FROM qcp_commits WHERE id=? AND version=2').bind(id).first();
+   await b(panel,'Configurar prévia').press('Enter');
+   await panel.getByLabel('Semente do embaralhamento',{exact:true}).fill('matemática '+width);
+   const firstStrategy=panel.getByLabel('Estratégia da versão A',{exact:true});
+   for(const l of ['A','B','C'])assert.equal(await panel.getByLabel('Estratégia da versão '+l,{exact:true}).inputValue(),'');
+   await b(panel,'Gerar prévias lógicas').press('Enter');
+   await panel.getByText('Informe a estratégia da versão A.',{exact:true}).waitFor();
+   assert.equal(await firstStrategy.evaluate(n=>n===document.activeElement),true);
+   assert.equal(requests.some(url=>new URL(url).pathname.endsWith('/versions/preview')),false);
+   await firstStrategy.selectOption('original');
+   await panel.getByLabel('Estratégia da versão B',{exact:true}).selectOption('alternatives');
+   await panel.getByLabel('Estratégia da versão C',{exact:true}).selectOption('both');
+   await panel.getByText('Travar posições e alternativas',{exact:true}).click();
+   await panel.getByLabel('Manter alternativa a',{exact:true}).check();
+   let arrived,resume;const held=new Promise(r=>{arrived=r;}),release=new Promise(r=>{resume=r;});
+   stage.hold(async({u,result})=>{if(u.pathname.endsWith('/versions/preview')){assert.equal(result.status,200);arrived();await release;}});
+   try{
+    await b(panel,'Gerar prévias lógicas').press('Enter');await held;
+    const search=p.getByLabel('Buscar por palavras',{exact:true});await search.focus();resume();
+    await panel.getByRole('heading',{name:'Escolha qual versão visualizar'}).waitFor();
+    assert.equal(await search.evaluate(n=>n===document.activeElement),true);
+   }finally{resume();stage.hold(null);}
+   assert.equal(await panel.getByRole('heading',{name:'Prévia da versão A'}).count(),0);
+   await b(panel,'Ver versão A').press('Enter');await panel.getByRole('heading',{name:'Prévia da versão A'}).waitFor();
+   await b(panel,'Ver versão B').press('Enter');await panel.getByRole('heading',{name:'Prévia da versão B'}).waitFor();
+   assert.match(await panel.locator('[data-version-display] li').first().textContent(),/Questão sintética de Múltipla escolha/u);
+   assert.match(await panel.locator('[data-version-display] .qapp-versions-options li').first().textContent(),/a\) Dois/u);
+   await b(panel,'Ver versão C').press('Enter');
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+   if(output)await capture(p,join(output,engine+'-'+width+'-versoes-logicas.png'));
+   await panel.getByLabel('Semente do embaralhamento',{exact:true}).fill('nova entrada');
+   assert.equal(await b(panel,'Ver versão C').count(),0);
+   const row=await stage.db.prepare('SELECT version,slots FROM qcp_commits WHERE id=? ORDER BY version DESC LIMIT 1').bind(id).first();
+   assert.deepEqual(row,{version:2,slots:initial.slots});
+   await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
+   assert.equal(await panel.count(),0);assert.deepEqual(errors,[]);await c.close();
+  }
+ });
+}

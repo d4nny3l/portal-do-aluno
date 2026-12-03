@@ -54,3 +54,11 @@
 #qapp-root[data-salta-questoes-app] .qapp-history-fields{max-inline-size:100%;overflow-wrap:anywhere}
 #qapp-root[data-salta-questoes-app] .qapp-history-list{padding-inline-start:1.5em}
 #qapp-root[data-salta-questoes-app] .qapp-history-list li+li{margin-top:.4rem}
+
+#qapp-root[data-salta-questoes-app] .qapp-versions{display:grid;gap:.5rem;border-top:1px solid var(--s6-line);padding-block:.7rem}
+#qapp-root[data-salta-questoes-app] .qapp-versions-controls{display:grid;gap:.55rem;min-inline-size:0}
+#qapp-root[data-salta-questoes-app] .qapp-versions-controls :is(select,input:not([type=checkbox])){max-inline-size:100%}
+#qapp-root[data-salta-questoes-app] .qapp-versions-controls fieldset{min-inline-size:0;border:1px solid var(--s6-line);padding:.45rem}
+#qapp-root[data-salta-questoes-app] .qapp-versions-controls fieldset label{display:flex;align-items:baseline;gap:.5rem}
+#qapp-root[data-salta-questoes-app] .qapp-versions-letters{display:flex;flex-wrap:wrap;gap:.4rem}
+#qapp-root[data-salta-questoes-app] .qapp-versions-options{list-style:none;padding-inline-start:.65rem}

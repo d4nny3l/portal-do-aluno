@@ -1,0 +1,86 @@
+name: SALTA Questões integrated logical versions proof
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [feat/salta-questoes-integrated-draft-history]
+    paths:
+      - '.github/workflows/test-salta-questoes-integrated-versions.yml'
+      - 'questoes-service/authenticated-catalog/app/**'
+      - 'plataforma/salta-questoes/app/**'
+      - 'questoes-service/authenticated-catalog/versions/**'
+      - 'questoes-service/authenticated-catalog/composer/journal.mjs'
+      - 'docs/questoes/versoes-logicas-autenticadas.md'
+
+permissions:
+  contents: read
+
+jobs:
+  loopback-stage:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/salta-questoes-integrated-versions' &&
+      github.event.pull_request.base.ref == 'feat/salta-questoes-integrated-draft-history' &&
+      github.event.pull_request.base.sha == '5e0c4c871aa1316eafb1898dac48a1dd318b5356'
+    runs-on: ubuntu-latest
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exact source and real local predecessor
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git merge-base --is-ancestor 5e0c4c871aa1316eafb1898dac48a1dd318b5356 HEAD
+          node --check questoes-service/authenticated-catalog/app/worker.mjs
+          node --check plataforma/salta-questoes/app/bootstrap.mjs
+          git diff --exit-code 5e0c4c871aa1316eafb1898dac48a1dd318b5356 HEAD -- plataforma/professor.html auth-worker stats-worker assessments-service plataforma/admin-shell.mjs plataforma/corretor-v2.html plataforma/salta-questoes/core
+          git worktree add --detach "$RUNNER_TEMP/salta-author-archive" 5e0c4c871aa1316eafb1898dac48a1dd318b5356
+          test "$(git -C "$RUNNER_TEMP/salta-author-archive" rev-parse HEAD)" = "5e0c4c871aa1316eafb1898dac48a1dd318b5356"
+          git worktree add --detach "$RUNNER_TEMP/salta-shell-archive" 0d15c8e8ff451ba2611c1804f3ff944c36f89c81
+          export SALTA_APP_ARCHIVED_TREE="$RUNNER_TEMP/salta-shell-archive"
+          git worktree add --detach "$RUNNER_TEMP/salta-composer-archive" 21c1e6c2083bfae4def1a6d69a54f81a66fae107
+          export SALTA_COMPOSER_ARCHIVED_TREE="$RUNNER_TEMP/salta-composer-archive"
+          git worktree add --detach "$RUNNER_TEMP/salta-recovery-archive" 31bccbf7be3afd76d4c0012ca0d3962e17f560a2
+          export SALTA_RECOVERY_ARCHIVED_TREE="$RUNNER_TEMP/salta-recovery-archive"
+          git worktree add --detach "$RUNNER_TEMP/salta-refs-archive" d77b342ee8abb8696f92ce4109da241ce71b0dd3
+          export SALTA_REFS_ARCHIVED_TREE="$RUNNER_TEMP/salta-refs-archive"
+          git worktree add --detach "$RUNNER_TEMP/salta-auto-archive" 5b3ae486707fe6c4355af772d2d571cc6bd4e8d1
+          export SALTA_AUTO_ARCHIVED_TREE="$RUNNER_TEMP/salta-auto-archive"
+          export SALTA_VERSIONS_ARCHIVED_TREE="$RUNNER_TEMP/salta-author-archive"
+          git worktree add --detach "$RUNNER_TEMP/salta-prehistory" 563ddd93f35aae4f6b32cb2db5149f405879e856
+          export SALTA_HISTORY_ARCHIVED_TREE="$RUNNER_TEMP/salta-prehistory"
+          git worktree add --detach "$RUNNER_TEMP/salta-preauthor" 3dc093aa21badd7cc979ee508635f30d60dfc7e9
+          export SALTA_AUTHOR_ARCHIVED_TREE="$RUNNER_TEMP/salta-preauthor"
+          command -v openssl
+          npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+          node --test questoes-service/authenticated-catalog/{tests/worker.integration.test.mjs,composer/composer.integration.test.mjs,composer/composer-v2.integration.test.mjs,composer/draft-recovery.integration.test.mjs,references/references.integration.test.mjs,assembly/assembly.integration.test.mjs,authoring/authoring.integration.test.mjs,editor/editor.integration.test.mjs,history/history.integration.test.mjs,versions/versions.integration.test.mjs,app/tests/app.integration.test.mjs}
+      - name: Pin disposable browser tooling
+        run: |
+          qa="$RUNNER_TEMP/salta-stage-browser"
+          mkdir -p "$qa" "$RUNNER_TEMP/salta-stage-captures"
+          npm install --prefix "$qa" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          test "$(node -p "require(process.argv[1]).version" "$qa/node_modules/playwright/package.json")" = 1.62.1
+          "$qa/node_modules/.bin/playwright" install --with-deps chromium webkit
+      - name: Actual native Professor shell at desktop and 360px
+        env:
+          NODE_PATH: ${{ runner.temp }}/salta-stage-browser/node_modules
+          SALTA_BROWSERS: chromium,webkit
+          SALTA_APP_ARCHIVED_TREE: ${{ runner.temp }}/salta-shell-archive
+          SALTA_QUESTOES_STAGE_CAPTURES: ${{ runner.temp }}/salta-stage-captures
+        run: node --test questoes-service/authenticated-catalog/app/tests/app.browser.spec.mjs
+      - name: Attach only synthetic native-shell screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: salta-questoes-integrated-versions-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/salta-stage-captures/*.png
+          if-no-files-found: error
+          retention-days: 5
