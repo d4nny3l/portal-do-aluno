@@ -62,3 +62,27 @@ test('withdrawal invalidates an actual cursor and removes the corresponding deta
    assert.equal((await post('detail',{id:'mat-01'})).status,404);
  }finally{await f.close();}
 });
+
+test('working-draft loopback ties exact retry receipts and draft visibility to a private fixture teacher',async()=>{
+ const f=await startFixture();
+ try{
+   const a=await session(f),b=await session(f);
+   const base=await a.post('draft-create',{requestId:'start-one'});assert.equal(base.status,200);
+   const {receipt:r,draft:d}=await base.json();assert.equal(r.action,'create');assert.equal(r.revision,1);assert.equal(d.id,r.id);
+   assert.equal((await b.post('draft-read',{id:r.id})).status,404);
+   assert.equal((await b.post('draft-apply',{id:r.id,expectedRevision:1,requestId:'write-other',command:{type:'title',title:'Outro professor'}})).status,404);
+   assert.equal((await a.post('draft-create',{requestId:'spoof',owner:'other'})).status,400);
+   const add={id:r.id,expectedRevision:1,requestId:'add-once',command:{type:'add',refs:[{id:'mat-01',revision:1}]}};
+   f.loseNextDraftReceipt();
+   assert.equal((await a.post('draft-apply',add)).status,503);
+   const readAfter=await (await a.post('draft-read',{id:r.id})).json();assert.equal(readAfter.revision,2);
+   const recovered=await (await a.post('draft-apply',add)).json();
+   assert.equal(recovered.receipt.requestId,add.requestId);assert.equal(recovered.receipt.replayed,true);
+   assert.equal(recovered.draft.revision,2);assert.deepEqual(recovered.draft.slots.map(s=>s.id),['mat-01']);
+   assert.equal((await a.post('draft-apply',{...add,requestId:'stale-new-id'})).status,409);
+   f.hold('mat-02');
+   assert.equal((await a.post('draft-apply',{...add,expectedRevision:2,requestId:'held-cannot-add',
+     command:{type:'add',refs:[{id:'mat-02',revision:1}]}})).status,409);
+   f.expire();assert.equal((await a.post('draft-read',{id:r.id})).status,401);
+ }finally{await f.close();}
+});

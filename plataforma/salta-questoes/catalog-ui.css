@@ -32,3 +32,16 @@
 .q2-skip { display: inline-block; margin-block: .2rem 1rem; text-decoration: underline; color: var(--s6-navy, #17324d); }
 @media(max-width: 760px) { .q2-grid { grid-template-columns: minmax(0,1fr); } }
 @media(prefers-reduced-motion: reduce) { .q2-catalog *, .q2-catalog *::before, .q2-catalog *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; } }
+
+/* Q3 local, same approved SALTA action states. */
+#q2-root .q2-skip { text-decoration: underline; text-underline-offset: .17em; }
+.q2-selection li > strong { display: block; margin-block-end: .3rem; }
+.q2-selection li > button + button { margin-inline-start: .35rem; }
+.q3-draft { border-top: 1px solid var(--s6-line); margin-block-start: 1rem; padding-block-start: 1rem; }
+.q3-draft li { border-bottom: 1px solid var(--s6-line); padding-block: .65rem; }
+.q3-draft ol { padding-inline-start: 1.4rem; }
+.q3-field { display: grid; gap: .25rem; margin-block-end: .55rem; }
+.q3-field input, .q3-field select { width: 100%; min-width: 0; min-height: 44px; }
+.q3-field > label { color: var(--s6-navy); }
+.q3-draft button { overflow-wrap: anywhere; }
+.q3-total { font-weight: 700; margin-block: .5rem; }

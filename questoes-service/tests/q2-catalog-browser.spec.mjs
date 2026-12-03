@@ -111,3 +111,161 @@ for(const name of names)test('catalogue controls, focus and access in '+name,asy
   assert.equal(requests.some(u=>!u.startsWith(f.origin+'/__q2/')),false);
  }finally{await browser?.close();await f.close();}
 });
+
+for(const name of names)test('private draft autosave, retry and resume in '+name,async()=>{
+ const f=await startFixture();let browser;
+ try{
+  const executablePath=name==='chromium'?process.env.SALTA_CHROMIUM_PATH:undefined;
+  browser=await pw[name].launch({headless:true,...(executablePath?{executablePath}:{})});
+  const page=await browser.newPage({viewport:{width:1240,height:930},reducedMotion:'reduce'});
+  const pageErrors=[], requests=[], addBodies=[], commands=[];
+  page.on('pageerror',e=>pageErrors.push(String(e)));
+  page.on('request',req=>{
+   requests.push(req.url());
+   if(req.url().endsWith('/draft-apply')){
+     const data=req.postDataJSON();commands.push(data);
+     if(data?.command?.type==='add')addBodies.push(data);
+   }
+  });
+  await page.goto(f.origin+fixturePath);
+  const draft=page.getByRole('region',{name:'Rascunho de avaliação'});
+  const saved=n=>page.getByText('Salvo · revisão '+n+'.',{exact:true}).waitFor();
+  const act=async(name,n)=>{await draft.getByRole('button',{name,exact:true}).click();await saved(n);};
+  await act('Criar rascunho',1);
+  for(const id of ['mat-01','mat-02'])await page.getByRole('button',{name:'Selecionar '+id,exact:true}).click();
+  f.loseNextDraftReceipt();
+  await draft.getByRole('button',{name:'Adicionar selecionadas ao rascunho'}).click();
+  await page.getByText('Não foi possível confirmar a gravação. A edição local foi mantida.').waitFor();
+  await page.getByRole('button',{name:'Remover mat-01',exact:true}).waitFor();
+  await act('Tentar a mesma gravação',2);
+  await page.getByText('Nenhuma questão selecionada.',{exact:true}).waitFor();
+  assert.equal(addBodies.length,2);assert.deepEqual(addBodies[0],addBodies[1]);
+  const title=draft.getByLabel('Título do rascunho');
+  const warnNow=()=>page.evaluate(()=>{const signal=new Event('beforeunload',{cancelable:true});window.dispatchEvent(signal);return signal.defaultPrevented;});
+  await title.fill('Avaliação inicial');
+  await page.getByText('Edição não confirmada.',{exact:true}).waitFor();
+  assert.equal(await page.locator(':focus').getAttribute('id'),'q3-draft-title');
+  assert.equal(await warnNow(),true);
+  await saved(3); // valid input is committed while the field stays focused
+  assert.equal(await title.inputValue(),'Avaliação inicial');
+  assert.equal(await warnNow(),false);
+  let releaseMove, seenMove;
+  const postponeMove=new Promise(resolve=>{releaseMove=resolve;});
+  const moveRequested=new Promise(resolve=>{seenMove=resolve;});
+  const holdMove=async route=>{
+    if(route.request().postDataJSON()?.command?.type==='move'){
+      const reply=await route.fetch();
+      seenMove();await postponeMove;await route.fulfill({response:reply});
+    }else await route.continue();
+  };
+  await page.route('**/__q2/draft-apply',holdMove);
+  await title.fill('Avaliação local');
+  await draft.getByRole('button',{name:'Subir mat-02',exact:true}).click();
+  // The title receipt already advanced the queue, but the new move is still
+  // awaiting acknowledgement. Old cleanup may not expose a premature retry.
+  let observeTimeout;
+  try{await Promise.race([moveRequested,new Promise((_,reject)=>{observeTimeout=setTimeout(()=>reject(new Error('queued move was not requested')),5000);})]);}
+  finally{clearTimeout(observeTimeout);}
+  await page.getByText('Salvando rascunho…',{exact:true}).waitFor();
+  assert.equal(await page.locator('#q3-retry').isHidden(),true);
+  assert.equal(commands.filter(x=>x.command.type==='move').length,1);
+  releaseMove();await saved(5); // title is rev 4, the queued move is rev 5
+  await page.unroute('**/__q2/draft-apply',holdMove);
+  assert.equal(await title.inputValue(),'Avaliação local');
+  assert.equal(commands.filter(x=>x.command.type==='move').length,1);
+  assert.equal(commands.find(x=>x.command.type==='move').expectedRevision,4);
+  const list=draft.getByRole('list',{name:'Ordem no rascunho'});
+  assert.match(await list.getByRole('listitem').first().innerText(),/mat-02/);
+  assert.equal(await page.locator(':focus').getAttribute('aria-label'),'Descer mat-02');
+  const shared=draft.getByLabel('Pontos por questão');
+  await shared.fill('1,2345');
+  await page.getByText('Edição não confirmada. Informe um valor positivo com até três casas decimais.',{exact:true}).waitFor();
+  assert.equal(await shared.getAttribute('aria-invalid'),'true');
+  assert.equal(await warnNow(),true);
+  const sentBeforeInvalid=commands.length;
+  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,550)));
+  assert.equal(commands.length,sentBeforeInvalid);
+  await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
+  await shared.fill('1,250');await shared.press('Enter');await saved(6);
+  await draft.getByText('Valor total: 2,5 pontos',{exact:true}).waitFor();
+  await draft.getByLabel('Pontuação',{exact:true}).selectOption('individual');await saved(7);
+  const own=draft.getByLabel('Pontos de mat-02');
+  await own.fill('0,75');await own.press('Enter');await saved(8);
+  await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
+  await act('Desfazer',9);await draft.getByText('Valor total: 2,5 pontos',{exact:true}).waitFor();
+  await act('Refazer',10);await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
+  await draft.getByLabel('Pontuação',{exact:true}).selectOption('shared');
+  await page.getByText('Informe os pontos comuns para aplicar a pontuação compartilhada.',{exact:true}).waitFor();
+  const common=draft.getByLabel('Pontos compartilhados para aplicar',{exact:true});
+  assert.equal(await common.inputValue(),'');
+  await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
+  await common.fill('1,3');await common.press('Enter');await saved(11);
+  await draft.getByText('Valor total: 2,6 pontos',{exact:true}).waitFor();
+  await act('Desfazer',12);
+  if(screenshots)await page.screenshot({path:join(screenshots,name+'-draft-desktop.png'),fullPage:true,animations:'disabled'});
+  await page.reload();
+  await page.getByText('Rascunho retomado · revisão 12.',{exact:true}).waitFor();
+  assert.equal(await title.inputValue(),'Avaliação local');
+  assert.match(await list.getByRole('listitem').first().innerText(),/mat-02/);
+  const values=await page.evaluate(()=>Object.fromEntries(Object.entries(sessionStorage)));
+  const pointer=JSON.parse(values['salta.q3.fixture.current-ref.v1']);
+  assert.deepEqual(Object.keys(pointer).sort(),['id','tag']);assert.match(pointer.id,/^draft-/);
+  assert.equal(JSON.stringify(values).includes('Avaliação'),false);
+  const other=await browser.newPage();await other.goto(f.origin+fixturePath);
+  await other.getByRole('button',{name:'Criar rascunho'}).waitFor();
+  const otherStatus=await other.evaluate(async id=>{
+    const r=await fetch('/__q2/draft-read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+    return r.status;
+  },pointer.id);
+  assert.equal(otherStatus,404);await other.close();
+  await page.setViewportSize({width:360,height:850});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  if(screenshots)await page.screenshot({path:join(screenshots,name+'-draft-mobile.png'),fullPage:true,animations:'disabled'});
+  // A second authorized writer for the same scoped draft commits before this screen updates.
+  const latest=await page.evaluate(async id=>{
+    const changed=await fetch('/__q2/draft-apply',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id,expectedRevision:12,requestId:'fixture-second-edit',command:{type:'title',title:'Alteração já confirmada'}})});
+    return changed.status;
+  },pointer.id);
+  assert.equal(latest,200);
+  await title.fill('Edição local conflitante');await title.press('Enter');
+  await page.getByText('A alteração não foi salva. Recarregue o estado para resolver o conflito.',{exact:true}).waitFor();
+  assert.equal(await title.inputValue(),'Edição local conflitante');
+  await draft.getByRole('button',{name:'Descartar edição local e recarregar'}).click();
+  await page.getByText('Estado salvo carregado. A edição local foi descartada.',{exact:true}).waitFor();
+  assert.equal(await title.inputValue(),'Alteração já confirmada');
+  await page.getByRole('button',{name:'Selecionar mat-03'}).click();
+  f.hold('mat-03');await draft.getByRole('button',{name:'Adicionar selecionadas ao rascunho'}).click();
+  await page.getByText('Uma revisão ficou indisponível. A seleção não foi descartada.').waitFor();
+  await page.getByRole('button',{name:'Remover mat-03',exact:true}).waitFor();
+  await draft.getByRole('button',{name:'Descartar edição local e recarregar'}).click();
+  await page.getByText('Revisão indisponível.',{exact:true}).waitFor();
+  assert.equal(await list.getByRole('listitem').count(),2);
+  // Hold the first acknowledge after SQLite accepts the title, type a newer
+  // change without blur, then ensure the older response cannot erase it.
+  let releaseAck;
+  const delay=new Promise(resolve=>{releaseAck=resolve;});
+  const holdAck=async route=>{
+    if(route.request().postDataJSON()?.command?.title==='Título intermediário'){
+      const ack=await route.fetch();await delay;await route.fulfill({response:ack});
+    }else await route.continue();
+  };
+  await page.route('**/__q2/draft-apply',holdAck);
+  await title.fill('Título intermediário');await title.press('Enter');
+  await page.getByText('Salvando rascunho…',{exact:true}).waitFor();
+  await title.fill('Título mais recente');
+  assert.equal(await warnNow(),true);
+  releaseAck();
+  await saved(15);
+  assert.equal(await title.inputValue(),'Título mais recente');
+  assert.equal(await warnNow(),false);
+  await page.unroute('**/__q2/draft-apply',holdAck);
+  const search=page.getByRole('form',{name:'Pesquisar questões'});
+  f.expire();await search.getByRole('button',{name:'Buscar',exact:true}).click();
+  await page.getByText('Rascunho oculto: sessão encerrada.').waitFor();
+  assert.equal(await page.evaluate(()=>sessionStorage.length),0);
+  assert.equal(await title.count(),0);
+  assert.deepEqual(pageErrors,[]);
+  assert.equal(requests.some(u=>!u.startsWith(f.origin+'/__q2/')),false);
+ }finally{await browser?.close();await f.close();}
+});
