@@ -218,3 +218,94 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
   }
  });
 }
+
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
+ test(engine+' authentic draft library, stable input, recovery and conflict',async t=>{
+  const browser=await browsers[engine].launch();t.after(()=>browser.close());
+  const stage=await startApp({enabled:true,optIn:true,composerV2:true,draftRecovery:true});t.after(()=>stage.close());
+  for(const width of [1360,360]){
+   const {c,p,errors}=await opened(browser,stage,'teacher-b',width);
+   const field=await activate(p),library=p.getByRole('region',{name:'Minhas avaliações'});
+   const title=p.getByLabel('Título do rascunho',{exact:true});
+   const createTitle='Álgebra do Professor '+width;
+   await library.waitFor();await p.getByLabel('Título do novo rascunho',{exact:true}).fill(createTitle);
+   await b(p,'Criar rascunho').press('Enter');await draft(p,'Salvo · versão 1');
+   const code=await p.locator('#qapp-code').textContent();
+   const list=async q=>{await p.getByLabel('Filtrar por título',{exact:true}).fill(q);await b(p,'Atualizar lista').press('Enter');};
+   await list('algebra do professor '+width);await b(library,createTitle).waitFor();
+   assert.deepEqual(await styles(p,b(library,createTitle)),['rgb(255, 255, 255)','rgb(23, 50, 77)','rgb(129, 149, 168)']);
+   await show(p,'outra instituição','Equações de outra instituição');
+   await b(p,'Adicionar ao rascunho').press('Enter');await draft(p,'Salvo · versão 2');
+   const autos=()=>stage.calls().filter(r=>r.method==='POST'&&r.path.endsWith('/autosave')).length;
+   const point=p.getByLabel('Pontos da questão 1',{exact:true});
+   const n=autos();await point.fill('2,');
+   await draft(p,'Alterações não salvas.');
+   assert.equal(await p.evaluate(()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true}))),false);
+   await draft(p,'Informe de 0,001 a 1.000 pontos, com até três casas decimais.');
+   assert.equal(autos(),n);assert.equal(await point.inputValue(),'2,');
+   let reached,release;
+   const entered=new Promise(r=>{reached=r;}),held=new Promise(r=>{release=r;});
+   let seen=0;
+   stage.hold(async ({u,result})=>{
+    if(u.pathname.endsWith('/autosave')&&seen++===0){assert.equal(result.status,200);reached();await held;}
+   });
+   try{
+    await point.fill('2,375');await entered;await draft(p,'Salvando…');
+    await title.fill(createTitle+' revisada');
+    assert(await title.evaluate(x=>x===document.activeElement));
+    assert.equal(autos(),n+1);
+   }finally{release();stage.hold(null);}
+   await draft(p,'Salvo · versão 4');
+   assert.equal(await title.inputValue(),createTitle+' revisada');
+   assert(await title.evaluate(x=>x===document.activeElement));
+   const record=async()=>await stage.db.prepare('SELECT title,version,request_id,slots FROM qcp_commits WHERE id=? ORDER BY version DESC LIMIT 1').bind(code).first();
+   assert.equal(await record().then(x=>x.title),createTitle+' revisada');
+   assert.equal(await record().then(x=>JSON.parse(x.slots)[0].pointsMills),2375);
+
+   let fail=true;
+   stage.hold(async ({u,result})=>{
+    if(u.pathname.endsWith('/autosave')&&fail){fail=false;assert.equal(result.status,200);throw Error('synthetic receipt loss after append');}
+   });
+   await title.fill(createTitle+' confirmada');await draft(p,'Gravação não confirmada. Confirme a mesma operação.');
+   const committed=await record();
+   stage.hold(null);await b(p,'Confirmar a mesma gravação').press('Enter');await draft(p,'Salvo · versão 5');
+   assert.deepEqual(await record(),committed);
+
+   await p.goto(stage.pageUrl);await activate(p);
+   await list('algebra do professor '+width);
+   await b(library,createTitle+' confirmada').press('Enter');await draft(p,'Versão 5 reaberta.');
+   assert.equal(await point.inputValue(),'2,375');assert(await p.locator('#qapp-composer').evaluate(n=>n===document.activeElement));
+   if(output)await capture(p,join(output,engine+'-'+width+'-minhas-avaliacoes.png'));
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+   const alt='__Host-salta_session='+await stage.token('teacher-b');
+   const idScope={institutionId:'inst-sul',classId:'turma-comum',periodId:'periodo-um'};
+   const conflict=await stage.nativeComposer(1,'save',alt,idScope,{id:code,requestId:crypto.randomUUID(),expectedVersion:5,
+      title:'Versão de outra aba',slots:JSON.parse(committed.slots)});
+   assert.equal(conflict.status,200,await conflict.text());
+   await title.fill('Minha edição em conflito');
+   await draft(p,'Conflito de versão. Versão 6 no servidor. Suas alterações foram mantidas.');
+   assert.equal(await title.inputValue(),'Minha edição em conflito');
+   assert.equal(await record().then(x=>x.version),6);
+   p.once('dialog',async d=>d.accept());await b(p,'Recuperar versão salva').press('Enter');
+   await draft(p,'Versão 6 reaberta.');assert.equal(await title.inputValue(),'Versão de outra aba');
+
+   await show(p,'Numérica',cases.find(x=>x.kind==='numeric').title);
+   await b(p,'Adicionar ao rascunho').press('Enter');
+   await draft(p,'Confirme no botão Salvar rascunho para usar formatos ampliados.');
+   assert.equal(await record().then(x=>x.version),6);
+   p.once('dialog',async d=>d.dismiss());await b(p,'Salvar rascunho').press('Enter');
+   assert.equal(await record().then(x=>x.version),6);
+   const beforeScope=autos();p.once('dialog',async d=>d.accept());
+   await p.getByLabel('Instituição, turma e período',{exact:true}).selectOption({label:another});
+   await p.getByText('Nenhum rascunho encontrado.',{exact:true}).waitFor();
+   assert.equal(autos(),beforeScope);
+   stage.recoveryEnable(false);
+   await p.goto(stage.pageUrl);await activate(p);assert.equal(await library.count(),0);
+   stage.recoveryEnable(true);
+   await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
+   assert.equal(await p.locator('#qapp-code').textContent(),'');assert.equal(await p.locator('#qapp-draft-list li').count(),0);
+   assert.equal(await p.evaluate(()=>[...Object.values(localStorage),...Object.values(sessionStorage)].some(s=>/Álgebra do Professor|Minha edição em conflito/u.test(s))),false);
+   assert.deepEqual(errors,[]);await c.close();
+  }
+ });
+}

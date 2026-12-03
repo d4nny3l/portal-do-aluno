@@ -1,0 +1,75 @@
+name: SALTA Questões integrated draft recovery proof
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [feat/salta-questoes-integrated-v2-composer]
+    paths:
+      - '.github/workflows/test-salta-questoes-integrated-draft-recovery.yml'
+      - 'questoes-service/authenticated-catalog/app/**'
+      - 'plataforma/salta-questoes/app/**'
+      - 'questoes-service/authenticated-catalog/composer/**'
+      - 'docs/questoes/minhas-avaliacoes-autosalvamento.md'
+
+permissions:
+  contents: read
+
+jobs:
+  loopback-stage:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/salta-questoes-integrated-draft-recovery' &&
+      github.event.pull_request.base.ref == 'feat/salta-questoes-integrated-v2-composer' &&
+      github.event.pull_request.base.sha == '31bccbf7be3afd76d4c0012ca0d3962e17f560a2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exact source and real local predecessor
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git merge-base --is-ancestor 31bccbf7be3afd76d4c0012ca0d3962e17f560a2 HEAD
+          node --check questoes-service/authenticated-catalog/app/worker.mjs
+          node --check plataforma/salta-questoes/app/bootstrap.mjs
+          git diff --exit-code 31bccbf7be3afd76d4c0012ca0d3962e17f560a2 HEAD -- plataforma/professor.html auth-worker stats-worker assessments-service plataforma/admin-shell.mjs plataforma/corretor-v2.html plataforma/salta-questoes/core
+          git worktree add --detach "$RUNNER_TEMP/salta-recovery-archive" 31bccbf7be3afd76d4c0012ca0d3962e17f560a2
+          test "$(git -C "$RUNNER_TEMP/salta-recovery-archive" rev-parse HEAD)" = "31bccbf7be3afd76d4c0012ca0d3962e17f560a2"
+          git worktree add --detach "$RUNNER_TEMP/salta-shell-archive" 0d15c8e8ff451ba2611c1804f3ff944c36f89c81
+          export SALTA_APP_ARCHIVED_TREE="$RUNNER_TEMP/salta-shell-archive"
+          git worktree add --detach "$RUNNER_TEMP/salta-composer-archive" 21c1e6c2083bfae4def1a6d69a54f81a66fae107
+          export SALTA_COMPOSER_ARCHIVED_TREE="$RUNNER_TEMP/salta-composer-archive"
+          export SALTA_RECOVERY_ARCHIVED_TREE="$RUNNER_TEMP/salta-recovery-archive"
+          command -v openssl
+          npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+          node --test questoes-service/authenticated-catalog/{tests/worker.integration.test.mjs,composer/composer.integration.test.mjs,composer/composer-v2.integration.test.mjs,composer/draft-recovery.integration.test.mjs,editor/editor.integration.test.mjs,app/tests/app.integration.test.mjs}
+      - name: Pin disposable browser tooling
+        run: |
+          qa="$RUNNER_TEMP/salta-stage-browser"
+          mkdir -p "$qa" "$RUNNER_TEMP/salta-stage-captures"
+          npm install --prefix "$qa" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          test "$(node -p "require(process.argv[1]).version" "$qa/node_modules/playwright/package.json")" = 1.62.1
+          "$qa/node_modules/.bin/playwright" install --with-deps chromium webkit
+      - name: Actual native Professor shell at desktop and 360px
+        env:
+          NODE_PATH: ${{ runner.temp }}/salta-stage-browser/node_modules
+          SALTA_BROWSERS: chromium,webkit
+          SALTA_APP_ARCHIVED_TREE: ${{ runner.temp }}/salta-shell-archive
+          SALTA_QUESTOES_STAGE_CAPTURES: ${{ runner.temp }}/salta-stage-captures
+        run: node --test questoes-service/authenticated-catalog/app/tests/app.browser.spec.mjs
+      - name: Attach only synthetic native-shell screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: salta-questoes-integrated-draft-recovery-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/salta-stage-captures/*.png
+          if-no-files-found: error
+          retention-days: 5

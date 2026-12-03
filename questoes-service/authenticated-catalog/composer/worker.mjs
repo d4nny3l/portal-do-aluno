@@ -1,6 +1,7 @@
 import {CatalogFault,deny,cookieFrom,authenticate,scopeNames,scopeFrom,assertSameActor,authorizedScope} from '../authority.mjs';
 import {latest,append,eligibility} from './journal.mjs';
 import {hasLanes} from './eligibility-v2.mjs';
+import {hasRecovery,recoveryOn,listDrafts} from './draft-list.mjs';
 
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin, Cookie',
  'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'Referrer-Policy':'no-referrer'};
@@ -46,14 +47,14 @@ async function mutation(request,create,extended){
 async function handle(request,env){
  const url=new URL(request.url),extended=url.pathname.startsWith('/questoes/v2/composer/'),prefix=extended?'/questoes/v2/composer/':'/questoes/v1/composer/';
  const route=url.pathname.startsWith(prefix)?url.pathname.slice(prefix.length):'';
- if(!(extended?['save','draft','eligible']:['create','save','draft']).includes(route))deny(404,'not_found');
+ if(!(extended?['save','autosave','draft','eligible']:['create','save','autosave','draft','list']).includes(route))deny(404,'not_found');
  if(env.QUESTOES_COMPOSER_ENABLED!=='true'||!exactOrigin(env.QUESTOES_ADMITTED_ORIGIN)||
     !env.QUESTOES_AUTH?.fetch||!env.QUESTOES_CATALOG_DB?.batch)deny(503,'composer_disabled');
  if(url.protocol!=='https:'||request.headers.get('Origin')!==env.QUESTOES_ADMITTED_ORIGIN)deny(403,'origin_denied');
- const reading=route==='draft'||route==='eligible';
+ const reading=route==='draft'||route==='eligible'||route==='list';
  if(request.method!==(reading?'GET':'POST'))deny(405,'method_denied');
- const allowed=new Set(reading?[...scopeNames,'id',...(route==='eligible'?['revision']:[])]:scopeNames),params=url.searchParams;
- if(url.search.length>500||[...params].length!==allowed.size||[...params].some(([k,v])=>!allowed.delete(k)||!v))deny(400,'invalid_query');
+ const allowed=new Set(route==='list'?[...scopeNames,'q','sort','cursor']:reading?[...scopeNames,'id',...(route==='eligible'?['revision']:[])]:scopeNames),params=url.searchParams;
+ if(url.search.length>1000||(route!=='list'&&[...params].length!==allowed.size)||[...params].some(([k,v])=>!allowed.delete(k)||!v))deny(400,'invalid_query');
  const scope=scopeFrom(params), cookie=cookieFrom(request),db=env.QUESTOES_CATALOG_DB;
  const actor=await authenticate(env,cookie);
  if(actor.role!=='teacher')deny(403,'teacher_required');
@@ -65,6 +66,10 @@ async function handle(request,env){
    const live=await authorizedScope(db,current,scope);
    if(live.epoch!==grant.epoch||live.expires_at!==grant.expires_at)deny(403,'authority_changed');
  };
+ if(route==='list'||route==='autosave'){
+   if(!migrated||!await recoveryOn(env,db))deny(503,'draft_recovery_disabled');
+   if(route==='list')return reply(await listDrafts(env,db,cookie,actor,scope,grant,params,env.QUESTOES_COMPOSER_V2_ENABLED==='true',fresh));
+ }
  if(route==='eligible'){
    const id=params.get('id'),value=params.get('revision'),revision=Number(value);
    if(!qid.test(id)||!/^\d+$/u.test(value)||!integer(revision,1,2147483647)||String(revision)!==value)deny(400,'invalid_pin');
@@ -81,16 +86,18 @@ async function handle(request,env){
    return reply({draft:{id,version:row.version,title:row.title,slots,...(extended?{lane:row.lane}:{} )}});
  }
  const command=await mutation(request,route==='create',extended);
+ if(route==='autosave'&&command.upgrade)deny(400,'upgrade_requires_confirmation');
+ const savedAt=await hasRecovery(db)?Date.now():null;
  await fresh();
  const lane=extended?2:1,from=extended&&!command.upgrade?2:1;
- const result=await append(db,actor,scope,grant,command,{migrated,lane,from,upgrade:command.upgrade});
+ const result=await append(db,actor,scope,grant,command,{migrated,lane,from,upgrade:command.upgrade,savedAt});
  // If logout or entitlement loss overlaps commit, never return a receipt to the now-denied session.
  await fresh();
  if(result.receipt){
    if(result.receipt.lane!==lane||result.receipt.fingerprint!==command.fingerprint)deny(409,'request_conflict');
    return reply({receipt:{id:result.receipt.id,version:result.receipt.version,requestId:result.receipt.request_id}});
  }
- if(route==='save'&&!result.version)deny(404,'draft_not_found');
+ if(route!=='create'&&!result.version)deny(404,'draft_not_found');
  if(!extended&&result.lane===2)deny(409,'draft_requires_v2');
  if(result.version!==command.expectedVersion||result.lane!==from)deny(409,'version_conflict');
  deny(409,route==='create'?'draft_capacity':'inactive_reference');

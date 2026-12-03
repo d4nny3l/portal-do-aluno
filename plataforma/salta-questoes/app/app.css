@@ -30,3 +30,7 @@
 #qapp-root[data-salta-questoes-app][data-suspended] .qapp-lanes{display:none}
 
 #qapp-root[data-salta-questoes-app] :is(button,input,select,[tabindex]){scroll-margin-top:5.2rem;scroll-margin-bottom:1rem}
+
+#qapp-root[data-salta-questoes-app] .qapp-library{border-block-end:1px solid #BBC7D2;padding-block-end:1rem;margin-block-end:1rem;min-width:0;}
+#qapp-root[data-salta-questoes-app] #qapp-draft-list li button{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:start;}
+#qapp-root[data-salta-questoes-app] .qapp-library p{overflow-wrap:anywhere;}

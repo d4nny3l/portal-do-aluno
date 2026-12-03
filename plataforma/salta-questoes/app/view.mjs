@@ -8,6 +8,9 @@ export function markup(host){
  '<p id="qapp-search-status" class="qapp-help" role="status"></p><ul id="qapp-results"></ul><button type="button" class="qapp-secondary" id="qapp-next" hidden>Próxima página</button>'+
  '<h3 id="qapp-item" tabindex="-1">Detalhe da questão</h3><div id="qapp-detail"></div><p id="qapp-compatibility" class="qapp-help"></p><button type="button" id="qapp-attach" class="qapp-secondary" hidden>Adicionar ao rascunho</button></section>'+
  '<section class="qapp-panel" aria-labelledby="qapp-composer"><h3 id="qapp-composer" tabindex="-1">Rascunho de avaliação</h3>'+
+ '<section id="qapp-library" class="qapp-library" aria-labelledby="qapp-library-heading" hidden><h4 id="qapp-library-heading" tabindex="-1">Minhas avaliações</h4>'+
+ '<form id="qapp-draft-filter"><label for="qapp-draft-query">Filtrar por título</label><input id="qapp-draft-query" type="search" maxlength="100"><label for="qapp-draft-sort">Ordenar avaliações</label><select id="qapp-draft-sort"><option value="recent">Mais recentes</option><option value="title">Título</option></select><button type="submit" class="qapp-secondary">'+logo('search')+'Atualizar lista</button></form>'+
+ '<p id="qapp-list-status" class="qapp-status" role="status" aria-live="polite">'+logo('clock')+'<span></span></p><ul id="qapp-draft-list"></ul><button id="qapp-draft-prev" type="button" class="qapp-secondary" hidden>Página anterior de avaliações</button><button id="qapp-draft-next" type="button" class="qapp-secondary" hidden>Próxima página de avaliações</button></section>'+
  '<form id="qapp-create"><label for="qapp-new-title">Título do novo rascunho</label><input id="qapp-new-title" maxlength="120" required><button type="submit" class="qapp-primary">Criar rascunho</button></form>'+
  '<form id="qapp-reopen"><label for="qapp-code-input">Código do rascunho</label><input id="qapp-code-input" maxlength="36" autocomplete="off" required><button class="qapp-secondary">Reabrir rascunho</button></form>'+
  '<p id="qapp-draft-status" class="qapp-status" role="status" aria-live="polite">'+logo('clock')+'<span></span></p><button type="button" class="qapp-secondary" id="qapp-retry" hidden>Confirmar a mesma gravação</button>'+
@@ -25,8 +28,8 @@ export function link(host,activate){
 }
 
 export function spellStatus(n,text){
- const symbol=/^(Salvo|Versão|Acesso confirmado)/u.test(text)?'check-circle':
-  /^(Conflito|Não foi|Gravação não|O servidor|Uma revisão)/u.test(text)?'circle-x':'clock';
+ const symbol=/^(Salvo|Versão|Acesso confirmado|Rascunhos encontrados)/u.test(text)?'check-circle':
+  /^(Conflito|Não foi|Gravação não|O servidor|Uma revisão|Informe|Lista mudou)/u.test(text)?'circle-x':'clock';
  n.querySelector('use').setAttribute('href','./salta-visual/icons.svg#v2-'+symbol);
  n.querySelector('span').textContent=text;
 }
