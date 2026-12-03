@@ -153,9 +153,17 @@ for(const name of names)test('private draft autosave, retry and resume in '+name
   await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
   await act('Desfazer',8);await draft.getByText('Valor total: 2,5 pontos',{exact:true}).waitFor();
   await act('Refazer',9);await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
+  await draft.getByLabel('Pontuação',{exact:true}).selectOption('shared');
+  await page.getByText('Informe os pontos comuns para aplicar a pontuação compartilhada.',{exact:true}).waitFor();
+  const common=draft.getByLabel('Pontos compartilhados para aplicar',{exact:true});
+  assert.equal(await common.inputValue(),'');
+  await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
+  await common.fill('1,3');await common.press('Enter');await saved(10);
+  await draft.getByText('Valor total: 2,6 pontos',{exact:true}).waitFor();
+  await act('Desfazer',11);
   if(screenshots)await page.screenshot({path:join(screenshots,name+'-draft-desktop.png'),fullPage:true,animations:'disabled'});
   await page.reload();
-  await page.getByText('Rascunho retomado · revisão 9.',{exact:true}).waitFor();
+  await page.getByText('Rascunho retomado · revisão 11.',{exact:true}).waitFor();
   assert.equal(await title.inputValue(),'Avaliação local');
   assert.match(await list.getByRole('listitem').first().innerText(),/mat-02/);
   const values=await page.evaluate(()=>Object.fromEntries(Object.entries(sessionStorage)));
@@ -172,6 +180,19 @@ for(const name of names)test('private draft autosave, retry and resume in '+name
   await page.setViewportSize({width:360,height:850});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if(screenshots)await page.screenshot({path:join(screenshots,name+'-draft-mobile.png'),fullPage:true,animations:'disabled'});
+  // A second authorized writer for the same scoped draft commits before this screen updates.
+  const latest=await page.evaluate(async id=>{
+    const changed=await fetch('/__q2/draft-apply',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id,expectedRevision:11,requestId:'fixture-second-edit',command:{type:'title',title:'Alteração já confirmada'}})});
+    return changed.status;
+  },pointer.id);
+  assert.equal(latest,200);
+  await title.fill('Edição local conflitante');await title.press('Enter');
+  await page.getByText('A alteração não foi salva. Recarregue o estado para resolver o conflito.',{exact:true}).waitFor();
+  assert.equal(await title.inputValue(),'Edição local conflitante');
+  await draft.getByRole('button',{name:'Descartar edição local e recarregar'}).click();
+  await page.getByText('Estado salvo carregado. A edição local foi descartada.',{exact:true}).waitFor();
+  assert.equal(await title.inputValue(),'Alteração já confirmada');
   await page.getByRole('button',{name:'Selecionar mat-03'}).click();
   f.hold('mat-03');await draft.getByRole('button',{name:'Adicionar selecionadas ao rascunho'}).click();
   await page.getByText('Uma revisão ficou indisponível. A seleção não foi descartada.').waitFor();

@@ -275,7 +275,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
    if(title!==draft.title)void write({type:'title',title},{action:'title-field'});
  };
  function scoringField(label,id,key,initial,slot=''){
-   const input=element('input');input.type='text';input.inputMode='decimal';input.maxLength=8;input.value=display(initial);
+   const input=element('input');input.type='text';input.inputMode='decimal';input.maxLength=8;input.value=initial===null?'':display(initial);
    inputSubmit(input,()=>{
      const v=parseScore(input.value);
      if(v===null){input.setAttribute('aria-invalid','true');status('circle-x','Informe um valor positivo com até três casas decimais.');return;}
@@ -294,9 +294,26 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
      const opt=element('option',word);opt.value=v;mode.append(opt);
    }
    mode.value=draft.scoring.mode;
-   mode.addEventListener('change',()=>void write(mode.value==='individual'?{type:'scoring',mode:'individual'}:
-      {type:'scoring',mode:'shared',pointsMilli:draft.slots[0]?.pointsMilli??1000},{action:'mode'}));
-   body.append(field('Título do rascunho','q3-draft-title',title,'title-field'),field('Pontuação','q3-scoring',mode,'mode'));
+   const modeField=field('Pontuação','q3-scoring',mode,'mode');
+   let newShared=null;
+   mode.addEventListener('change',()=>{
+     if(draft.scoring.mode==='individual'){
+       if(mode.value==='shared'){
+         if(!newShared){
+           newShared=scoringField('Pontos compartilhados para aplicar','q3-explicit-shared','shared-points',null);
+           modeField.after(newShared);
+         }
+         status('circle-help','Informe os pontos comuns para aplicar a pontuação compartilhada.');
+         newShared.querySelector('input').focus();
+       }else if(newShared){
+         newShared.remove();newShared=null;
+         status('circle-help','Modo individual mantido.');
+       }
+     }else if(mode.value==='individual'){
+       void write({type:'scoring',mode:'individual'},{action:'mode'});
+     }
+   });
+   body.append(field('Título do rascunho','q3-draft-title',title,'title-field'),modeField);
    if(draft.scoring.mode==='shared')body.append(scoringField('Pontos por questão','q3-shared-points','shared-points',draft.scoring.pointsMilli));
    const total=element('p','Valor total: '+display(draft.totalPointsMilli)+' pontos');total.className='q3-total';body.append(total);
    const history=element('div');history.className='q2-actions';
