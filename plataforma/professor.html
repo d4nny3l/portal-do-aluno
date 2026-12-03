@@ -122,7 +122,6 @@ h1{margin:0;color:#303451;font-size:25px;letter-spacing:-.8px;font-weight:800}.p
       <section aria-labelledby="modulesTitle">
         <div class="section-head"><h2 id="modulesTitle">Ferramentas prioritárias</h2></div>
         <div class="modules-grid">
-<div class="module-card"><div class="module-head"><span class="module-icon purple"><svg viewBox="0 0 24 24" class="salta6-icon" aria-hidden="true" focusable="false"><use href="./salta-visual/icons.svg#v2-scan-line"></use></svg></span><span class="module-tag">Documentos</span></div><h3>SALTA Scan</h3><p>Digitalize documentos sem enviá-los à SALTA.</p><button id="saltaTeacherScan" class="module-action" type="button" disabled>Abrir scanner</button><p id="saltaTeacherScanStatus" role="status"></p></div>
 <a class="module-card" href="./diario-teste.html"><div class="module-head"><span class="module-icon purple"><svg viewBox="0 0 24 24" class="salta6-icon" aria-hidden="true" focusable="false"><use href="./salta-visual/icons.svg#v2-book-open"></use></svg></span><span class="module-tag">Gestão acadêmica</span></div><h3>Diário de classe</h3><p>Cadastre turmas e alunos, organize avaliações, atividades e vistos, lance notas, acompanhe médias e exporte relatórios.</p><span class="module-action">Acessar diário de classe <svg viewBox="0 0 24 24" class="salta6-icon" aria-hidden="true" focusable="false"><use href="./salta-visual/icons.svg#v2-chevron-right"></use></svg></span></a>
 <a class="module-card" href="./corretor-v2.html?v=20261115assess2"><div class="module-head"><span class="module-icon teal"><svg viewBox="0 0 24 24" class="salta6-icon" aria-hidden="true" focusable="false"><use href="./salta-visual/icons.svg#v2-scan-line"></use></svg></span><span class="module-tag">Avaliações</span></div><h3>Corretor de avaliações</h3><p>Abra o corretor de avaliações e faça a leitura dos cartões de respostas por foto.</p><span class="module-action">Acessar módulo <svg viewBox="0 0 24 24" class="salta6-icon" aria-hidden="true" focusable="false"><use href="./salta-visual/icons.svg#v2-chevron-right"></use></svg></span></a>
 <a class="module-card" href="./mensagens.html"><div class="module-head"><span class="module-icon orange"><svg viewBox="0 0 24 24" class="salta6-icon" aria-hidden="true" focusable="false"><use href="./salta-visual/icons.svg#v2-megaphone"></use></svg></span><span class="module-tag">Comunicação</span></div><h3>Central de avisos</h3><p>Publique comunicados globais ou escolha um aluno pela turma.</p><span class="module-action">Acessar módulo <svg viewBox="0 0 24 24" class="salta6-icon" aria-hidden="true" focusable="false"><use href="./salta-visual/icons.svg#v2-chevron-right"></use></svg></span></a>
@@ -140,25 +139,6 @@ h1{margin:0;color:#303451;font-size:25px;letter-spacing:-.8px;font-weight:800}.p
 <script>
 const AUTH_API_URL = "https://salta-stats.dannyel-moises.workers.dev/auth";
 const SESSION_KEY = "saltaProfessorSession";
-let scanTeacherVerified=false, teacherScan;
-const teacherScanButton=document.getElementById('saltaTeacherScan');
-const teacherScanStatus=document.getElementById('saltaTeacherScanStatus');
-function revokeTeacherScan(){scanTeacherVerified=false;teacherScan?.revoke();}
-import('./salta-scan/channel.mjs').then(({launcher})=>{
- teacherScan=launcher({
-  button:teacherScanButton,status:teacherScanStatus,target:'./index.html',
-  grant:()=>scanTeacherVerified&&!document.getElementById('appShell').hidden,
-  check:async()=>{
-   const response=await fetch(AUTH_API_URL+'/session',{credentials:'include',cache:'no-store'});
-   if(response.status===401||response.status===403)return false;
-   if(!response.ok)throw new Error('Revalidação indisponível.');
-   const body=await response.json();
-   if(typeof body.authenticated!=='boolean')throw new Error('Resposta da sessão indisponível.');
-   return body.authenticated;
-  }
- });
- teacherScanButton.disabled=false;
-}).catch(()=>{teacherScanStatus.textContent='Não consegui carregar o scanner. Atualize a página.';});
 
 let turnstileWidgetId=null,turnstilePending=null;
 async function obterTokenTurnstile(){
@@ -170,7 +150,6 @@ async function obterTokenTurnstile(){
 }
 
 function mostrarPainel(){
-    scanTeacherVerified=true;
     document.getElementById("sessionLoading").hidden=true;
     document.getElementById("loginScreen").hidden=true;
     document.getElementById("appShell").hidden=false;
@@ -178,7 +157,6 @@ function mostrarPainel(){
 }
 
 function mostrarLogin(mensagem=""){
-    revokeTeacherScan();
     document.getElementById("sessionLoading").hidden=true;
     document.getElementById("loginScreen").hidden=false;
     document.getElementById("appShell").hidden=true;
@@ -246,7 +224,6 @@ document.getElementById("loginForm").addEventListener("submit",async event=>{
 });
 
 document.getElementById("sair").addEventListener("click",async()=>{
-    revokeTeacherScan();
     try{
         await fetch(AUTH_API_URL+"/logout",{method:"POST",credentials:"include"});
     }catch(e){
