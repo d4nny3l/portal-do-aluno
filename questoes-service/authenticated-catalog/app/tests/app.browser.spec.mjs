@@ -446,6 +446,19 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    await b(p,'Reabrir rascunho').press('Enter');await draft(p,'Versão 3 reaberta.');
    assert.equal(await p.getByLabel('Pontos da questão 3',{exact:true}).inputValue(),'1,75');
    assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+   let editArrival,editResume;
+   const onEdit=new Promise(r=>{editArrival=r;}),heldEdit=new Promise(r=>{editResume=r;});
+   stage.hold(async({u,result})=>{if(u.pathname.endsWith('/assembly/preview')){assert.equal(result.status,200);editArrival();await heldEdit;}});
+   try{
+     await run.press('Enter');await onEdit;
+     await title.fill('Edição manual enquanto calculava');
+     await wait('Ajuste os critérios e gere uma nova prévia.');
+     editResume();
+     assert.equal(await apply.count(),0);
+     p.once('dialog',async d=>d.accept());
+     await b(p,'Recuperar versão salva').press('Enter');await draft(p,'Versão 3 reaberta.');
+     assert.equal(await p.locator('#qapp-auto-items li').count(),0);
+   }finally{editResume();stage.hold(null);}
    let arrived,resume;
    const started=new Promise(r=>{arrived=r;}),release=new Promise(r=>{resume=r;});
    stage.hold(async({u,result})=>{if(u.pathname.endsWith('/assembly/preview')){assert.equal(result.status,200);arrived();await release;}});

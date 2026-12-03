@@ -7,7 +7,7 @@ function mill(raw){
 }
 const f=n=>(n/1000).toLocaleString('pt-BR',{maximumFractionDigits:3,useGrouping:false});
 export function autoAssembly({ui,api,scope,enabled,draft}){
- let optionScope=null,options=null,run=0,stamp=0,key=0,rows=[],proposal=null,waiting=false,pending=null,lock=null,previewRead=null,applyRead=null,knownReceipt=null,formatV2=true;
+ let optionScope=null,options=null,run=0,stamp=0,key=0,rows=[],proposal=null,previewBase=null,waiting=false,pending=null,lock=null,previewRead=null,applyRead=null,knownReceipt=null,formatV2=true;
  const status=t=>spellStatus(ui('auto-status'),t);
  const allowed=()=>enabled()&&!!scope();
  function controls(){
@@ -24,7 +24,7 @@ export function autoAssembly({ui,api,scope,enabled,draft}){
    ui('auto-retry').disabled=!ok||(!formatV2&&pending?.requiresV2);
  }
  function clearPreview(){
-   run++;previewRead?.abort();previewRead=null;waiting=false;proposal=null;
+   run++;previewRead?.abort();previewRead=null;previewBase=null;waiting=false;proposal=null;
    ui('auto-result').hidden=true;ui('auto-counts').replaceChildren();ui('auto-items').replaceChildren();
  }
  function changed(){
@@ -86,10 +86,12 @@ export function autoAssembly({ui,api,scope,enabled,draft}){
    controls();
  }
  function sync(v2=true){
-   formatV2=v2;
+   const modeChanged=formatV2!==v2;formatV2=v2;
    if(!allowed()){controls();return;}
+   if(modeChanged){optionScope=null;if(!v2&&pending?.requiresV2)applyRead?.abort();}
    if(scope()!==optionScope){optionScope=scope();void load();}
-   if(proposal&&!pending&&(!same(draft.baseForAssembly(),proposal.base)||(proposal.requiresUpgrade&&!formatV2)))changed();
+   if(!pending&&((previewBase&&(modeChanged||!same(draft.baseForAssembly(),previewBase)))||
+      (proposal&&(!same(draft.baseForAssembly(),proposal.base)||(proposal.requiresUpgrade&&!formatV2)))))changed();
    controls();
  }
  function payload(base){
@@ -123,7 +125,7 @@ export function autoAssembly({ui,api,scope,enabled,draft}){
    const base=draft.baseForAssembly(),here=scope(),mark=stamp;
    if(!base){status('Abra e salve o rascunho antes de gerar a seleção.');return;}
    let body;try{body=payload(base);}catch(x){status(x.message);return;}
-   clearPreview();const seq=run,controller=new AbortController(),focus=focusLease(trigger);previewRead=controller;waiting=true;controls();status('Buscando questões elegíveis…');
+   clearPreview();const seq=run,controller=new AbortController(),focus=focusLease(trigger);previewRead=controller;previewBase=base;waiting=true;controls();status('Buscando questões elegíveis…');
    try{
      const r=await api('assembly/preview',{params:here,body,signal:controller.signal});
      if(mark!==stamp||seq!==run||here!==scope()||!same(base,draft.baseForAssembly()))return;
@@ -134,7 +136,7 @@ export function autoAssembly({ui,api,scope,enabled,draft}){
      ui('auto-result').hidden=false;status(r.complete?'Prévia pronta. Revise antes de aplicar.':'Seleção incompleta. Ajuste os critérios ou continue no montador manual.');
      if(focus.owns())focusIn(ui('auto-result-heading'));
    }catch(e){if(mark===stamp&&seq===run&&e.name!=='AbortError')status(describe(e));}
-   finally{if(mark===stamp&&seq===run){waiting=false;controls();}focus.close();}
+   finally{if(mark===stamp&&seq===run){previewBase=null;waiting=false;controls();}focus.close();}
  }
  async function transmit(trigger){
    if(!allowed()||document.hidden||!pending||waiting||(!formatV2&&pending.requiresV2))return;
