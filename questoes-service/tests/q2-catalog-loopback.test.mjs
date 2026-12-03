@@ -86,3 +86,89 @@ test('working-draft loopback ties exact retry receipts and draft visibility to a
    f.expire();assert.equal((await a.post('draft-read',{id:r.id})).status,401);
  }finally{await f.close();}
 });
+
+const choiceForm={title:'Autoral de teste',stem:'Compare os termos.',math:'x<y>0',kind:'multiple_choice',
+ options:[{id:'opt-1',label:'Primeira'},{id:'opt-2',label:'Segunda'}],correct:'opt-2'};
+const questionRequest=(draft,form=choiceForm,requestId='author-start')=>({
+ draftId:draft.id,expectedDraftRevision:draft.revision,requestId,form
+});
+test('author fixture uses exact committed receipts, isolates scoped draft and pins author revisions on attachment',async()=>{
+ const f=await startFixture();
+ try{
+   const a=await session(f),outsider=await session(f);
+   const {draft}=await (await a.post('draft-create',{requestId:'draft-with-author'})).json();
+   const payload=questionRequest(draft);
+   f.loseNextAuthorReceipt();assert.equal((await a.post('author-create',payload)).status,503);
+   const retry=await a.post('author-create',payload);assert.equal(retry.status,200);
+   const {receipt:one}=await retry.json();assert.equal(one.replayed,true);assert.equal(one.revision,1);assert.equal(one.action,'author.create');
+   const read=await (await a.post('author-read',{draftId:draft.id,id:one.id,revision:1})).json();
+   assert.equal(read.form.math,'x < y > 0');assert.equal(read.form.correct,'opt-2');
+   const summary=await (await a.post('author-read',{draftId:draft.id,id:one.id,revision:1,summary:true})).json();
+   assert.equal(Object.hasOwn(summary,'form'),false);
+   assert.equal((await outsider.post('author-list',{draftId:draft.id})).status,404);
+   assert.equal((await outsider.post('author-read',{draftId:draft.id,id:one.id,revision:1})).status,404);
+   const attach={id:draft.id,expectedRevision:1,requestId:'pin-r1',command:{type:'add',position:1,refs:[{sourceKind:'authored',id:one.id,revision:1}]}};
+   const response=await a.post('draft-apply',attach);assert.equal(response.status,200);
+   const mixed=await response.json();assert.equal(mixed.receipt.action,'add');
+   assert.deepEqual(mixed.draft.slots.map(x=>[x.sourceKind,x.id,x.revision]),[['authored',one.id,1]]);
+   const listed=await (await a.post('draft-list',{})).json();
+   assert.deepEqual(listed.items,[{id:draft.id,revision:2}]);
+   const changed=await a.post('author-revise',{...questionRequest(mixed.draft,{...choiceForm,correct:'opt-1'},'change-author'),id:one.id,expectedRevision:1});
+   assert.equal(changed.status,200);assert.equal((await changed.json()).receipt.revision,2);
+   const stayed=await (await a.post('draft-read',{id:draft.id})).json();
+   assert.equal(stayed.revision,2);assert.equal(stayed.slots[0].revision,1);
+   const old=await (await a.post('author-read',{draftId:draft.id,id:one.id,revision:1})).json();
+   assert.equal(old.form.correct,'opt-2');
+   assert.equal((await a.post('author-revise',{...questionRequest(mixed.draft,choiceForm,'stale-edit'),id:one.id,expectedRevision:1})).status,409);
+   assert.equal((await a.post('search',{id:one.id})).status,200);
+   assert.deepEqual((await (await a.post('search',{id:one.id})).json()).items,[]);
+   const otherDraft=(await (await a.post('draft-create',{requestId:'different-draft'})).json()).draft;
+   assert.equal((await a.post('draft-apply',{...attach,id:otherDraft.id,requestId:'wrong-draft'})).status,404);
+ }finally{await f.close();}
+});
+test('typed visible author form accepts percent and rubric/space, refuses missing keys or raw HTML and commands',async()=>{
+ const f=await startFixture();
+ try{
+   const {post}=await session(f),d=(await (await post('draft-create',{requestId:'validation-draft'})).json()).draft;
+   async function invalid(form,error){
+     const r=await post('author-create',questionRequest(d,form,error));
+     assert.equal(r.status,400);assert.equal((await r.json()).error,error);
+   }
+   await invalid({...choiceForm,correct:''},'author_correct_required');
+   await invalid({...choiceForm,math:'\\includegraphics{x}'},'author_math_invalid');
+   await invalid({...choiceForm,math:'<script>'},'author_math_invalid');
+   await invalid({...choiceForm,stem:'<b>texto</b>'},'author_markup_forbidden');
+   const disc={title:'Percentual',stem:'Justifique.',math:'20%',kind:'discursive',expected:'',criteria:[],space:'open',amount:null};
+   await invalid(disc,'author_rubric_required');
+   const r=await post('author-create',questionRequest(d,{...disc,criteria:['Justificativa coerente.']},'disc-ok'));
+   assert.equal(r.status,200);
+   const {receipt}=await r.json();
+   const read=await (await post('author-read',{draftId:d.id,id:receipt.id,revision:1})).json();
+   assert.deepEqual(read.form,{...disc,criteria:['Justificativa coerente.']});
+ }finally{await f.close();}
+});
+
+test('author form normalizes at the editor bound and will not silently drop canonical emphasis',async()=>{
+ const f=await startFixture();
+ try{
+   const {post,cookie}=await session(f),d=(await (await post('draft-create',{requestId:'roundtrip-draft'})).json()).draft;
+   const math='1234'+'+x'.repeat(39), canonical='1234'+' + x'.repeat(39);
+   assert.equal(canonical.length,160);
+   const r=await post('author-create',questionRequest(d,{...choiceForm,math},'edge-expression'));
+   assert.equal(r.status,200);
+   const {receipt}=await r.json();
+   const loaded=await (await post('author-read',{draftId:d.id,id:receipt.id,revision:1})).json();
+   assert.equal(loaded.form.math,canonical);
+   const tooLong=await post('author-create',questionRequest(d,{...choiceForm,math:'12345'+'+x'.repeat(39)},'not-recorded'));
+   assert.equal(tooLong.status,400);assert.equal((await tooLong.json()).error,'author_math_too_long');
+   const now=await (await post('author-list',{draftId:d.id})).json();
+   assert.deepEqual(now.items.map(x=>x.id),[receipt.id]);
+   for(const part of ['stem','option','expected']){
+     const x=f.seedEmphasizedAuthor({cookie,draftId:d.id,draftRevision:d.revision,part});
+     const result=await post('author-read',{draftId:d.id,id:x.id,revision:1});
+     assert.equal(result.status,409);assert.equal((await result.json()).error,'author_form_unsupported');
+     const summary=await (await post('author-read',{draftId:d.id,id:x.id,revision:1,summary:true})).json();
+     assert.equal(summary.title,'Autoral formatada '+part);
+   }
+ }finally{await f.close();}
+});

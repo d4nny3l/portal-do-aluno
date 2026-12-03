@@ -7,11 +7,13 @@ import {pathToFileURL} from 'node:url';
 import {createLocalRepository,RepositoryError} from '../../repository.mjs';
 import {createLocalCatalog} from '../../catalog.mjs';
 import {createDraftRepository} from '../../draft-repository.mjs';
+import {createLocalAuthoredDraft} from '../../authored-draft.mjs';
 import {ContractError} from '../../../plataforma/salta-questoes/core/contract.mjs';
 
 export const fixturePath='/__q2/catalogo';
 const paths={
  [fixturePath]:['./q2-catalog-preview.html','text/html; charset=utf-8'],
+ '/__q2/draft-author-ui.mjs':['../../../plataforma/salta-questoes/draft-author-ui.mjs','text/javascript; charset=utf-8'],
  '/__q2/catalog-ui.mjs':['../../../plataforma/salta-questoes/catalog-ui.mjs','text/javascript; charset=utf-8'],
  '/__q2/catalog-ui.css':['../../../plataforma/salta-questoes/catalog-ui.css','text/css; charset=utf-8'],
  '/__q2/salta-theme.css':['../../../salta-theme.css','text/css; charset=utf-8'],
@@ -22,7 +24,7 @@ const paths={
 };
 const scope={institutionId:'fixture-escola',classId:'fixture-turma',periodId:'fixture-periodo'};
 const owner={id:'fixture-owner',issuer:'fixture-auth',subject:'titular-local'};
-const routes=new Set(['/__q2/session','/__q2/search','/__q2/detail','/__q2/draft-create','/__q2/draft-read','/__q2/draft-apply']);
+const routes=new Set(['/__q2/session','/__q2/search','/__q2/detail','/__q2/draft-create','/__q2/draft-read','/__q2/draft-apply','/__q2/draft-list','/__q2/author-list','/__q2/author-read','/__q2/author-create','/__q2/author-revise']);
 const now=1740000000000, ttl=20*60*1000;
 const entries=[
  ['mat-01','Álgebra: equação do primeiro grau','equacoes','media','Resolva a equação 2x + 3 = 11.'],
@@ -53,6 +55,95 @@ function tokenOf(req){
  return raw.split(/;\s*/u).find(x=>x.startsWith(name))?.slice(name.length);
 }
 const strictKeys=(o,keys)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).every(x=>keys.includes(x));
+const itemError=code=>{throw new RepositoryError(code,400);};
+const keySet=(o,keys)=>strictKeys(o,keys)&&keys.every(k=>Object.hasOwn(o,k));
+function inputText(raw,max,allowEmpty=true){
+ if(typeof raw!=='string'||raw.length>max||(!allowEmpty&&!raw.trim()))itemError('author_form_invalid');
+ return raw.trim().normalize('NFC');
+}
+const textLine=value=>[{kind:'text',value}];
+function plainMath(raw){
+ const value=inputText(raw,160);
+ if(!value)return '';
+ const lex=/\s+|\d+(?:[.,]\d+)?|[A-Za-z]|<=|>=|!=|[+\-*/^%=<>≤≥≠()]/gy, out=[];
+ let at=0,depth=0,wantValue=true,percent=false;
+ while(at<value.length){
+   lex.lastIndex=at;const m=lex.exec(value);
+   if(!m)itemError('author_math_invalid');
+   at=lex.lastIndex;const x=m[0];
+   if(!x.trim())continue;
+   if(x==='('){
+     if(!wantValue||++depth>12)itemError('author_math_invalid');
+   }else if(x===')'){
+     if(wantValue||--depth<0)itemError('author_math_invalid');
+     percent=false;
+   }else if(x==='%'){
+     if(wantValue||percent)itemError('author_math_invalid');percent=true;
+   }else if(/^[A-Za-z0-9]/.test(x)){
+     if(!wantValue)itemError('author_math_invalid');
+     wantValue=false;percent=false;
+   }else if((x==='+'||x==='-')&&wantValue){
+     if(out.at(-1)==='+'||out.at(-1)==='-')itemError('author_math_invalid');
+   }else{
+     if(wantValue)itemError('author_math_invalid');
+     wantValue=true;percent=false;
+   }
+   out.push(x);
+ }
+ if(wantValue||depth!==0)itemError('author_math_invalid');
+ const canonical=out.join(' ').replace(/\s+%/g,'%');
+ if(canonical.length>160)itemError('author_math_too_long');
+ return canonical;
+}
+function parseAuthorForm(form){
+ const fields=['title','stem','math','kind'];
+ if(form?.kind==='multiple_choice'){
+   if(!keySet(form,[...fields,'options','correct'])||!Array.isArray(form.options)||form.options.length<2||form.options.length>5)
+     itemError('author_form_invalid');
+ }else if(form?.kind==='discursive'){
+   if(!keySet(form,[...fields,'expected','criteria','space','amount'])||!Array.isArray(form.criteria)||form.criteria.length>6)
+     itemError('author_form_invalid');
+ }else itemError('author_form_invalid');
+ const title=inputText(form.title,120)||null,stem=textLine(inputText(form.stem,1200,false)),formula=plainMath(form.math);
+ if(formula)stem.push({kind:'math',syntax:'plain',value:formula});
+ let response;
+ if(form.kind==='multiple_choice'){
+   const ids=new Set(),options=form.options.map(o=>{
+     if(!keySet(o,['id','label'])||typeof o.id!=='string'||!/^opt-\d{1,5}$/.test(o.id)||ids.has(o.id))itemError('author_form_invalid');
+     ids.add(o.id);return {id:o.id,body:textLine(inputText(o.label,240,false))};
+   });
+   if(!ids.has(form.correct))itemError('author_correct_required');
+   response={kind:form.kind,options,correct:[form.correct]};
+ }else{
+   const expected=inputText(form.expected,900),criteria=form.criteria.map(x=>inputText(x,180,false));
+   if(!expected&&!criteria.length)itemError('author_rubric_required');
+   if(!['lines','box','open'].includes(form.space)||
+     (form.space==='open'?form.amount!==null:!Number.isInteger(form.amount)||form.amount<1||form.amount>30))itemError('author_space_invalid');
+   response={kind:form.kind,expected:expected?textLine(expected):null,criteria,space:{kind:form.space,amount:form.amount}};
+ }
+ return {title,content:{stem,response}};
+}
+const stable=(x)=>Array.isArray(x)?x.map(stable):x!==null&&typeof x==='object'?
+ Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
+function authorForm(q){
+ const c=q.content, x=c.response;
+ if(Object.keys(c).some(k=>!['stem','response'].includes(k))||q.resolution!==null||q.assets.length||c.stem.length>2||
+    c.stem[0]?.kind!=='text'||(c.stem[1]&&(c.stem[1].kind!=='math'||c.stem[1].syntax!=='plain')))
+   throw new RepositoryError('author_form_unsupported',409);
+ const base={title:q.title??'',stem:c.stem[0].value,math:c.stem[1]?.value??'',kind:x?.kind};
+ let form;
+ if(x?.kind==='multiple_choice'&&x.options.length<=5&&x.options.every(o=>!Object.hasOwn(o,'fixed')&&o.body.length===1&&o.body[0].kind==='text')){
+   form={...base,options:x.options.map(o=>({id:o.id,label:o.body[0].value})),correct:x.correct[0]};
+ }else if(x?.kind==='discursive'&&(x.expected===null||x.expected.length===1&&x.expected[0].kind==='text')){
+   form={...base,expected:x.expected?.[0]?.value??'',criteria:x.criteria,space:x.space.kind,amount:x.space.amount};
+ }else throw new RepositoryError('author_form_unsupported',409);
+ try{
+   const exact=parseAuthorForm(form);
+   const original={title:q.title,content:q.content};
+   if(JSON.stringify(stable(exact))!==JSON.stringify(stable(original)))throw new Error('projection changes canonical data');
+ }catch{throw new RepositoryError('author_form_unsupported',409);}
+ return form;
+}
 async function readJSON(req){
  let count=0;const parts=[];
  for await(const b of req){count+=b.length;if(count>12000)throw new RepositoryError('body_limit',413);parts.push(b);}
@@ -72,8 +163,10 @@ export async function startFixture({clock=Date.now}={}){
  db.exec(file('../../migrations/0001_questions_local.sql').toString('utf8'));
  db.exec(file('../../migrations/0002_questions_media_local.sql').toString('utf8'));
  db.exec(file('../../migrations/0003_assessment_drafts_local.sql').toString('utf8'));
+ db.exec(file('../../migrations/0004_local_authored_draft_questions.sql').toString('utf8'));
+ db.exec(file('../../migrations/0005_local_mixed_draft_layout.sql').toString('utf8'));
  const sessions=new Map(), key=randomBytes(32), grants=[{...scope,enabled:true,epoch:1,expiresAt:now+100000}];
- let deny=false,failSearch=false,loseDraft=false;
+ let deny=false,failSearch=false,loseDraft=false,loseAuthor=false;
  const claims=(cred)=>{
    const base={enabled:true,epoch:1,expiresAt:now+100000,grants};
    if(cred===owner)return {...owner,...base,role:'owner'};
@@ -82,7 +175,7 @@ export async function startFixture({clock=Date.now}={}){
    return {...base,id:'teacher-'+tag,issuer:owner.issuer,subject:'subject-'+tag,role:'teacher'};
  };
  const opts={db,owner,resolvePrincipal:claims,clock:()=>now,mediaMode:true};
- const repo=createLocalRepository(opts),cat=createLocalCatalog({...opts,cursorKey:key}),drafts=createDraftRepository({...opts,cursorKey:key});
+ const repo=createLocalRepository(opts),cat=createLocalCatalog({...opts,cursorKey:key}),drafts=createDraftRepository({...opts,cursorKey:key,mixedMode:true}), authored=createLocalAuthoredDraft({...opts,cursorKey:key});
  for(const [id,...rest] of entries){
    repo.saveQuestion(owner,{requestId:'save-'+id,expectedHead:0,question:body(id,...rest)});
    if(id==='mat-10')continue;
@@ -126,6 +219,36 @@ export async function startFixture({clock=Date.now}={}){
      if(failSearch){failSearch=false;return send(res,503,{error:'fixture_retry'});}
      return send(res,200,cat.search(cred,{...input,scope,limit:3}));
    }
+   if(target==='/__q2/draft-list'){
+     if(!strictKeys(input,[]))return send(res,400,{error:'draft_input_invalid'});
+     return send(res,200,{items:drafts.listDrafts(cred,{scope})});
+   }
+   if(target==='/__q2/author-list'){
+     if(!strictKeys(input,['draftId']))return send(res,400,{error:'author_input_invalid'});
+     const refs=authored.listAuthored(cred,{scope,draftId:input.draftId});
+     const items=refs.map(ref=>{
+       const q=authored.getAuthoredRevision(cred,{scope,draftId:input.draftId,...ref}).question;
+       return {...ref,title:q.title};
+     });
+     return send(res,200,{items});
+   }
+   if(target==='/__q2/author-read'){
+     if(!strictKeys(input,['draftId','id','revision','summary']))return send(res,400,{error:'author_input_invalid'});
+     if(Object.hasOwn(input,'summary')&&typeof input.summary!=='boolean')return send(res,400,{error:'author_input_invalid'});
+     const {summary=false,...refs}=input;
+     const a=authored.getAuthoredRevision(cred,{...refs,scope});
+     const item={id:a.id,revision:a.revision,draftId:a.draftId,title:a.question.title};
+     return send(res,200,summary?item:{...item,form:authorForm(a.question)});
+   }
+   if(target==='/__q2/author-create'||target==='/__q2/author-revise'){
+     const create=target.endsWith('create'), allowed=['draftId','expectedDraftRevision','requestId','form'];
+     if(!strictKeys(input,create?allowed:[...allowed,'id','expectedRevision']))return send(res,400,{error:'author_input_invalid'});
+     const {form,...refs}=input, item=parseAuthorForm(form);
+     const confirmed=create?authored.create(cred,{...refs,scope,item}):authored.revise(cred,{...refs,scope,item});
+     if(loseAuthor){loseAuthor=false;return send(res,503,{error:'fixture_lost_author_receipt'});}
+     const q=authored.getAuthoredRevision(cred,{scope,draftId:confirmed.draftId,id:confirmed.id,revision:confirmed.revision}).question;
+     return send(res,200,{receipt:confirmed,title:q.title});
+   }
    if(target==='/__q2/draft-read'){
      if(!strictKeys(input,['id']))return send(res,400,{error:'draft_input_invalid'});
      return send(res,200,drafts.getDraft(cred,{...input,scope}));
@@ -157,6 +280,18 @@ export async function startFixture({clock=Date.now}={}){
    expire(){deny=true;},
    failNextSearch(){failSearch=true;},
    loseNextDraftReceipt(){loseDraft=true;},
+   loseNextAuthorReceipt(){loseAuthor=true;},
+   seedEmphasizedAuthor({cookie,draftId,draftRevision,part}){
+     // Local test harness only, never an HTTP route or an editor path.
+     const text={kind:'text',value:'Texto da amostra',emphasis:'strong'};
+     const content={stem:part==='stem'?[text]:textLine('Enunciado da amostra'),response:part==='expected'?
+       {kind:'discursive',expected:[text],criteria:[],space:{kind:'open',amount:null}}:
+       {kind:'multiple_choice',options:[
+         {id:'opt-1',body:part==='option'?[text]:textLine('Primeira')},{id:'opt-2',body:textLine('Segunda')}
+       ],correct:['opt-2']}};
+     return authored.create(tokenOf({headers:{cookie}}),{scope,draftId,expectedDraftRevision:draftRevision,requestId:'rich-'+part,
+       item:{title:'Autoral formatada '+part,content}});
+   },
    hold(id){return repo.suspend(owner,{requestId:'fixture-hold-'+id,id,revision:1,expectedEpoch:1,state:'held'});},
    close(){return new Promise((resolve,reject)=>server.close(err=>{db.close();if(err)reject(err);else resolve();}));}
  };

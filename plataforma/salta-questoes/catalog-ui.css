@@ -45,3 +45,14 @@
 .q3-field > label { color: var(--s6-navy); }
 .q3-draft button { overflow-wrap: anywhere; }
 .q3-total { font-weight: 700; margin-block: .5rem; }
+
+/* Author panel layout only; uses approved shared SALTA action/color states. */
+.q3-author { border-top: 1px solid var(--s6-line); margin-block-start: 1rem; padding-block-start: 1rem; min-width: 0; }
+.q3-author :is(input:not([type=radio]),textarea,select) { width: 100%; min-width: 0; min-height: 44px; }
+.q3-author input[type=radio] { width: 18px; height: 18px; margin: .2rem .3rem .35rem 0; }
+.q3-author fieldset { min-inline-size: 0; border: 1px solid var(--s6-line); border-radius: var(--s6-control); padding: .65rem; }
+.q3-author legend { max-width: 100%; white-space: normal; }
+.q3-author h4 { margin: .8rem 0 .4rem; }
+.q3-author-option { display: grid; gap: .2rem; padding-block: .45rem; border-block-end: 1px solid var(--s6-line); margin-block-end: .4rem; }
+.q3-author-option button { justify-self: start; }
+.q3-author textarea { resize: vertical; }
