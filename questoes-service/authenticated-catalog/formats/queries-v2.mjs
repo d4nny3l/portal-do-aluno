@@ -1,6 +1,6 @@
 import {scopeValues} from '../authority.mjs';
 import {summary,V1_KIND_SQL} from '../queries.mjs';
-import {EXTENDED} from './projection.mjs';
+import {PUBLISHED_KINDS} from './projection.mjs';
 
 const scopeSQL='v.institution_id=? AND v.class_id=? AND v.period_id=?';
 const joins=` JOIN qac_live l ON l.institution_id=v.institution_id AND l.class_id=v.class_id AND l.period_id=v.period_id AND l.id=v.id AND l.revision=v.revision AND l.state='active'
@@ -8,7 +8,7 @@ const joins=` JOIN qac_live l ON l.institution_id=v.institution_id AND l.class_i
  JOIN qac_grants g ON g.institution_id=v.institution_id AND g.class_id=v.class_id AND g.period_id=v.period_id
  JOIN qac_principals a ON a.id=g.principal_id`;
 // Trusted build-time enum; no request or database value is interpolated as SQL.
-const v2Kinds=EXTENDED.map(x=>"'"+x+"'").join(',');
+const v2Kinds=PUBLISHED_KINDS.map(x=>"'"+x+"'").join(',');
 const extendedSQL="(json_extract(v.public_doc,'$.schema')='salta.questao.publica.v2' AND json_type(v.public_doc,'$.stem')='array' AND json_type(v.public_doc,'$.presentation')='object' AND json_extract(v.public_doc,'$.kind') IN ("+v2Kinds+"))";
 const lane="("+V1_KIND_SQL+" OR "+extendedSQL+")";
 const gate=`s.generation=? AND g.principal_id=? AND g.epoch=? AND g.enabled=1 AND g.expires_at>? AND a.epoch=? AND a.enabled=1 AND a.expires_at>?`;
