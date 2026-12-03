@@ -215,6 +215,9 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
  const $=id=>root.querySelector('#q3-'+id);
  const storeKey='salta.q3.fixture.current-ref.v1';
  let tag='',draft=null,pending=null,waiting=false,ended=false,ready=false,resumeId=null,conflict=false;
+ const dirty=new Map();
+ const debounceMs=450;
+ let timer=null,serial=0,deferred=null,toShared=false;
  const status=(icon,text)=>withIcon($('status'),icon,text);
  const parseScore=raw=>{
    const value=raw.trim();
@@ -248,14 +251,16 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
  };
  function lock(){
    const busy=waiting||!!pending||ended;
+   const structural=waiting&&(!pending?.field||pending.structuralModeChange);
    for(const e of $('draft-body').querySelectorAll('button,input,select')){
-     e.disabled=busy||e.dataset.boundary==='true';
+     e.disabled=ended||conflict||e.dataset.boundary==='true'||
+       structural&&e.matches('input,select');
    }
    $('create').hidden=!ready||ended||!!draft||!!resumeId;
    $('create').disabled=busy;
    $('add').hidden=!draft||ended;
    const selected=selection(), blocked=selected.some(x=>x.status!=='valid');
-   $('add').disabled=busy||selected.length===0||blocked;
+   $('add').disabled=ended||conflict||selected.length===0||blocked;
    $('add-note').hidden=!draft||!blocked||ended;
    $('add-note').textContent=blocked?'Confira ou remova as revisões indisponíveis antes de adicionar.':'';
  }
@@ -265,40 +270,67 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
    controlNode.dataset.draftAction=action;controlNode.dataset.draftSlot=slot;
    field.append(l,controlNode);return field;
  }
- function inputSubmit(node,fn){
-   node.addEventListener('change',fn);
-   node.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();node.blur();}});
+ const fieldKey=(action,slot='')=>action+'|'+slot;
+ const buffered=(action,slot,otherwise)=>dirty.get(fieldKey(action,slot))?.raw??otherwise;
+ function announce(){
+   const invalid=[...dirty.values()].find(x=>x.error);
+   if(conflict)return;
+   if(!waiting&&pending){status('circle-x','Não foi possível confirmar a gravação. A edição local foi mantida.');return;}
+   if(invalid){status('circle-x','Edição não confirmada. '+invalid.error+(deferred?' A ação ainda aguarda correção e recibo.':''));return;}
+   if(waiting){status('circle-help',dirty.size>(pending?.field?1:0)||deferred?
+     'Salvando rascunho… Há edição ou ação ainda não confirmada.':'Salvando rascunho…');return;}
+   if(deferred){status('circle-help','Edição não confirmada. A ação aguarda o recibo.');return;}
+   status('circle-help','Edição não confirmada.');
  }
- const sendTitle=node=>{
-   const title=node.value.normalize('NFC');
-   if(title.length>180){status('circle-x','O título pode ter até 180 caracteres.');node.focus();return;}
-   if(title!==draft.title)void write({type:'title',title},{action:'title-field'});
- };
+ function schedule(){
+   clearTimeout(timer);
+   timer=setTimeout(()=>{timer=null;pump();},debounceMs);
+ }
+ function inputAutosave(node,action,slot,parse){
+   const key=fieldKey(action,slot);
+   const update=()=>{
+     const data={key,raw:node.value,generation:++serial,focus:{action,slot},...parse(node.value)};
+     dirty.set(key,data);
+     if(data.error)node.setAttribute('aria-invalid','true');else node.removeAttribute('aria-invalid');
+     announce();schedule();
+   };
+   node.addEventListener('input',update);
+   node.addEventListener('keydown',e=>{
+     if(e.key==='Enter'){e.preventDefault();clearTimeout(timer);timer=null;pump();}
+   });
+   if(dirty.get(key)?.error)node.setAttribute('aria-invalid','true');
+ }
  function scoringField(label,id,key,initial,slot=''){
-   const input=element('input');input.type='text';input.inputMode='decimal';input.maxLength=8;input.value=initial===null?'':display(initial);
-   inputSubmit(input,()=>{
-     const v=parseScore(input.value);
-     if(v===null){input.setAttribute('aria-invalid','true');status('circle-x','Informe um valor positivo com até três casas decimais.');return;}
-     input.removeAttribute('aria-invalid');
-     if(v===initial){input.value=display(v);return;}
-     void write(slot?{type:'points',slotId:slot,pointsMilli:v}:{type:'scoring',mode:'shared',pointsMilli:v},{action:key,slot});
+   const input=element('input');input.type='text';input.inputMode='decimal';input.maxLength=8;
+   input.value=buffered(key,slot,initial===null?'':display(initial));
+   inputAutosave(input,key,slot,raw=>{
+     const v=parseScore(raw);
+     if(v===null)return {error:'Informe um valor positivo com até três casas decimais.'};
+     return {command:slot?{type:'points',slotId:slot,pointsMilli:v}:{type:'scoring',mode:'shared',pointsMilli:v}};
    });
    return field(label,id,input,key,slot);
  }
  function render(){
    const body=$('draft-body');body.replaceChildren();
    if(!draft){lock();return;}
-   const title=element('input');title.type='text';title.maxLength=180;title.value=draft.title;inputSubmit(title,()=>sendTitle(title));
+   const title=element('input');title.type='text';title.maxLength=180;
+   title.value=buffered('title-field','',draft.title);
+   inputAutosave(title,'title-field','',raw=>{
+     const normalized=raw.normalize('NFC');
+     return normalized.length<=180&&!/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(normalized)?
+       {command:{type:'title',title:normalized}}:{error:'Informe um título válido de até 180 caracteres.'};
+   });
    const mode=element('select');
    for(const [v,word] of [['shared','Compartilhada'],['individual','Individual']]){
      const opt=element('option',word);opt.value=v;mode.append(opt);
    }
-   mode.value=draft.scoring.mode;
+   mode.value=draft.scoring.mode==='individual'&&toShared?'shared':draft.scoring.mode;
    const modeField=field('Pontuação','q3-scoring',mode,'mode');
    let newShared=null;
    mode.addEventListener('change',()=>{
      if(draft.scoring.mode==='individual'){
        if(mode.value==='shared'){
+         toShared=true;
          if(!newShared){
            newShared=scoringField('Pontos compartilhados para aplicar','q3-explicit-shared','shared-points',null);
            modeField.after(newShared);
@@ -306,8 +338,9 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
          status('circle-help','Informe os pontos comuns para aplicar a pontuação compartilhada.');
          newShared.querySelector('input').focus();
        }else if(newShared){
+         toShared=false;dirty.delete(fieldKey('shared-points'));
          newShared.remove();newShared=null;
-         status('circle-help','Modo individual mantido.');
+         if(deferred&&!pending)pump();else if(dirty.size||pending)announce();else status('circle-help','Modo individual mantido.');
        }
      }else if(mode.value==='individual'){
        void write({type:'scoring',mode:'individual'},{action:'mode'});
@@ -315,6 +348,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
    });
    body.append(field('Título do rascunho','q3-draft-title',title,'title-field'),modeField);
    if(draft.scoring.mode==='shared')body.append(scoringField('Pontos por questão','q3-shared-points','shared-points',draft.scoring.pointsMilli));
+   else if(toShared){newShared=scoringField('Pontos compartilhados para aplicar','q3-explicit-shared','shared-points',null);body.append(newShared);}
    const total=element('p','Valor total: '+display(draft.totalPointsMilli)+' pontos');total.className='q3-total';body.append(total);
    const history=element('div');history.className='q2-actions';
    for(const [cmd,word,icon,bound] of [['undo','Desfazer','chevron-left',!draft.canUndo],['redo','Refazer','chevron-right',!draft.canRedo]]){
@@ -357,19 +391,19 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
      const result=await request('draft-read',{id});
      if(ended)return;
      draft=result;resumeId=result.id;saveRef(result.id);
-     if(discard){pending=null;conflict=false;verifySelection();}
+     if(discard){pending=null;conflict=false;dirty.clear();deferred=null;toShared=false;verifySelection();}
      render();
      status('check-circle',discard?'Estado salvo carregado. A edição local foi descartada.':'Rascunho retomado · revisão '+draft.revision+'.');
    }catch(e){
      if(ended)return;
-     if(e.message==='draft_absent'){clearRef();resumeId=null;draft=null;pending=null;conflict=false;render();status('circle-x','Rascunho anterior indisponível para esta sessão.');}
+     if(e.message==='draft_absent'){clearRef();resumeId=null;draft=null;pending=null;conflict=false;dirty.clear();deferred=null;toShared=false;render();status('circle-x','Rascunho anterior indisponível para esta sessão.');}
      else status('circle-x','Não foi possível carregar o rascunho. Tente novamente.');
    }finally{if(!ended){waiting=false;options();}}
  }
  async function transmit(){
    if(ended||!pending||waiting)return;
    const p=pending;
-   waiting=true;options();status('circle-help','Salvando rascunho…');
+   waiting=true;options();announce();
    try{
      const {receipt,draft:next}=await request(p.route,p.body);
      if(ended)return;
@@ -378,12 +412,19 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
        throw new Error('draft_revision_conflict');
      if(p.body.id&&p.body.id!==next.id)throw new Error('draft_revision_conflict');
      draft=next;resumeId=next.id;saveRef(next.id);pending=null;conflict=false;waiting=false;
+     if(next.scoring.mode==='shared')toShared=false;
+     if(p.field&&dirty.get(p.field.key)?.generation===p.field.generation)dirty.delete(p.field.key);
      if(p.body.command?.type==='add')consume(p.body.command.refs);
-     const focus=document.activeElement;
+     const focus=document.activeElement, fieldFocused=currentFocus();
+     const selectionStart=focus?.selectionStart, selectionEnd=focus?.selectionEnd;
      const recover=focus===document.body||focus===$('retry')||focus===$('add')||focus===$('create')||$('draft-body').contains(focus);
      render();
-     if(recover)restore(p.focus);
-     status('check-circle','Salvo · revisão '+receipt.revision+'.');
+     if(recover)restore(dirty.size&&fieldFocused?.action?fieldFocused:p.focus);
+     if(dirty.size&&fieldFocused?.action&&Number.isInteger(selectionStart)&&document.activeElement?.setSelectionRange){
+       document.activeElement.setSelectionRange(selectionStart,selectionEnd);
+     }
+     if(dirty.size||deferred||toShared)announce();else status('check-circle','Salvo · revisão '+receipt.revision+'.');
+     if(deferred&&!timer)pump();else if(dirty.size&&!timer)schedule();
    }catch(e){
      if(ended)return;
      conflict=['draft_revision_conflict','draft_catalog_changed','draft_question_duplicate','draft_no_change','draft_history_empty','draft_capacity'].includes(e.message);
@@ -391,13 +432,46 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
        'A alteração não foi salva. Recarregue o estado para resolver o conflito.'):'Não foi possível confirmar a gravação. A edição local foi mantida.');
    }finally{if(!ended){waiting=false;options();}}
  }
- function write(command,focus){
-   if(!draft||pending||waiting||ended)return;
-   pending={route:'draft-apply',body:{id:draft.id,expectedRevision:draft.revision,requestId:crypto.randomUUID(),command},focus:focus??currentFocus()};
+ function alreadySaved(c){
+   if(c.type==='title')return draft.title===c.title;
+   if(c.type==='scoring')return draft.scoring.mode===c.mode&&(c.mode==='individual'||draft.scoring.pointsMilli===c.pointsMilli);
+   if(c.type==='points')return draft.slots.find(x=>x.slotId===c.slotId)?.pointsMilli===c.pointsMilli;
+   return false;
+ }
+ function begin(command,focus,field=null){
+   pending={route:'draft-apply',body:{id:draft.id,expectedRevision:draft.revision,requestId:crypto.randomUUID(),command},
+     focus:focus??currentFocus(),field,structuralModeChange:command.type==='scoring'&&command.mode!==draft.scoring.mode};
    return transmit();
  }
+ function pump(){
+   if(!draft||pending||waiting||ended||conflict)return;
+   for(const edit of dirty.values()){
+     if(edit.error){announce();return;}
+     if(alreadySaved(edit.command)){dirty.delete(edit.key);continue;}
+     return begin(edit.command,edit.focus,edit);
+   }
+   if(deferred&&!toShared){const job=deferred;deferred=null;return begin(job.command,job.focus);}
+   if(!toShared)status('check-circle','Nenhuma alteração pendente.');
+ }
+ function write(command,focus){
+   if(!draft||ended||conflict)return;
+   if(pending&&!waiting){
+     status('circle-x','Confirme a tentativa anterior antes de continuar. A edição foi mantida.');
+     return;
+   }
+   if(waiting&&!pending?.field){
+     status('circle-help','Uma ação já está sendo salva. Aguarde e tente novamente.');
+     return;
+   }
+   if(dirty.size||pending||toShared){
+     if(!deferred)deferred={command,focus:focus??currentFocus()};
+     status('circle-help','Ação aguardando confirmação da edição.');
+     clearTimeout(timer);timer=null;pump();return;
+   }
+   return begin(command,focus);
+ }
  window.addEventListener('beforeunload',event=>{
-   if(pending&&!ended){event.preventDefault();event.returnValue='';}
+   if((pending||dirty.size||deferred||toShared)&&!ended){event.preventDefault();event.returnValue='';}
  });
  $('create').addEventListener('click',()=>{
    if(draft||pending||waiting||ended)return;
@@ -419,6 +493,6 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
      if(resumeId)return readResume(resumeId);
      options();status('circle-help','Crie um rascunho privado para reunir a seleção.');
    },
-   end(){ended=true;pending=null;draft=null;resumeId=null;clearRef();render();options();status('circle-x','Rascunho oculto: sessão encerrada.');}
+   end(){ended=true;clearTimeout(timer);dirty.clear();deferred=null;toShared=false;pending=null;draft=null;resumeId=null;clearRef();render();options();status('circle-x','Rascunho oculto: sessão encerrada.');}
  };
 }

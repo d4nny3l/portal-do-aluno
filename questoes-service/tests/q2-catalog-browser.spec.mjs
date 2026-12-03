@@ -118,11 +118,14 @@ for(const name of names)test('private draft autosave, retry and resume in '+name
   const executablePath=name==='chromium'?process.env.SALTA_CHROMIUM_PATH:undefined;
   browser=await pw[name].launch({headless:true,...(executablePath?{executablePath}:{})});
   const page=await browser.newPage({viewport:{width:1240,height:930},reducedMotion:'reduce'});
-  const pageErrors=[], requests=[], addBodies=[];
+  const pageErrors=[], requests=[], addBodies=[], commands=[];
   page.on('pageerror',e=>pageErrors.push(String(e)));
   page.on('request',req=>{
    requests.push(req.url());
-   if(req.url().endsWith('/draft-apply')&&req.postDataJSON()?.command?.type==='add')addBodies.push(req.postDataJSON());
+   if(req.url().endsWith('/draft-apply')){
+     const data=req.postDataJSON();commands.push(data);
+     if(data?.command?.type==='add')addBodies.push(data);
+   }
   });
   await page.goto(f.origin+fixturePath);
   const draft=page.getByRole('region',{name:'Rascunho de avaliação'});
@@ -138,32 +141,50 @@ for(const name of names)test('private draft autosave, retry and resume in '+name
   await page.getByText('Nenhuma questão selecionada.',{exact:true}).waitFor();
   assert.equal(addBodies.length,2);assert.deepEqual(addBodies[0],addBodies[1]);
   const title=draft.getByLabel('Título do rascunho');
-  await title.fill('Avaliação local');await title.press('Enter');await saved(3);
+  const warnNow=()=>page.evaluate(()=>{const signal=new Event('beforeunload',{cancelable:true});window.dispatchEvent(signal);return signal.defaultPrevented;});
+  await title.fill('Avaliação inicial');
+  await page.getByText('Edição não confirmada.',{exact:true}).waitFor();
+  assert.equal(await page.locator(':focus').getAttribute('id'),'q3-draft-title');
+  assert.equal(await warnNow(),true);
+  await saved(3); // valid input is committed while the field stays focused
+  assert.equal(await title.inputValue(),'Avaliação inicial');
+  assert.equal(await warnNow(),false);
+  await title.fill('Avaliação local');
+  await act('Subir mat-02',5); // exactly one click: title is rev 4, the queued move is rev 5
   assert.equal(await title.inputValue(),'Avaliação local');
-  await act('Subir mat-02',4);
+  assert.equal(commands.filter(x=>x.command.type==='move').length,1);
+  assert.equal(commands.find(x=>x.command.type==='move').expectedRevision,4);
   const list=draft.getByRole('list',{name:'Ordem no rascunho'});
   assert.match(await list.getByRole('listitem').first().innerText(),/mat-02/);
   assert.equal(await page.locator(':focus').getAttribute('aria-label'),'Descer mat-02');
   const shared=draft.getByLabel('Pontos por questão');
-  await shared.fill('1,250');await shared.press('Enter');await saved(5);
-  await draft.getByText('Valor total: 2,5 pontos',{exact:true}).waitFor();
-  await draft.getByLabel('Pontuação',{exact:true}).selectOption('individual');await saved(6);
-  const own=draft.getByLabel('Pontos de mat-02');
-  await own.fill('0,75');await own.press('Enter');await saved(7);
+  await shared.fill('1,2345');
+  await page.getByText('Edição não confirmada. Informe um valor positivo com até três casas decimais.',{exact:true}).waitFor();
+  assert.equal(await shared.getAttribute('aria-invalid'),'true');
+  assert.equal(await warnNow(),true);
+  const sentBeforeInvalid=commands.length;
+  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,550)));
+  assert.equal(commands.length,sentBeforeInvalid);
   await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
-  await act('Desfazer',8);await draft.getByText('Valor total: 2,5 pontos',{exact:true}).waitFor();
-  await act('Refazer',9);await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
+  await shared.fill('1,250');await shared.press('Enter');await saved(6);
+  await draft.getByText('Valor total: 2,5 pontos',{exact:true}).waitFor();
+  await draft.getByLabel('Pontuação',{exact:true}).selectOption('individual');await saved(7);
+  const own=draft.getByLabel('Pontos de mat-02');
+  await own.fill('0,75');await own.press('Enter');await saved(8);
+  await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
+  await act('Desfazer',9);await draft.getByText('Valor total: 2,5 pontos',{exact:true}).waitFor();
+  await act('Refazer',10);await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
   await draft.getByLabel('Pontuação',{exact:true}).selectOption('shared');
   await page.getByText('Informe os pontos comuns para aplicar a pontuação compartilhada.',{exact:true}).waitFor();
   const common=draft.getByLabel('Pontos compartilhados para aplicar',{exact:true});
   assert.equal(await common.inputValue(),'');
   await draft.getByText('Valor total: 2 pontos',{exact:true}).waitFor();
-  await common.fill('1,3');await common.press('Enter');await saved(10);
+  await common.fill('1,3');await common.press('Enter');await saved(11);
   await draft.getByText('Valor total: 2,6 pontos',{exact:true}).waitFor();
-  await act('Desfazer',11);
+  await act('Desfazer',12);
   if(screenshots)await page.screenshot({path:join(screenshots,name+'-draft-desktop.png'),fullPage:true,animations:'disabled'});
   await page.reload();
-  await page.getByText('Rascunho retomado · revisão 11.',{exact:true}).waitFor();
+  await page.getByText('Rascunho retomado · revisão 12.',{exact:true}).waitFor();
   assert.equal(await title.inputValue(),'Avaliação local');
   assert.match(await list.getByRole('listitem').first().innerText(),/mat-02/);
   const values=await page.evaluate(()=>Object.fromEntries(Object.entries(sessionStorage)));
@@ -183,7 +204,7 @@ for(const name of names)test('private draft autosave, retry and resume in '+name
   // A second authorized writer for the same scoped draft commits before this screen updates.
   const latest=await page.evaluate(async id=>{
     const changed=await fetch('/__q2/draft-apply',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({id,expectedRevision:11,requestId:'fixture-second-edit',command:{type:'title',title:'Alteração já confirmada'}})});
+      body:JSON.stringify({id,expectedRevision:12,requestId:'fixture-second-edit',command:{type:'title',title:'Alteração já confirmada'}})});
     return changed.status;
   },pointer.id);
   assert.equal(latest,200);
@@ -200,6 +221,25 @@ for(const name of names)test('private draft autosave, retry and resume in '+name
   await draft.getByRole('button',{name:'Descartar edição local e recarregar'}).click();
   await page.getByText('Revisão indisponível.',{exact:true}).waitFor();
   assert.equal(await list.getByRole('listitem').count(),2);
+  // Hold the first acknowledge after SQLite accepts the title, type a newer
+  // change without blur, then ensure the older response cannot erase it.
+  let releaseAck;
+  const delay=new Promise(resolve=>{releaseAck=resolve;});
+  const holdAck=async route=>{
+    if(route.request().postDataJSON()?.command?.title==='Título intermediário'){
+      const ack=await route.fetch();await delay;await route.fulfill({response:ack});
+    }else await route.continue();
+  };
+  await page.route('**/__q2/draft-apply',holdAck);
+  await title.fill('Título intermediário');await title.press('Enter');
+  await page.getByText('Salvando rascunho…',{exact:true}).waitFor();
+  await title.fill('Título mais recente');
+  assert.equal(await warnNow(),true);
+  releaseAck();
+  await saved(15);
+  assert.equal(await title.inputValue(),'Título mais recente');
+  assert.equal(await warnNow(),false);
+  await page.unroute('**/__q2/draft-apply',holdAck);
   const search=page.getByRole('form',{name:'Pesquisar questões'});
   f.expire();await search.getByRole('button',{name:'Buscar',exact:true}).click();
   await page.getByText('Rascunho oculto: sessão encerrada.').waitFor();
