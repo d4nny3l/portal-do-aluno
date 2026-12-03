@@ -16,11 +16,12 @@ export async function hasMixed(db){
  const row=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE name IN ('qpa_revisions','qcp_slot_schema_guard','qpa_no_replace','qpa_no_update','qpa_no_delete')").first();
  return row?.n===5;
 }
-export async function latest(db,a,s,g,id,{migrated=false,extended=false,mixed=false}={}){
+export async function latest(db,a,s,g,id,{migrated=false,extended=false,mixed=false,exactVersion=null}={}){
  const typed=await hasMixed(db),schema=typed?'slot_schema':'1 AS slot_schema';
  if(mixed&&!typed)throw Error('mixed_schema_unavailable');
+ const exact=exactVersion===null?'':' AND version=?', versionArgs=exactVersion===null?[]:[exactVersion];
  if(extended||mixed)return db.prepare(`WITH current_draft AS MATERIALIZED (
- SELECT * FROM qcp_commits WHERE ${key} AND id=? AND ${authority} ORDER BY version DESC LIMIT 1
+ SELECT * FROM qcp_commits WHERE ${key} AND id=?${exact} AND ${authority} ORDER BY version DESC LIMIT 1
  ), requested AS MATERIALIZED (
  SELECT d.institution_id,d.class_id,d.period_id,json_extract(slot.value,'$.questionId') AS id,json_extract(slot.value,'$.revision') AS revision
 
@@ -32,14 +33,14 @@ export async function latest(db,a,s,g,id,{migrated=false,extended=false,mixed=fa
   AND x.draft_id=d.id AND x.item_id=json_extract(slot.value,'$.questionId') AND x.revision=json_extract(slot.value,'$.revision'))
   ELSE`:''} EXISTS(SELECT 1 FROM eligible_pins p WHERE ${matched} ${extended?'':"AND p.attachment='legacy'"}) ${mixed?'END':''})
   FROM json_each(d.slots) AS slot) AS availability FROM current_draft d`)
-  .bind(...tuple(a,s),id,...proof(a,s,g)).first();
+  .bind(...tuple(a,s),id,...versionArgs,...proof(a,s,g)).first();
  return db.prepare(`SELECT id,version,title,slots,${migrated?'lane':'1 AS lane'},${schema},
    (SELECT json_group_object(json_extract(slot.value,'$.slotId'),EXISTS(
      SELECT 1 FROM qac_live l WHERE l.institution_id=d.institution_id AND l.class_id=d.class_id AND l.period_id=d.period_id
        AND l.id=json_extract(slot.value,'$.questionId') AND l.revision=json_extract(slot.value,'$.revision') AND l.state='active' AND ${compatible}
    )) FROM json_each(d.slots) AS slot) AS availability
-   FROM qcp_commits d WHERE ${key} AND id=? AND ${authority} ORDER BY version DESC LIMIT 1`)
-   .bind(...tuple(a,s),id,...proof(a,s,g)).first();
+   FROM qcp_commits d WHERE ${key} AND id=?${exact} AND ${authority} ORDER BY version DESC LIMIT 1`)
+   .bind(...tuple(a,s),id,...versionArgs,...proof(a,s,g)).first();
 }
 export async function append(db,a,s,g,x,{migrated=false,lane=1,from=1,upgrade=false,savedAt=null,expectedGeneration=null,slotSchema=1,fromSchema=1}={}){
  const base=tuple(a,s),typed=await hasMixed(db),mixed=slotSchema===2,joined=lane===2||mixed;
