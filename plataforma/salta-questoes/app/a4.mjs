@@ -159,7 +159,7 @@ export function technicalPreview({api,scope,proofObserver}={}){
     }});
    }
    if(focus.owns())focusIn(h);
-  }catch(e){if(live()){output.replaceChildren();root.dataset.state='rejected';say(errors[e.message]??'Não foi possível montar a prévia técnica.');}}
+  }catch(e){if(live()){output.replaceChildren();output.removeAttribute('data-ready');cueNow();root.dataset.state='rejected';say(errors[e.message]??'Não foi possível montar a prévia técnica.');}}
   finally{if(ctl===own)ctl=null;focus.close();}
  }
  return {root,open,reset};

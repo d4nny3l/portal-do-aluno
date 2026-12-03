@@ -114,13 +114,20 @@ export async function captureAuthenticatedSyntheticProof(context){
  const {output,source,plan}=context,p=plan.profile,cache=new Map(),seen=[];
  const header={fragment:source.header.fragment,fragmentSha256:source.header.sha256};
  yes(header.fragment.length<60000&&header.fragmentSha256===plan.pages[0].headerFragmentSha256,'Cabeçalho não coincide.');
- const papers=[...output.querySelectorAll(':scope > .qapp-a4-paper')];
- yes(papers.length===plan.pageCount&&p.widthUm===210000&&p.heightUm===297000,'Folhas divergentes da geometria A4.');
+ const papers=[...output.querySelectorAll(':scope > .qapp-a4-paper')],pageCount=plan.pages.length;
+ yes(pageCount>0&&papers.length===pageCount&&plan.pages.every((page,i)=>page.numberText===String(i+1))&&p.widthUm===210000&&p.heightUm===297000,'Folhas divergentes da geometria A4.');
  const pages=papers.map((sheet,i)=>{
   const b=box(sheet),meta=plan.pages[i],body=plan.items.filter(x=>x.page===i+1),placements=[...sheet.querySelectorAll('.qapp-a4-block')];
   yes(!sheet.inert&&!sheet.hasAttribute('aria-hidden')&&getComputedStyle(sheet).visibility==='visible'&&
    around(b.width*MM_PER_PX,210)&&around(b.height*MM_PER_PX,297)&&sheet.dataset.page===meta.numberText&&
    !!sheet.querySelector('.qapp-a4-header')===(i===0)&&placements.length===body.length,'Folha integrada não coincide.');
+  if(i===0){
+   const svg=sheet.querySelector('.qapp-a4-header');
+   const expected=new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+
+     p.widthUm/1000+' '+p.heightUm/1000+'">'+header.fragment+'</svg>','image/svg+xml').documentElement;
+   yes(svg.getAttribute('viewBox')===expected.getAttribute('viewBox')&&svg.childNodes.length===expected.childNodes.length&&
+    [...svg.childNodes].every((n,j)=>n.isEqualNode(expected.childNodes[j])),'Cabeçalho desenhado divergiu da fonte.');
+  }
   const items=placements.map((el,j)=>{
    const a=body[j],src=source.items.find(x=>x.slotId===a.slotId),r=local(box(el),b),e=a.boxUm;
    yes(src&&el.dataset.slot===a.slotId&&el.closest('.qapp-a4-column')?.dataset.column===String(a.column)&&
@@ -142,6 +149,6 @@ export async function captureAuthenticatedSyntheticProof(context){
  });
  yes(seen.length===plan.logicalSlotOrder.length&&seen.every((x,i)=>x===plan.logicalSlotOrder[i]),'Ordem final integrada divergiu.');
  const out=freeze({schema:'salta.questoes.a4-pdf-authenticated-synthetic.b.v1',profile:p,letter:'B',header,
-  pageCount:plan.pageCount,logicalSlotOrder:[...seen],pages});
+  pageCount,logicalSlotOrder:[...seen],pages});
  captured.add(out);return out;
 }

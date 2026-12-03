@@ -164,11 +164,14 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
     async seedA4Recipe({unsupported=false}={}){
      if(!technicalA4)throw Error('no A4 fixture');
      const cookie='__Host-salta_session='+await newToken('teacher-b'),archived=oldA4App?{'X-Fixture-A4-Archive':'1'}:{};
+     const fixtureLane=pdfProof?{...(!laneOn?{'X-Fixture-Composer-Off':'1'}:{}),...(!recoveryOn?{'X-Fixture-Recovery-Off':'1'}:{}),
+      ...(!refsOn?{'X-Fixture-Refs-Off':'1'}:{}),...(!autoOn?{'X-Fixture-Auto-Off':'1'}:{}),...(!authorOn?{'X-Fixture-Author-Off':'1'}:{})}:{};
      async function send(path,params,body,continuity){
       const url=origin+'/salta-questoes/api/'+path+(params?'?'+new URLSearchParams(params):'');
-      const r=await mf.dispatchFetch(url,{method:body?'POST':'GET',headers:{Cookie:cookie,Origin:origin,...archived,
+      const r=await mf.dispatchFetch(url,{method:body?'POST':'GET',headers:{Cookie:cookie,Origin:origin,...archived,...fixtureLane,
        ...(continuity?{'X-Salta-Continuity':continuity}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
-      const data=await r.json();assert.equal(r.status,200,JSON.stringify(data));return data;
+      if(pdfProof){assert.match(r.headers.get('content-type')??'',/^application\/json\b/u,path+' status '+r.status);}
+      const data=await r.json();assert.equal(r.status,200,path+': '+JSON.stringify({error:data.error}));return data;
      }
      const {continuity}=await send('capability');
      const go=(path,params,body)=>send(path,{...scopeB,...params},body,continuity);

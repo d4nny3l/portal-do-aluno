@@ -30,7 +30,10 @@ for(const engine of ['chromium','webkit'])for(const width of [1360,360])test(eng
  assert.match(run('pdffonts',[pdf]),/Times-Roman[\s\S]*Times-Bold|Times-Bold[\s\S]*Times-Roman/u);
  assert.equal(run('pdfimages',['-list',pdf]).trim().split('\n').length,2);
  const bbox=run('pdftotext',['-bbox-layout',pdf,'-']);
- assert.doesNotMatch(bbox,/RUBRICA A4|RESPOSTA A4|Resposta esperada|GABARITO|CÓDIGO DO ALUNO/iu);
+ const extracted=run('pdftotext',['-layout',pdf,'-']).replace(/\s+/gu,' ');
+ assert.doesNotMatch(extracted,/RUBRICA A4|RESPOSTA A4|Resposta esperada|GABARITO|CÓDIGO DO ALUNO/iu);
+ assert.equal(extracted.match(/Avaliação técnica SALTA/gu)?.length,1);
+ assert.equal(extracted.match(/Escola de demonstração/gu)?.length,1);
  const pages=Array.from(bbox.matchAll(/<page[^>]*>([\s\S]*?)<\/page>/g),p=>words(p[1]));
  assert.equal(pages.length,2);assert.equal(m.measurement.length,2);
  run('pdftoppm',['-r','288','-gray',pdf,stem+'-raster']);
