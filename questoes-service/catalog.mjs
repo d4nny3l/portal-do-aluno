@@ -1,6 +1,7 @@
 // Q2-A local catalogue over the approved Q1 schema. No transport or production auth.
 import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
 import {ContractError,DIFFICULTIES,TYPES,freeze,shape,validId,stimulusRefs} from '../plataforma/salta-questoes/core/contract.mjs';
+import {mediaReadSQL} from './media-witness.mjs';
 import {createLocalRepository,RepositoryError} from './repository.mjs';
 
 const VERSION=1, MAX_HEADS=128, MAX_PAGE=25, MAX_BYTES=512*1024, MAX_TOTAL=16*1024*1024;
@@ -88,7 +89,7 @@ function unseal(key,context,token,now){
    return v;
  }catch{fail('catalog_cursor_invalid');}
 }
-export function createLocalCatalog({db,resolvePrincipal,owner,clock=Date.now,cursorKey}={}){
+export function createLocalCatalog({db,resolvePrincipal,owner,clock=Date.now,cursorKey,mediaMode=false}={}){
  req(cursorKey instanceof Uint8Array&&cursorKey.byteLength===32,'catalog_key_required',503);
  const key=Buffer.from(cursorKey);
  if(typeof resolvePrincipal!=='function')fail('trusted_adapters_required',503);
@@ -98,6 +99,7 @@ export function createLocalCatalog({db,resolvePrincipal,owner,clock=Date.now,cur
  // closed so a changed repository SQL contract cannot bypass this boundary.
  const pointerSQL='SELECT question_id AS id,revision,epoch,state FROM q1_publications WHERE question_id=?';
  const readable=new Set([
+   ...(mediaMode===true?mediaReadSQL:[]),
    'PRAGMA foreign_keys',
    'SELECT r.body,r.body_sha256,e.state FROM q1_revisions r JOIN q1_review_state e USING(question_id,revision) WHERE r.question_id=? AND r.revision=?',
    'SELECT body,body_sha256 FROM q1_stimulus_revisions WHERE stimulus_id=? AND revision=?',
@@ -118,10 +120,9 @@ export function createLocalCatalog({db,resolvePrincipal,owner,clock=Date.now,cur
      }};
    }
  };
- // Q1 does not store an independent transactional readiness witness for media.
- // Do not accept an external readiness callback: changing it between the media
- // and authority checks could expose content or make a cursor depend on a hidden row.
- const repo=createLocalRepository({db:boundedDb,owner,clock,assetReady:()=>false,resolvePrincipal(credential){
+ // In legacy mode still fail closed for media; opt-in reads persisted Q2-M witnesses.
+ // Never authorize catalogue media via a mutable callback.
+ const repo=createLocalRepository({db:boundedDb,owner,clock,mediaMode,assetReady:()=>false,resolvePrincipal(credential){
    const actor=resolvePrincipal(credential);
    // This capture binds cursors *after* Q1 validates the actor, never grants access.
    latest=actor&&structuredClone(actor);
