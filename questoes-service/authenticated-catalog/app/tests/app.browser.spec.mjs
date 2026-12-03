@@ -772,17 +772,32 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    assert(measured.headerText.some(x=>x.text==='NOME:'));
    assert(measured.headerText.every(x=>x.stroke==='none'&&x.fill!=='none'&&x.size>=6),JSON.stringify(measured.headerText));
    assert(measured.headerShapes.some(([attr,computed])=>attr!=='none'&&computed!=='none'),JSON.stringify(measured.headerShapes));
+   async function anchorSheet(){
+    await preview.getByRole('heading',{name:'Prévia A4 técnica · versão B',exact:true})
+      .evaluate(n=>{n.scrollIntoView({block:'start',behavior:'instant'});window.scrollBy({top:-85,behavior:'instant'});});
+    await p.waitForFunction(()=>{
+      const node=document.querySelector('.qapp-a4-paper'),head=document.querySelector('#qapp-a4-heading');
+      const r=node?.getBoundingClientRect(),h=head?.getBoundingClientRect();
+      return !!r&&!!h&&h.top>=35&&h.top<250&&r.top>h.top&&r.top<Math.min(460,innerHeight/2);
+    },null,{timeout:6000});
+   }
    if(width===1360){
+    await anchorSheet();
     const actual=output.locator('svg.qapp-a4-header text').filter({hasText:/^Avaliação técnica SALTA$/u});
-    const bytes=await actual.screenshot();
-    const ink=await p.evaluate(async url=>{
+    const bounds=await actual.boundingBox();
+    assert(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=width&&bounds.y+bounds.height<=900,JSON.stringify(bounds));
+    const captured=await p.screenshot();
+    const ink=await p.evaluate(async ({url,box})=>{
      const picture=new Image();picture.src=url;await picture.decode();
-     const c=document.createElement('canvas');c.width=picture.width;c.height=picture.height;
-     const ctx=c.getContext('2d');ctx.drawImage(picture,0,0);
+     const scaleX=picture.width/innerWidth,scaleY=picture.height/innerHeight;
+     const x=Math.floor(box.x*scaleX),y=Math.floor(box.y*scaleY);
+     const w=Math.ceil((box.x+box.width)*scaleX)-x,h=Math.ceil((box.y+box.height)*scaleY)-y;
+     const c=document.createElement('canvas');c.width=w;c.height=h;
+     const ctx=c.getContext('2d');ctx.drawImage(picture,x,y,w,h,0,0,w,h);
      const pixels=ctx.getImageData(0,0,c.width,c.height).data;let dark=0,total=0;const columns=new Set();
      for(let i=0;i<pixels.length;i+=4){total++;if(pixels[i]<115&&pixels[i+1]<115&&pixels[i+2]<115){dark++;columns.add((i/4)%c.width);}}
      return {part:dark/total,columns:columns.size,width:c.width,height:c.height};
-    },'data:image/png;base64,'+bytes.toString('base64'));
+    },{url:'data:image/png;base64,'+captured.toString('base64'),box:bounds});
     assert(ink.width>100&&ink.height>=8&&ink.part>.03&&ink.part<.66&&ink.columns<ink.width,JSON.stringify(ink));
    }
    assert.equal(measured.fontsize,'12px');assert.match(measured.font,/Liberation Serif/u);assert.equal(measured.weight,'700');
@@ -801,13 +816,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    if(process.env.SALTA_QUESTOES_STAGE_CAPTURES){
     const folder=process.env.SALTA_QUESTOES_STAGE_CAPTURES;
     await capture(p,join(folder,engine+'-'+width+'-a4-tecnica.png'));
-    await preview.getByRole('heading',{name:'Prévia A4 técnica · versão B',exact:true})
-      .evaluate(n=>{n.scrollIntoView({block:'start',behavior:'instant'});window.scrollBy({top:-85,behavior:'instant'});});
-    await p.waitForFunction(()=>{
-      const node=document.querySelector('.qapp-a4-paper'),head=document.querySelector('#qapp-a4-heading');
-      const r=node?.getBoundingClientRect(),h=head?.getBoundingClientRect();
-      return !!r&&!!h&&h.top>=35&&h.top<250&&r.top>h.top&&r.top<Math.min(460,innerHeight/2);
-    },null,{timeout:6000});
+    await anchorSheet();
     if(width===360){
       assert(await preview.getByText('Role a folha para o lado para ver a segunda coluna.',{exact:true}).evaluate(n=>{
        const r=n.getBoundingClientRect();return r.top>=0&&r.bottom<innerHeight;
