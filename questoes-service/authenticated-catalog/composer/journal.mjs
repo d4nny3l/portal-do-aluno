@@ -30,15 +30,15 @@ export async function latest(db,a,s,g,id,{migrated=false,extended=false}={}){
    FROM qcp_commits d WHERE ${key} AND id=? AND ${authority} ORDER BY version DESC LIMIT 1`)
    .bind(...tuple(a,s),id,...proof(a,s,g)).first();
 }
-export async function append(db,a,s,g,x,{migrated=false,lane=1,from=1,upgrade=false}={}){
+export async function append(db,a,s,g,x,{migrated=false,lane=1,from=1,upgrade=false,savedAt=null}={}){
  const base=tuple(a,s);
  // Auth and catalog rows share this SQLite transaction. No stale catalog reads authorize a write.
  const ctes=lane===2?`WITH proposed AS MATERIALIZED (SELECT value FROM json_each(?)),
   requested AS MATERIALIZED (SELECT ? AS institution_id,? AS class_id,? AS period_id,
    json_extract(value,'$.questionId') AS id,json_extract(value,'$.revision') AS revision FROM proposed),
   ${ELIGIBLE_CTES}`:'';
- const insert=db.prepare(`${ctes} INSERT INTO qcp_commits(owner_id,institution_id,class_id,period_id,id,version,request_id,fingerprint,title,slots${migrated?',lane':''})
- SELECT ?,?,?,?,?,?,?,?,?,?${migrated?',?':''} WHERE ${authority}
+ const insert=db.prepare(`${ctes} INSERT INTO qcp_commits(owner_id,institution_id,class_id,period_id,id,version,request_id,fingerprint,title,slots${migrated?',lane':''}${savedAt===null?'':',saved_at'})
+ SELECT ?,?,?,?,?,?,?,?,?,?${migrated?',?':''}${savedAt===null?'':',?'} WHERE ${authority}
  AND NOT EXISTS(SELECT 1 FROM qcp_commits WHERE ${key} AND request_id=?)
  AND COALESCE((SELECT MAX(version) FROM qcp_commits WHERE ${key} AND id=?),0)=?
  ${migrated?`AND COALESCE((SELECT lane FROM qcp_commits WHERE ${key} AND id=? ORDER BY version DESC LIMIT 1),1)=?`:''}
@@ -49,7 +49,7 @@ export async function append(db,a,s,g,x,{migrated=false,lane=1,from=1,upgrade=fa
   AND l.id=json_extract(slot.value,'$.questionId') AND l.revision=json_extract(slot.value,'$.revision') AND l.state='active' AND ${compatible})`}
  )
  ${upgrade?"AND EXISTS (SELECT 1 FROM eligible_pins WHERE attachment='text-v2')":''}`).bind(
- ...(lane===2?[x.slots,...scopeValues(s)]:[]),...base,x.id,x.expectedVersion+1,x.requestId,x.fingerprint,x.title,x.slots,...(migrated?[lane]:[]),...proof(a,s,g),
+ ...(lane===2?[x.slots,...scopeValues(s)]:[]),...base,x.id,x.expectedVersion+1,x.requestId,x.fingerprint,x.title,x.slots,...(migrated?[lane]:[]),...(savedAt===null?[]:[savedAt]),...proof(a,s,g),
  ...base,x.requestId,...base,x.id,x.expectedVersion,...(migrated?[...base,x.id,from]:[]),x.expectedVersion,...base,...(lane===2?[]:[x.slots,...scopeValues(s)]));
  const receipt=db.prepare(`SELECT id,version,request_id,fingerprint,${migrated?'lane':'1 AS lane'} FROM qcp_commits WHERE ${key} AND request_id=? AND ${authority}`)
    .bind(...base,x.requestId,...proof(a,s,g));
