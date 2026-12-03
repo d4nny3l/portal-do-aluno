@@ -102,5 +102,5 @@ test('DESIGN-05: regressão notas, favicon C, 22 composições, 68 símbolos',()
  assert.equal(F.choices.length,22);
  assert.equal((read('icons.svg').match(/<symbol id="v2-/g)||[]).length,68);
  const html=readFileSync(new URL('../atelie-salta.html',import.meta.url),'utf8');
- assert.match(html,/rel="icon" type="image\/svg\+xml" href="\.\/atelie-salta-v2-favicon-c\.svg"/);
+ assert.match(html,/rel="icon" type="image\/svg\+xml" href="\.\.\/favicon\.svg"/);
 });
