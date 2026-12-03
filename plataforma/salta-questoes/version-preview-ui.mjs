@@ -25,11 +25,14 @@ export function mountLogicalVersions({root,element,withIcon,request}){
  const seed=make('input','seed');seed.type='text';seed.maxLength=128;
  seed.placeholder='Ex.: Lista de álgebra · 1';
  const modes=element('div');modes.className='q3-version-modes';
- const strategy=new Map();
+ const strategy=new Map(), captions=new Map();
  for(const letter of LETTERS){
    const s=make('select','mode-'+letter);
    for(const [value,title] of MODES){const o=element('option',title);o.value=value;s.append(o);}
-   strategy.set(letter,s);modes.append(label('Estratégia da versão '+letter,s));
+   const caption=make('p','mode-caption-'+letter);caption.className='q3-version-choice-text q2-meta';caption.hidden=true;
+   s.setAttribute('aria-describedby',caption.id);
+   const block=label('Estratégia da versão '+letter,s);block.append(caption);
+   strategy.set(letter,s);captions.set(letter,caption);modes.append(block);
  }
  const simulate=make('button','simulate');simulate.type='submit';simulate.className='button-primary';
  withIcon(simulate,'list-checks','Simular versões');
@@ -55,6 +58,7 @@ export function mountLogicalVersions({root,element,withIcon,request}){
  mount.append(head,hint,status,form,mark,revision,navigation,surface);
  let draft=null,ready=false,plan=null,waiting=false,serial=0,letterSerial=0;
  const format=v=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3,useGrouping:false}).format(v/1000);
+ const points=v=>format(v)+' '+(v===1000?'ponto':'pontos');
  const sourceKind=s=>s.sourceKind==='authored'?'Autoral':'Oficial';
  const same=(a,b)=>a?.id===b?.id&&a?.revision===b?.revision;
  const snapshotKey=r=>r.sourceKind+'|'+r.id+'|'+r.revision;
@@ -78,7 +82,12 @@ export function mountLogicalVersions({root,element,withIcon,request}){
    invalidate('Configuração alterada. Simule novamente para ver as versões.');
  };
  seed.addEventListener('input',configChange);
- for(const s of strategy.values())s.addEventListener('change',configChange);
+ for(const [letter,s] of strategy)s.addEventListener('change',()=>{
+   const caption=captions.get(letter);
+   caption.hidden=!s.value;
+   caption.textContent=s.value?'Selecionado: '+s.selectedOptions[0].textContent:'';
+   configChange();
+ });
  // An uncommitted authored form edit cannot update any pinned content. Clear a
  // visible view so no one interprets it as already showing the new edit.
  const authorPanel=root.querySelector('#q3-author');
@@ -102,6 +111,31 @@ export function mountLogicalVersions({root,element,withIcon,request}){
    version_mixed_group:'Há um grupo incompatível de questões discursivas e não discursivas.',
    version_input_invalid:'Confira a semente e a estratégia de cada versão.'
  };
+ // A request may disable a button or hide its old result, causing a normal
+ // body fallback. That is not permission to interrupt a later focus move.
+ function focusWhile(trigger,{disabled=false,hideResult=false}={}){
+   const origin=document.activeElement,body=document.body;
+   const owned=origin===trigger||origin===body||mount.contains(origin);
+   const mayFallBack=origin===body||disabled&&origin===trigger||hideResult&&surface.contains(origin);
+   let moved=false;
+   const onFocus=e=>{if(e.target!==origin&&e.target!==trigger&&e.target!==body)moved=true;};
+   const onPointer=e=>{if(e.target!==origin&&!trigger.contains(e.target))moved=true;};
+   const onWindowBlur=()=>{moved=true;};
+   document.addEventListener('focusin',onFocus);
+   document.addEventListener('pointerdown',onPointer,true);
+   window.addEventListener('blur',onWindowBlur);
+   return {
+     apply(target){
+       const now=document.activeElement;
+       if(owned&&!moved&&(now===trigger||now===origin&&now!==body||now===body&&mayFallBack))target.focus();
+     },
+     stop(){
+       document.removeEventListener('focusin',onFocus);
+       document.removeEventListener('pointerdown',onPointer,true);
+       window.removeEventListener('blur',onWindowBlur);
+     }
+   };
+ }
  async function run(e){
    e.preventDefault();if(!ready||waiting||!draft)return;
    const modes=Object.fromEntries(LETTERS.map(l=>[l,strategy.get(l).value]));
@@ -110,6 +144,7 @@ export function mountLogicalVersions({root,element,withIcon,request}){
      if(!seed.value.trim())seed.focus();else strategy.get(LETTERS.find(l=>!modes[l])).focus();
      return;
    }
+   const focus=focusWhile(e.submitter??simulate,{disabled:true});
    invalidate();
    const parent=draft, mine=serial;
    waiting=true;controls();say('circle-help','Simulando a revisão confirmada…');
@@ -123,14 +158,14 @@ export function mountLogicalVersions({root,element,withIcon,request}){
        !['exact_manifest_unverified','incompatible_logical_layout'].includes(result.q4?.status))
        throw new Error('version_draft_changed');
      plan=result;setGate(result.q4);clearView();navigation.hidden=false;
-     revision.textContent='Rascunho · revisão '+result.draftRevision+' · '+format(result.totalPointsMilli)+' pontos';
+     revision.textContent='Rascunho · revisão '+result.draftRevision+' · '+points(result.totalPointsMilli);
      revision.hidden=false;
      say('check-circle','Simulação pronta. Escolha A, B ou C para ver a ordem.');
-     controls();letters.get('A').focus(); // focus is not selection
+     controls();focus.apply(letters.get('A')); // focus is not selection
    }catch(err){
      if(mine!==serial)return;
      say('circle-x',errors[err.message]??'Não foi possível simular as versões. Tente novamente.');
-   }finally{if(mine===serial){waiting=false;controls();}}
+   }finally{focus.stop();if(mine===serial){waiting=false;controls();}}
  }
  form.addEventListener('submit',run);
  function verifyPins(fresh,current,v){
@@ -143,7 +178,7 @@ export function mountLogicalVersions({root,element,withIcon,request}){
    for(const item of v.items){
      const row=element('li');
      row.append(element('strong',titles.get(snapshotKey(item))||(sourceKind(item)==='Autoral'?'Questão autoral':'Questão oficial')));
-     const meta=element('p',[sourceKind(item),'revisão '+item.revision,format(item.pointsMilli)+' pontos'].join(' · '));
+     const meta=element('p',[sourceKind(item),'revisão '+item.revision,points(item.pointsMilli)].join(' · '));
      meta.className='q2-meta';row.append(meta);
      const types=item.responses.flatMap(x=>x.options.map(o=>o.marker+' '+o.id));
      if(types.length){
@@ -160,6 +195,7 @@ export function mountLogicalVersions({root,element,withIcon,request}){
  }
  async function select(letter){
    if(!plan||!ready||!draft)return;
+   const focus=focusWhile(letters.get(letter),{hideResult:true});
    clearView();
    const p=plan, v=p.versions.find(x=>x.letter===letter), current=draft, mine=letterSerial;
    say('circle-help','Conferindo as referências antes de abrir a versão '+letter+'…');
@@ -179,7 +215,7 @@ export function mountLogicalVersions({root,element,withIcon,request}){
      verifyPins(end,current,v);
      showRows(v,titles);versionTitle.textContent='Versão '+letter+' · ordem lógica';
      letters.get(letter).setAttribute('aria-pressed','true');
-     surface.hidden=false;versionTitle.focus();
+     surface.hidden=false;focus.apply(versionTitle);
      const warning=p.warnings.find(x=>x.letter===letter);
      if(warning){
        note.hidden=false;
@@ -190,8 +226,8 @@ export function mountLogicalVersions({root,element,withIcon,request}){
    }catch(e){
      if(plan!==p||mine!==letterSerial)return;
      invalidate();say('circle-x',errors[e.message]??errors.version_draft_changed);
-     simulate.focus();
-   }
+     focus.apply(simulate);
+   }finally{focus.stop();}
  }
  return {
    update(next,committed){

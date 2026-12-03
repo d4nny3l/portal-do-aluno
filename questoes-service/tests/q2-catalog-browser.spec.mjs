@@ -440,8 +440,19 @@ for(const name of names)test('explicit local A/B/C logical preview, impediment l
   await page.getByText('Configuração alterada. Simule novamente para ver as versões.',{exact:true}).waitFor();
   assert.equal(await panel.getByRole('button',{name:'Ver versão A',exact:true}).count(),0);
   await page.unroute('**/__q2/version-preview',delayPreview);
-  await simulate.click();
+  const catalogField=page.getByRole('form',{name:'Pesquisar questões'}).getByLabel('Termo de busca');
+  let releaseGeneration;
+  const holdGeneration=new Promise(resolve=>{releaseGeneration=resolve;});
+  const delaySuccess=async route=>{
+    const reply=await route.fetch();await holdGeneration;await route.fulfill({response:reply});
+  };
+  await page.route('**/__q2/version-preview',delaySuccess);
+  await simulate.focus();await page.keyboard.press('Enter');
+  await page.getByText('Simulando a revisão confirmada…',{exact:true}).waitFor();
+  await catalogField.focus();releaseGeneration();
   await page.getByText('Simulação pronta. Escolha A, B ou C para ver a ordem.',{exact:true}).waitFor();
+  assert.equal(await page.locator(':focus').getAttribute('id'),'q2-input-term');
+  await page.unroute('**/__q2/version-preview',delaySuccess);
   assert.equal(await panel.getByRole('list',{name:'Ordem lógica da versão selecionada'}).count(),0);
   for(const l of ['A','B','C'])assert.equal(await panel.getByRole('button',{name:'Ver versão '+l,exact:true}).getAttribute('aria-pressed'),'false');
   const incompatibility='Impedimento lógico: formatos diferentes por posição. O manifesto físico não foi verificado.';
@@ -450,20 +461,47 @@ for(const name of names)test('explicit local A/B/C logical preview, impediment l
   assert.equal(previewBodies[1].expectedRevision,3);
   const rows=panel.getByRole('list',{name:'Ordem lógica da versão selecionada'});
   async function open(letter){
-    await panel.getByRole('button',{name:'Ver versão '+letter,exact:true}).click();
+    await panel.getByRole('button',{name:'Ver versão '+letter,exact:true}).focus();
+    await page.keyboard.press('Enter');
     await panel.getByRole('heading',{name:'Versão '+letter+' · ordem lógica',exact:true}).waitFor();
     assert.equal(await page.locator(':focus').getAttribute('id'),'q3-version-result-title');
     return rows.getByRole('listitem').allTextContents();
   }
-  const A=await open('A');assert.match(A[0],/Álgebra/);assert.match(A[1],/Autoral para versões/);
+  let releaseLetter, firstRead=true;
+  const holdLetter=new Promise(resolve=>{releaseLetter=resolve;});
+  const delayLetter=async route=>{
+    if(firstRead){firstRead=false;const reply=await route.fetch();await holdLetter;await route.fulfill({response:reply});}
+    else await route.continue();
+  };
+  await page.route('**/__q2/draft-read',delayLetter);
+  await panel.getByRole('button',{name:'Ver versão A',exact:true}).focus();await page.keyboard.press('Enter');
+  await page.getByText('Conferindo as referências antes de abrir a versão A…',{exact:true}).waitFor();
+  await catalogField.focus();releaseLetter();
+  await panel.getByRole('heading',{name:'Versão A · ordem lógica',exact:true}).waitFor();
+  assert.equal(await page.locator(':focus').getAttribute('id'),'q2-input-term');
+  await page.unroute('**/__q2/draft-read',delayLetter);
+  const A=await rows.getByRole('listitem').allTextContents();assert.match(A[0],/Álgebra/);assert.match(A[1],/Autoral para versões/);
+  await rows.getByText('Autoral · revisão 1 · 1 ponto',{exact:true}).waitFor();
   const B=await open('B');assert.match(B[0],/Autoral para versões/);assert.match(B[1],/Álgebra/);
   const C=await open('C');assert.match(C[0],/Álgebra/);assert.match(C[1],/Autoral para versões/);
   assert.match(C[1],/a\) opt-2/);
   assert.equal((await panel.innerText()).includes('fixture-resposta-reservada'),false);
   assert.equal((await panel.innerText()).includes('Segunda'),false);
+  await panel.getByLabel('Estratégia da versão C').selectOption('both');
+  const fullChoice=panel.getByText('Selecionado: Embaralhar questões e alternativas',{exact:true});
+  await fullChoice.waitFor();
+  const isReadable=()=>fullChoice.evaluate(e=>{
+    const grid=e.closest('.q3-version-modes'), cell=e.parentElement;
+    const columns=getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/);
+    return columns.length===1&&e.scrollWidth<=e.clientWidth+1&&e.clientWidth<=cell.clientWidth&&e.clientHeight>0;
+  });
+  assert.equal(await isReadable(),true);
+  await simulate.click();await page.getByText('Simulação pronta. Escolha A, B ou C para ver a ordem.',{exact:true}).waitFor();
+  await open('C');
   if(screenshots)await page.screenshot({path:join(screenshots,name+'-versions-desktop.png'),fullPage:true,animations:'disabled'});
   await page.setViewportSize({width:360,height:850});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.equal(await isReadable(),true);
   await panel.locator('#q3-version-gate').evaluate(e=>{e.style.filter='grayscale(1)';});
   assert.match(await panel.locator('#q3-version-gate use').getAttribute('href'),/v2-circle-x$/);
   if(screenshots)await page.screenshot({path:join(screenshots,name+'-versions-mobile.png'),fullPage:true,animations:'disabled'});
