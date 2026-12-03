@@ -18,6 +18,7 @@ export const PLAIN_V2=`(json_extract(v.public_doc,'$.schema')='salta.questao.pub
   AND w.item_id=e.item_id AND w.revision=e.revision AND w.digest=e.digest
  ))`;
 export async function hasLanes(db){
- const row=await db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='qcp_lane_no_downgrade'").first();
- return row?.name==='qcp_lane_no_downgrade';
+ // D1 may hide internal schema introspection. The new column and trigger are installed as one batch.
+ try{await db.prepare('SELECT lane FROM qcp_commits LIMIT 0').all();return true;}
+ catch(error){if(/no such column:\s*lane\b/iu.test(String(error)))return false;throw error;}
 }

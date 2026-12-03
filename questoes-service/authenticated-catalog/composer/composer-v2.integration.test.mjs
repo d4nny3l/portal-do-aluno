@@ -34,7 +34,7 @@ test('same populated native D1 adopts dual composer lanes without replacing old 
  assert.deepEqual((await query.all()).results,before);
  assert.deepEqual((await s.db.prepare('SELECT DISTINCT lane FROM qcp_commits').all()).results,[{lane:1}]);
  assert.deepEqual(await req(1,'save',scopeB,saved),replay);
- assert.equal((await get(2))[1].draft.lane,1);
+ const migrated=await get(2);assert.equal(migrated[0],200,JSON.stringify(migrated));assert.equal(migrated[1].draft.lane,1);
 
  for(const x of cases.slice(2))assert.deepEqual(await eligible(x.id),[200,{attachment:'text-v2'}],x.kind);
  for(const x of [...extras,direct])assert.deepEqual(await eligible(x.id),[200,{attachment:null}],x.id);
@@ -43,6 +43,8 @@ test('same populated native D1 adopts dual composer lanes without replacing old 
  const unrelated=await cookie('teacher-a'),owner=await cookie('mapped-owner');
  assert.equal((await req(2,'eligible',{...scopeA,id:cases[5].id,revision:1}))[0],403);
  assert.equal((await eligible(cases[5].id,1,{cookie:owner}))[0],403);
+ assert.equal((await get(2,draft.id,{cookie:unrelated}))[0],403);
+ await s.db.prepare("INSERT INTO qac_grants SELECT 'fixture-teacher-a',institution_id,class_id,period_id,enabled,epoch,expires_at FROM qac_grants WHERE principal_id='fixture-teacher-b' AND institution_id=? AND class_id=? AND period_id=?").bind(...Object.values(scopeB)).run();
  assert.equal((await get(2,draft.id,{cookie:unrelated}))[0],404);
  const numeric={slotId:randomUUID(),questionId:cases[5].id,revision:1,pointsMills:2750};
  const change={...saved,requestId:randomUUID(),expectedVersion:2,slots:[legacy,numeric]};
