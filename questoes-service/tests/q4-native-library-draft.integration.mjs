@@ -15,7 +15,7 @@ import {syntheticNativeExample} from '../../plataforma/tests/salta-questoes-q4-c
 const require=createRequire(new URL('../../assessments-lab/package.json',import.meta.url));
 const {Miniflare,convertV4MiniflareOptions}=require('miniflare'),{build}=require('esbuild');
 const path=s=>fileURLToPath(new URL(s,import.meta.url));
-const local='http://127.0.0.1:1', origin='https://salta-q4-c1.invalid', database='q4-c1-synthetic-private-only';
+const local='http://localhost', origin='https://salta-q4-c1.invalid', database='q4-c1-synthetic-private-only';
 const bundle=async(entry,external=[])=>(await build({entryPoints:[path(entry)],bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',external})).outputFiles[0].text;
 const n=async(db,sql)=>Number(await db.prepare(sql).first('n'));
 
@@ -68,7 +68,9 @@ test('real local Auth/D1/Custody + unchanged client: new V4 draft, receipt+GET r
     }
     const headers=new Headers(opts.headers);headers.set('Origin',origin);
     if(session)headers.set('Cookie','__Host-salta_session='+session);
-    const r=await mf.dispatchFetch(local+u.pathname+u.search,{method,headers,body:opts.body});
+    const r=await mf.dispatchFetch(local+u.pathname+u.search,{method,headers,body:opts.body}).catch(err=>{
+     console.error('Local dispatch failed for '+method+' '+u.pathname+': '+err.message);throw err;
+    });
     if(method==='PUT'&&lost?.once){lost.once=false;assert.equal(r.status,201);await r.arrayBuffer();throw Error('Lost local response after confirmed worker commit');}
     return r;
    }});
