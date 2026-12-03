@@ -1,0 +1,64 @@
+import {CatalogFault,authenticate,cookieFrom,authorizedGrants,scopeNames,scopeFrom,authorizedScope,deny} from '../authority.mjs';
+import v2 from '../formats/catalog-worker.mjs';
+import v1 from '../worker.mjs';
+import composer from '../composer/worker.mjs';
+
+const prefix='/salta-questoes/api/';
+const sc=scopeNames, entry=new Map([
+ ['capability',['GET',[],null,null]],['catalog/search',['GET',[...sc,'q','id','stage','topic','difficulty','bncc','limit','cursor'],v2,'/questoes/v2/catalog/search']],
+ ['catalog/item',['GET',[...sc,'id','revision'],v2,'/questoes/v2/catalog/item']],
+ ['catalog/media',['GET',[...sc,'id','revision','sourceKind','sourceId','sourceRevision','assetId'],v2,'/questoes/v2/catalog/media']],
+ ['compatible/item',['GET',[...sc,'id','revision'],v1,'/questoes/v1/catalog/item']],
+ ['draft',['GET',[...sc,'id'],composer,'/questoes/v1/composer/draft']],
+ ['draft/create',['POST',sc,composer,'/questoes/v1/composer/create']],['draft/save',['POST',sc,composer,'/questoes/v1/composer/save']]
+]);
+const h={'Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','Vary':'Origin, Cookie','Referrer-Policy':'no-referrer',
+ 'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"};
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{...h,'Content-Type':'application/json; charset=utf-8'}});
+function checkedOrigin(s){try{const u=new URL(s);return u.protocol==='https:'&&u.origin===s;}catch{return false;}}
+async function continuity(env,cookie,actor,grants){
+ // Not authentication: a scope/session continuity tag, unusable without the independently validated native cookie.
+ const e=new TextEncoder();
+ const key=await crypto.subtle.importKey('raw',e.encode(env.QUESTOES_APP_CONTINUITY_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const signature=await crypto.subtle.sign('HMAC',key,e.encode(JSON.stringify([cookie,actor.id,actor.epoch,grants])));
+ return [...new Uint8Array(signature)].map(v=>v.toString(16).padStart(2,'0')).join('');
+}
+async function handle(req,env){
+ const u=new URL(req.url),path=u.pathname.startsWith(prefix)?u.pathname.slice(prefix.length):'';
+ const route=entry.get(path);if(!route)deny(404,'not_found');
+ if(env.QUESTOES_APP_ENABLED!=='true'||!checkedOrigin(env.QUESTOES_APP_ORIGIN)||!checkedOrigin(env.QUESTOES_ADMITTED_ORIGIN)||
+  env.QUESTOES_READ_ONLY_ENABLED!=='true'||env.QUESTOES_FORMATS_CATALOG_ENABLED!=='true'||
+  env.QUESTOES_COMPOSER_ENABLED!=='true'||typeof env.QUESTOES_APP_CONTINUITY_KEY!=='string'||env.QUESTOES_APP_CONTINUITY_KEY.length<32)deny(503,'app_disabled');
+ const from=req.headers.get('Origin'),site=req.headers.get('Sec-Fetch-Site');
+ if(u.origin!==env.QUESTOES_APP_ORIGIN||from&&from!==u.origin||site&&!['same-origin','none'].includes(site)||
+   req.method==='POST'&&from!==u.origin)deny(403,'origin_denied');
+ const [method,allowed,service,target]=route;
+ if(req.method!==method)deny(405,'method_denied');
+ if(u.search.length>4000)deny(400,'invalid_query');
+ const keys=new Set();
+ for(const [name,val]of u.searchParams){if(!val||keys.has(name)||!allowed.includes(name))deny(400,'invalid_query');keys.add(name);}
+ const cookie=cookieFrom(req), actor=await authenticate(env,cookie),db=env.QUESTOES_CATALOG_DB;
+ if(actor.role!=='teacher')deny(403,'teacher_required');
+ const records=await authorizedGrants(db,actor);if(!records.length)deny(403,'scope_denied');
+ if(!service)return json({enabled:true,contract:'salta-questions-app-v1',scopes:records.map(g=>Object.fromEntries(sc.map(k=>[k,g[k]]))),
+  continuity:await continuity(env,cookie,actor,records)});
+ if(req.headers.get('X-Salta-Continuity')!==await continuity(env,cookie,actor,records))deny(403,'session_changed');
+ await authorizedScope(db,actor,scopeFrom(u.searchParams));
+ const content=req.headers.get('Content-Type');
+ if(method==='POST'&&content?.split(';')[0].trim()!=='application/json')deny(400,'invalid_draft');
+ const r=await service.fetch(new Request(env.QUESTOES_ADMITTED_ORIGIN+target+u.search,{
+   method,headers:{Cookie:cookie,Origin:env.QUESTOES_ADMITTED_ORIGIN,Accept:path==='catalog/media'?'image/png':'application/json',
+     ...(content?{'Content-Type':content}:{})},...(method==='POST'?{body:req.body,duplex:'half'}:{})
+ }),env);
+ const outType=r.headers.get('Content-Type')?.split(';')[0].trim();
+ if(path==='compatible/item'){
+   if(r.status===404)return json({attachable:false});
+   if(r.ok&&outType==='application/json')return json({attachable:true});
+ }
+ if(r.status>=300&&r.status<400||outType!=='application/json'&&(path!=='catalog/media'||outType!=='image/png'))deny(503,'app_unavailable');
+ if(outType==='image/png')return new Response(r.body,{status:r.status,headers:{...h,'Content-Type':'image/png','Cross-Origin-Resource-Policy':'same-origin'}});
+ return new Response(r.body,{status:r.status,headers:{...h,'Content-Type':'application/json; charset=utf-8'}});
+}
+export default {async fetch(request,env){try{return await handle(request,env);}catch(e){
+ if(e instanceof CatalogFault)return json({error:e.code},e.status);return json({error:'app_unavailable'},503);
+}}};

@@ -1,0 +1,133 @@
+import {createServer} from 'node:https';
+import {execFileSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+import {readFile,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {randomBytes} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {seedSyntheticCatalog} from '../../tests/synthetic.mjs';
+import {publishFixtures} from '../../formats/staging/synthetic.mjs';
+import {seedMedia} from '../../formats/media/staging/fixture.mjs';
+
+const require=createRequire(new URL('../../../../assessments-lab/package.json',import.meta.url));
+const {Miniflare,convertV4MiniflareOptions}=require('miniflare'),{build}=require('esbuild');
+const path=s=>fileURLToPath(new URL(s,import.meta.url)),root=path('../../../../');
+const salt=()=>randomBytes(32).toString('base64url');
+const virtual='https://salta-questions-app-local.invalid';
+const filePage='/portal-do-aluno/plataforma/professor.html';
+export const legacyOrigin='https://salta-stats.dannyel-moises.workers.dev';
+const allowfiles={
+ '/portal-do-aluno/salta-theme.css':'salta-theme.css',
+ '/portal-do-aluno/plataforma/professor-theme.css':'plataforma/professor-theme.css',
+ '/portal-do-aluno/plataforma/admin-shell.mjs':'plataforma/admin-shell.mjs',
+ '/portal-do-aluno/plataforma/salta-visual/foundation.css':'plataforma/salta-visual/foundation.css',
+ '/portal-do-aluno/plataforma/salta-visual/InterVariable.woff2':'plataforma/salta-visual/InterVariable.woff2',
+ '/portal-do-aluno/plataforma/salta-visual/SALTA-logo-oficial.svg':'plataforma/salta-visual/SALTA-logo-oficial.svg',
+ '/portal-do-aluno/plataforma/salta-visual/icons.svg':'plataforma/salta-visual/icons.svg'
+};
+const mime={css:'text/css; charset=utf-8',mjs:'text/javascript; charset=utf-8',woff2:'font/woff2',svg:'image/svg+xml'};
+const options={format:'esm',bundle:true,write:false,platform:'browser',target:'es2022'};
+export async function startApp({enabled=false,optIn=false,baseline=false}={}){
+ const dir=await mkdtemp(join(tmpdir(),'salta-app-native-'));let server,mf,origin,on=enabled===true,hold=null,media=null;
+ const pending=new Map(),calls=[];
+ const close=async()=>{
+   if(server?.listening){server.closeAllConnections();await new Promise(r=>server.close(r));}
+   try{await mf?.dispose();}finally{await rm(dir,{recursive:true,force:true});}
+ };
+ try{
+   const bundles=await Promise.all(['../worker.mjs','../../formats/editor-worker.mjs','../../formats/stimulus-worker.mjs',
+     '../../../../plataforma/salta-questoes/app/bootstrap.mjs'].map(f=>build({...options,entryPoints:[path(f)]}).then(r=>r.outputFiles[0].text)));
+   const [app,editor,stimulus,web]=bundles;
+   const cert=join(dir,'fixture.pem'),key=join(dir,'fixture.key');
+   execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1',
+     '-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore',timeout:15000});
+   const html=await readFile(baseline?join(process.env.SALTA_APP_ARCHIVED_TREE,'plataforma/professor.html'):join(root,'plataforma/professor.html'),'utf8');
+   server=createServer({cert:await readFile(cert),key:await readFile(key)},async(req,res)=>{
+    const reply=(b,s=200,h={})=>{res.writeHead(s,{'Cache-Control':'no-store',...h});res.end(b);};
+    try{
+      if(req.headers.host!==new URL(origin).host)return reply('',403);
+      const u=new URL(req.url,origin);if(u.origin!==origin)return reply('',403);
+      if(req.method==='GET'&&u.pathname.startsWith('/__fixture/session/')){
+        const nonce=u.pathname.split('/').at(-1),token=pending.get(nonce);pending.delete(nonce);
+        if(!token)return reply('',404);
+        return reply('',303,{Location:filePage,'Set-Cookie':'__Host-salta_session='+token+'; Path=/; HttpOnly; Secure; SameSite=Lax'});
+      }
+      if(req.method==='GET'&&u.pathname===filePage){
+        const boot=optIn&&!baseline?html.replace('</body>','<link rel="stylesheet" href="/salta-questoes/assets/app.css"><script type="module" src="/salta-questoes/assets/app.mjs"></script>\n</body>'):html;
+        return reply(boot,200,{'Content-Type':'text/html; charset=utf-8'});
+      }
+      if(req.method==='GET'&&optIn&&!baseline&&u.pathname==='/salta-questoes/assets/app.mjs')return reply(web,200,{'Content-Type':mime.mjs});
+      if(req.method==='GET'&&optIn&&!baseline&&u.pathname==='/salta-questoes/assets/app.css')return reply(await readFile(join(root,'plataforma/salta-questoes/app/app.css')),200,{'Content-Type':mime.css});
+      if(req.method==='GET'&&Object.hasOwn(allowfiles,u.pathname)){
+        const f=allowfiles[u.pathname];return reply(await readFile(join(root,f)),200,{'Content-Type':mime[f.split('.').at(-1)]});
+      }
+      if(!u.pathname.startsWith('/salta-questoes/api/'))return reply('',404);
+      calls.push({path:u.pathname,method:req.method});
+      const chunks=[];let length=0;
+      if(req.method==='POST')for await(const c of req){length+=c.length;if(length>24000)return reply('',413);chunks.push(c);}
+      const request=new Request(u,{method:req.method,headers:Object.fromEntries(Object.entries(req.headers).filter(([,v])=>typeof v==='string')),
+        ...(length?{body:Buffer.concat(chunks)}:{})});
+      const result=await mf.dispatchFetch(request.url,{method:request.method,headers:Object.fromEntries(request.headers),...(length?{body:Buffer.concat(chunks)}:{}),
+        ...(on?{}:{headers:{...Object.fromEntries(request.headers),'X-Fixture-Off':'1'}})});
+      if(hold)await hold({u,logicalRequest:request,result});
+      if(!on&&result.ok)return reply(JSON.stringify({error:'app_disabled'}),503,{'Content-Type':'application/json'});
+      return reply(Buffer.from(await result.arrayBuffer()),result.status,Object.fromEntries(result.headers));
+    }catch{return reply('{"error":"fixture_unavailable"}',503,{'Content-Type':'application/json'});}
+   });
+   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+   origin='https://127.0.0.1:'+server.address().port;
+   const common={modules:true,compatibilityDate:'2026-10-01',serviceBindings:{QUESTOES_AUTH:'auth'},d1Databases:{QUESTOES_CATALOG_DB:'unified-app-synthetic-only'},
+    r2Buckets:{QUESTOES_PRIVATE_PNG:'unified-app-private-synthetic-only'}};
+   const flags={QUESTOES_APP_ORIGIN:origin,QUESTOES_ADMITTED_ORIGIN:virtual,QUESTOES_APP_ENABLED:'true',QUESTOES_APP_CONTINUITY_KEY:salt(),
+    QUESTOES_READ_ONLY_ENABLED:'true',QUESTOES_FORMATS_CATALOG_ENABLED:'true',QUESTOES_COMPOSER_ENABLED:'true',QUESTOES_CURSOR_SIGNING_SECRET:salt(),
+    QUESTOES_SYNTHETIC_MEDIA_ENABLED:'true',QUESTOES_SYNTHETIC_STIMULUS_ENABLED:'true',QUESTOES_SYNTHETIC_EDITOR_ENABLED:'true',QUESTOES_FORMATS_EDITOR_ENABLED:'true',
+    QUESTOES_EDITOR_PRINCIPAL_ID:'fixture-mapped-owner',QUESTOES_EDITOR_SCOPE:'inst-sul/turma-comum/periodo-um'};
+   const opts=convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[{
+    name:'fixture-router',modules:true,compatibilityDate:'2026-10-01',
+    script:"export default {fetch(r,e){const p=new URL(r.url).pathname;return (p.startsWith('/questoes/v2/editor/')?e.EDITOR:p.startsWith('/questoes/v2/stimulus/')?e.STIMULUS:r.headers.has('X-Fixture-Off')?e.OFF:e.APP).fetch(r);}}",
+    serviceBindings:{EDITOR:'editor',STIMULUS:'stimulus',OFF:'off',APP:'app'}
+   },{...common,name:'app',script:app,bindings:flags},{...common,name:'off',script:app,bindings:{...flags,QUESTOES_APP_ENABLED:'false'}},
+   {...common,name:'editor',script:editor,bindings:flags},{...common,name:'stimulus',script:stimulus,bindings:flags},
+   {name:'auth',script:readFileSync(join(root,'auth-worker/worker.js'),'utf8'),modules:true,compatibilityDate:'2026-09-29',
+    durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}}}]});
+   opts.isolatedResourcePersistencePath=dir;opts.resourcePersistencePath=dir;mf=new Miniflare(opts);
+   const db=await mf.getD1Database('QUESTOES_CATALOG_DB','app'),objects=await mf.getR2Bucket('QUESTOES_PRIVATE_PNG','app');
+   for(const [file,marker,batch]of [
+    ['migrations/0001_catalog_local.sql','-- qac:statement',false],['composer/0002_composer_drafts.sql','-- qcp:statement',false],
+    ['editor/0003_editorial_pilot.sql','-- qed:statement',false],['formats/0004_projection_families.sql','-- qfmt:statement',false],
+    ['formats/0005_add_response_primitives.sql','-- qfmt:statement',true],['formats/0006_structured_wrappers.sql','-- qfmt:statement',true],
+    ['formats/0007_shared_stimulus.sql','-- qstim:statement',true],['formats/media/0008_contextual_png.sql','-- qmd:statement',true]
+   ]){
+     const items=readFileSync(path('../../'+file),'utf8').split(marker).slice(1).map(sql=>db.prepare(sql.trim()));
+     if(batch)await db.batch(items);else for(const item of items)await item.run();
+   }
+   await seedSyntheticCatalog(db);await db.prepare('UPDATE qmd_switch SET enabled=1 WHERE id=1').run();
+   await db.prepare("INSERT INTO qac_grants SELECT 'fixture-teacher-b',institution_id,class_id,period_id,enabled,epoch,expires_at FROM qac_grants WHERE principal_id='fixture-teacher-a' AND class_id='turma-dois'").run();
+   const ns=await mf.getDurableObjectNamespace('SESSIONS','auth'),storage=ns.get(ns.idFromName('salta-professor-sessions'));
+   const auth=await mf.getWorker('auth');
+   const newToken=async name=>{
+     if(!['teacher-a','teacher-b','student','no-entitlement','mapped-owner'].includes(name))throw Error('fixture account only');
+     const token=salt(),r=await storage.fetch('https://sessions/create',{method:'POST',body:JSON.stringify({id:token,user:'synthetic-'+name,expiresAt:Math.floor(Date.now()/1000)+1800})});
+     assert.equal(r.status,204);return token;
+   };
+   const actor='__Host-salta_session='+await newToken('mapped-owner');
+   const req=(lane,cookie,scope,body)=>{
+    const url=new URL(virtual+'/questoes/v2'+lane);
+    url.search=new URLSearchParams(scope).toString();
+    return mf.dispatchFetch(url,{method:'POST',headers:{Cookie:cookie,Origin:virtual,'Content-Type':'application/json'},body:JSON.stringify(body)});
+   };
+   if(!baseline){await publishFixtures({db,actor,request:req});media=await seedMedia({db,objects,actor,request:req});}
+   return {origin,pageUrl:origin+filePage,close,db,calls:()=>calls.slice(),enable:v=>{on=v===true;},hold:fn=>{hold=fn;},...media,
+    token:newToken,
+    bootstrapUrl:async name=>{const nonce=salt();pending.set(nonce,await newToken(name));return origin+'/__fixture/session/'+nonce;},
+    legacyAuth:async (what,cookie)=>{
+      if(!['session','logout'].includes(what))throw Error('fixture may not sign in');
+      return auth.fetch('https://salta-auth/'+what,{method:what==='logout'?'POST':'GET',headers:cookie?{Cookie:cookie}:{}});
+    },
+    dispatch:(lane,init)=>mf.dispatchFetch(origin+'/salta-questoes/api/'+lane,init)
+   };
+ }catch(e){await close();throw e;}
+}
