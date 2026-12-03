@@ -1,4 +1,4 @@
-import {markup,link} from './view.mjs';
+import {markup,link,spellStatus,focusIn} from './view.mjs';
 import {catalog} from './catalog.mjs';
 import {composer} from './composer.mjs';
 const apiRoot='/salta-questoes/api/';
@@ -12,7 +12,7 @@ function start(){
  const ui=markup(host);
  let active=false,scopes=[],selection=null,proof=null,entry=null,stamp=0,checking=false,terminated=false,paused=false;
  const scope=()=>active&&!paused?selection:null;
- const state=text=>ui('status').textContent=text;
+ const state=text=>spellStatus(ui('status'),text);
  function wipe(){
    stamp++;selection=null;scopes=[];proof=null;paused=false;host.removeAttribute('data-suspended');ui('scope').replaceChildren();ui('selected').textContent='';
    listing.reset();draft.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;entry?.remove();entry=null;
@@ -25,7 +25,7 @@ function start(){
  }
  function activate(){
    if(!proof||terminated||shell.hidden)return;
-   active=true;tools.hidden=true;host.hidden=false;history.replaceState(null,'','#questoes');ui('heading').focus();
+   active=true;tools.hidden=true;host.hidden=false;history.replaceState(null,'','#questoes');focusIn(ui('heading'));
    state('Acesso confirmado. Salvamento manual do rascunho.');draft.controls();
  }
  async function call(path,{params,body,signal,binary=false}={}){

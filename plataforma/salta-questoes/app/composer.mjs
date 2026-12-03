@@ -1,4 +1,4 @@
-import {make} from './view.mjs';
+import {make,spellStatus,focusIn,focusLease} from './view.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 function mills(v){
  if(!/^\d{1,4}(?:[,.]\d{1,3})?$/u.test(v))return null;
@@ -8,7 +8,7 @@ function mills(v){
 const format=n=>(n/1000).toLocaleString('pt-BR',{useGrouping:false,maximumFractionDigits:3});
 export function composer({ui,api,scope,onChange}){
  let model=null,dirty=false,pending=null,waiting=false,mark=0;
- const status=t=>ui('draft-status').textContent=t;
+ const status=t=>spellStatus(ui('draft-status'),t);
  function controls(){
    const blocked=waiting||!!pending||!scope();
    for(const group of ['create','reopen'])for(const field of ui(group).elements)field.disabled=blocked||dirty;
@@ -45,7 +45,7 @@ export function composer({ui,api,scope,onChange}){
    }
    if(model&&!model.slots.length)ui('slots').append(make('li','Adicione uma questão compatível do catálogo.'));
    controls();
-   if(focus)document.getElementById('qapp-point-'+focus)?.focus();
+   if(focus){const field=document.getElementById('qapp-point-'+focus);if(field)focusIn(field);}
  }
  function accepted(d,id){
    if(d?.id!==id||!Number.isSafeInteger(d.version)||typeof d.title!=='string'||!Array.isArray(d.slots)||d.slots.length>24||
@@ -54,19 +54,19 @@ export function composer({ui,api,scope,onChange}){
    ui('title').value=model.title;ui('code').textContent=model.id;ui('code-input').value=model.id;
    dirty=false;rows();
  }
- async function reopen(code){
+ async function reopen(code,trigger){
    if(!scope()||waiting||pending)return;
    if(!uuid.test(code)){status('Informe o código do rascunho.');return;}
-   const ticket=mark,here=scope();waiting=true;controls();status('Abrindo rascunho…');
+   const ticket=mark,here=scope(),focus=focusLease(trigger);waiting=true;controls();status('Abrindo rascunho…');
    try{
      const r=await api('draft',{params:{...here,id:code}});
-     if(ticket===mark){accepted(r.draft,code);status('Versão '+model.version+' reaberta.');}
+     if(ticket===mark){accepted(r.draft,code);status('Versão '+model.version+' reaberta.');if(focus.owns())focusIn(ui('composer'));}
    }catch(e){if(ticket===mark)status(e.status===404?'Rascunho não encontrado neste escopo.':'Não foi possível reabrir este rascunho.');}
-   finally{if(ticket===mark){waiting=false;controls();}}
+   finally{focus.close();if(ticket===mark){waiting=false;controls();}}
  }
- async function transmit(){
+ async function transmit(trigger){
    if(waiting||!pending||!scope())return;
-   const ticket=mark,x=pending,here=scope();waiting=true;controls();status('Confirmando gravação…');
+   const ticket=mark,x=pending,here=scope(),focus=focusLease(trigger);waiting=true;controls();status('Confirmando gravação…');
    try{
      const r=await api(x.path,{params:here,body:x.body});
      if(ticket!==mark)return;
@@ -81,22 +81,26 @@ export function composer({ui,api,scope,onChange}){
        dirty=false;rows();
      }
      pending=null;status('Salvo · versão '+receipt.version);
+     if(focus.owns())focusIn(ui('composer'));
    }catch(e){
      if(ticket!==mark)return;
      if([400,404,409].includes(e.status)){
        pending=null;status(e.message==='version_conflict'?'Conflito de versão. Suas alterações foram mantidas.':
          e.message==='inactive_reference'?'Uma revisão ficou indisponível. Suas alterações foram mantidas.':'O servidor recusou a gravação.');
      }else status('Gravação não confirmada. Confirme a mesma operação.');
-   }finally{if(ticket===mark){waiting=false;controls();}}
+   }finally{
+     const owns=focus.owns();focus.close();
+     if(ticket===mark){waiting=false;controls();if(pending&&owns)focusIn(ui('retry'));}
+   }
  }
  ui('create').addEventListener('submit',e=>{
    e.preventDefault();if(!scope()||waiting||pending||dirty)return;
    const title=ui('new-title').value.normalize('NFC').trim();if(!title){status('Informe o título do rascunho.');return;}
-   pending={path:'draft/create',body:{id:crypto.randomUUID(),requestId:crypto.randomUUID(),expectedVersion:0,title,slots:[]}};void transmit();
+   pending={path:'draft/create',body:{id:crypto.randomUUID(),requestId:crypto.randomUUID(),expectedVersion:0,title,slots:[]}};void transmit(e.submitter);
  });
- ui('reopen').addEventListener('submit',e=>{e.preventDefault();if(!dirty)void reopen(ui('code-input').value.trim());});
- ui('retry').addEventListener('click',()=>void transmit());
- ui('discard').addEventListener('click',()=>{if(model&&confirm('Descartar suas alterações e recuperar a versão salva?'))void reopen(model.id);});
+ ui('reopen').addEventListener('submit',e=>{e.preventDefault();if(!dirty)void reopen(ui('code-input').value.trim(),e.submitter);});
+ ui('retry').addEventListener('click',()=>void transmit(ui('retry')));
+ ui('discard').addEventListener('click',()=>{if(model&&confirm('Descartar suas alterações e recuperar a versão salva?'))void reopen(model.id,ui('discard'));});
  ui('title').addEventListener('input',()=>{if(model){model.title=ui('title').value;modified();}});
  ui('save').addEventListener('click',()=>{
    if(!scope()||waiting||pending||!model||!dirty)return;
@@ -109,7 +113,7 @@ export function composer({ui,api,scope,onChange}){
        status('Informe de 0,001 a 1.000 pontos, com até três casas decimais.');return;}
      slots.push({slotId:s.slotId,questionId:s.questionId,revision:s.revision,pointsMills:pts});
    }
-   pending={path:'draft/save',body:{id:model.id,requestId:crypto.randomUUID(),expectedVersion:model.version,title,slots}};void transmit();
+   pending={path:'draft/save',body:{id:model.id,requestId:crypto.randomUUID(),expectedVersion:model.version,title,slots}};void transmit(ui('save'));
  });
  function mayAttach(){return !!scope()&&!!model&&!waiting&&!pending&&model.slots.length<24;}
  function attach(q){

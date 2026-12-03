@@ -37,6 +37,14 @@ async function activate(p,scope=shellScope){
  await p.getByRole('heading',{name:'Questões',exact:true}).waitFor();
  const field=p.getByLabel('Instituição, turma e período',{exact:true});await field.selectOption({label:scope});return field;
 }
+async function capture(p,file){
+ await p.evaluate(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
+ await p.waitForFunction(()=>scrollY===0);
+ await p.screenshot({path:file,fullPage:true});
+}
+async function styles(p,node){
+ return node.evaluate(n=>{const s=getComputedStyle(n);return [s.backgroundColor,s.color,s.borderTopColor];});
+}
 async function show(p,query,title){
  await p.getByLabel('Buscar por palavras',{exact:true}).fill(query);
  await b(p,'Pesquisar').press('Enter');await b(p,title).press('Enter');
@@ -63,28 +71,45 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
     const {c,p,requests,errors}=await opened(browser,stage,'teacher-b',width);
     await activate(p);
     assert(await p.locator('#teacherShellSidebar').count());assert(await p.locator('#sair').isVisible());
+    const create=b(p,'Criar rascunho'),secondary=b(p,'Voltar às ferramentas');
+    await p.mouse.move(0,0);
+    assert.deepEqual(await styles(p,create),['rgb(22, 106, 166)','rgb(255, 255, 255)','rgb(22, 106, 166)']);
+    await create.hover();assert.equal((await styles(p,create))[0],'rgb(23, 50, 77)');
+    assert.deepEqual(await styles(p,secondary),['rgb(255, 255, 255)','rgb(23, 50, 77)','rgb(129, 149, 168)']);
     await p.getByLabel('Título do novo rascunho',{exact:true}).fill('Avaliação de equações no Professor');
     await b(p,'Criar rascunho').press('Enter');await draft(p,'Salvo · versão 1');
     const code=await p.locator('#qapp-code').textContent();
+    const status=p.locator('#qapp-draft-status');
+    assert.equal(await status.getAttribute('aria-live'),'polite');
+    assert.equal(await status.locator('svg').getAttribute('aria-hidden'),'true');
+    assert.match(await status.locator('use').getAttribute('href'),/#v2-check-circle$/u);
+    assert.deepEqual(await styles(p,b(p,'Salvar rascunho')),['rgb(245, 248, 251)','rgb(81, 101, 121)','rgb(187, 199, 210)']);
     await show(p,'figura direta',direct.title);
     const image=p.locator('#qapp-detail').getByRole('img',{name:direct.alt,exact:true});await image.waitFor();
     assert(await image.evaluate(n=>n.src.startsWith('blob:')&&n.naturalWidth===48&&n.naturalHeight===32));
     await p.getByText('Revisão disponível apenas para consulta.',{exact:true}).waitFor();
     assert.equal(await b(p,'Adicionar ao rascunho').count(),0);
-    if(output)await p.screenshot({path:join(output,engine+'-'+width+'-midia.png'),fullPage:true});
+    if(output)await capture(p,join(output,engine+'-'+width+'-midia.png'));
     await show(p,'outra instituição','Equações de outra instituição');
     await b(p,'Adicionar ao rascunho').press('Enter');await draft(p,'Alterações não salvas.');
-    const points=p.getByLabel('Pontos da questão 1',{exact:true});await points.fill('2,375');
+    assert.match(await status.locator('use').getAttribute('href'),/#v2-clock$/u);
+    const points=p.getByLabel('Pontos da questão 1',{exact:true});
+    assert(await points.evaluate(n=>{const r=n.getBoundingClientRect(),mast=document.querySelector('.teacher-shell-topbar').getBoundingClientRect();
+      return n===document.activeElement&&r.top>=Math.max(0,mast.bottom-1)&&r.bottom<=innerHeight+1;
+    }));
+    await points.fill('2,375');
     let responses=0;
     stage.hold(async ({u,result})=>{
      if(u.pathname.endsWith('/draft/save')&&responses++===0){assert.equal(result.status,200);throw Error('synthetic response loss after real commit');}
     });
     await b(p,'Salvar rascunho').press('Enter');
     await draft(p,'Gravação não confirmada. Confirme a mesma operação.');
+    assert.match(await status.locator('use').getAttribute('href'),/#v2-circle-x$/u);
     stage.hold(null);
     await b(p,'Confirmar a mesma gravação').press('Enter');await draft(p,'Salvo · versão 2');
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
-    if(output)await p.screenshot({path:join(output,engine+'-'+width+'-rascunho.png'),fullPage:true});
+    assert(await p.locator('#qapp-composer').evaluate(n=>n===document.activeElement));
+    if(output)await capture(p,join(output,engine+'-'+width+'-rascunho.png'));
     await p.goto(stage.pageUrl);await activate(p);
     await p.getByLabel('Código do rascunho',{exact:true}).fill(code);
     await b(p,'Reabrir rascunho').press('Enter');await draft(p,'Versão 2 reaberta.');

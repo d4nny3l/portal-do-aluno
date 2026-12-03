@@ -74,7 +74,7 @@ export async function renderMedia(item,scope,signal,api){
  }catch(error){release();throw error;}
 }
 
-import {make} from './view.mjs';
+import {make,focusIn} from './view.mjs';
 const compare=(a,b)=>!!a&&!!b&&['institutionId','classId','periodId'].every(k=>a[k]===b[k]);
 export function catalog({ui,api,scope,attach,mayAttach}){
  let seq=0,itemSeq=0,nextCursor=null,read=null,find=null,release=null,current=null;
@@ -101,7 +101,7 @@ export function catalog({ui,api,scope,attach,mayAttach}){
      }
      nextCursor=r.cursor;ui('next').hidden=!nextCursor;
      ui('search-status').textContent=r.items.length?r.items.length+' questões neste resultado.':'Nenhuma questão ativa nos filtros.';
-     if(focus&&[document.body,ui('next')].includes(document.activeElement))ui('catalog').focus();
+     if(focus&&[document.body,ui('next')].includes(document.activeElement))focusIn(ui('catalog'));
    }catch(e){
      if(run!==seq||e.name==='AbortError')return;
      reset(e.status===409?'O catálogo mudou. Pesquise novamente.':'Não foi possível pesquisar neste escopo.');
@@ -119,7 +119,7 @@ export function catalog({ui,api,scope,attach,mayAttach}){
      if(ticket!==itemSeq||!compare(here,scope())||document.hidden){rendered.release();return;}
      release=rendered.release;ui('detail').replaceChildren(rendered.node);
      current={params,q,attachable:false};
-     if(focused&&document.activeElement===trigger)ui('item').focus();
+     if(focused&&document.activeElement===trigger)focusIn(ui('item'));
      // Server authoritative compatibility, not inferred from title or response kind.
      const gate=await api('compatible/item',{params,signal:controller.signal});
      if(ticket!==itemSeq||!current)return;
