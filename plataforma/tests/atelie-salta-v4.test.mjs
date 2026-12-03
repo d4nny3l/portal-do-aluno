@@ -67,7 +67,7 @@ test('DESIGN-04: proteção da chamada, vistos, favicon C, 22 composições e 68
  assert.equal(F.choices.length,22);assert.equal(F.students.length,30);
  assert.equal((read('icons.svg').match(/<symbol id="v2-/g)||[]).length,68);
  const html=readFileSync(new URL('../atelie-salta.html',import.meta.url),'utf8');
- assert.match(html,/rel="icon" type="image\/svg\+xml" href="\.\/atelie-salta-v2-favicon-c\.svg"/);
+ assert.match(html,/rel="icon" type="image\/svg\+xml" href="\.\.\/favicon\.svg"/);
  assert.ok(html.indexOf('atelie-salta-v2-grade-mask.mjs')<html.indexOf('atelie-salta-v2-matrix.mjs'));
  att.dispose();checks.dispose();
 });

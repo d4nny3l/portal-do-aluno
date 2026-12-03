@@ -83,7 +83,7 @@ test('DESIGN-03: notas seguem editor anterior; 22 composições e 68 símbolos p
  assert.match(matrix,/Estado especial \/ limpar célula selecionada/);
  assert.doesNotMatch(matrix,/fetch\s*\(|localStorage|sessionStorage/);
  const html=readFileSync(new URL('../atelie-salta.html',import.meta.url),'utf8');
- assert.match(html,/rel="icon" type="image\/svg\+xml" href="\.\/atelie-salta-v2-favicon-c\.svg"/);
+ assert.match(html,/rel="icon" type="image\/svg\+xml" href="\.\.\/favicon\.svg"/);
  const svg=file('favicon-c.svg');
  assert.match(svg,/#17324D/);assert.match(svg,/#166AA6/);
  const icons=file('icons.svg');assert.equal((icons.match(/<symbol id="v2-/g)||[]).length,68);
