@@ -1,0 +1,19 @@
+# Q4-A1 — geometria sintética de prova A4
+
+Este recorte não imprime, não emite um cartão, não exporta PDF/DOCX e não cria interface. Não demonstra qualidade de fonte, papel, rasterização, paridade visual nem compatibilidade OMR física. Todos os exemplos são sintéticos, sem dados de alunos ou acervo.
+
+## Cabeçalho
+
+O adaptador usa o renderizador nativo v2 sem alterá-lo. De um cartão A4 sintético e não nominal, conserva os bytes originais do grupo de cabeçalho e, se aprovado, os três nós contíguos do campo **NOME** em branco. Não recorta um cartão completo para exibir: descarta moldura externa, instruções, bolhas, códigos e marcadores ópticos. Se houver logotipo, limita-o ao PNG inline sintético previamente aprovado e conserva seu filtro nativo em cinza. A identificação de aprovação, o hash do manifesto, o SHA-256 do SVG nativo e o SHA-256 dos nós retidos devem coincidir. A função de impressão digital serve para levantar uma prova candidata, não para atribuir autoridade; o leitor exige um registro de aprovação vindo da dependência local explícita, e o empacotador aceita apenas o objeto que esse leitor emitiu. A aprovação de produção, origem/escopo dos recursos e a medição real não estão implementadas. A geometria de ocupação inclui 125 µm adicionais em torno do traço de moldura sem alterar o SVG.
+
+## Empacotamento lógico e ordem
+
+A4 de 210 × 297 mm, duas colunas. O perfil numérico de margens/intervalos usa micrômetros inteiros e serve exclusivamente para ensaio, não como configuração de impressão publicada. Cada altura sintética é vinculada à versão, ao cabeçalho e à largura da coluna. O primeiro item que referencia um estímulo inclui a medição pretendida para esse estímulo; referências partilhadas contíguas formam um bloco indivisível. Primeiro cabeçalho apenas na página inicial; páginas têm texto numérico isolado e contagem frente/verso independente por versão. A declaração fixa preserva Verdana 9 no corpo, bordas arredondadas, número em negrito em linha com o enunciado, alternativa com marcador minúsculo em negrito e texto regular na própria linha. O cabeçalho conserva sua tipografia nativa. Não se instala nem se substitui fonte.
+
+A ordem é preservada por padrão. Quando escolhido o empacotamento seguro, somente antecipa um bloco que caiba no espaço atual, sem cruzar posições fixas nem a fronteira de discursivas. Grupos seguem íntegros e não incorporam substitutas. Outros tipos de correção manual não são reclassificados como discursiva. Se um bloco não cabe nem na altura integral da coluna, devolve impedimento diagnosticado e sem mapa de prova ou correção. O fracionamento expressamente advertido em caso de impossibilidade física (DEC-028) permanece reservado ao estágio de medição/renderização; o ensaio não corta nem inventa continuação. Usa o conjunto, revisões, alternativas e pontuação já escolhidos no Q3; não escolhe uma versão automaticamente.
+
+Separadamente, o adaptador interno de correção recebe a saída tipada de Q3 de uma fonte confiável, verifica letra, slots/posições iniciais, tipos e marcadores ligados à versão, e remapeia ordinais à ordem da página. Não reavalia a veracidade pedagógica das respostas, não publica gabarito e não entrega rubricas a alunos. Este mapa de correção **não** é manifesto OMR. A prova, os cartões e os gabaritos ainda devem ter evidência de correspondência comum entre as versões e sair em conjunto antes dos produtos opcionais (DEC-034).
+
+## Verificação
+
+`node --test plataforma/tests/salta-questoes-q4-a1-{header,layout}.test.mjs`. Próximos gates: verificação de disponibilidade/licença/métricas/embedding de Verdana 9 no corpo, renderização real com medições de texto/matemática/figuras, revisão Chromium/WebKit/Poppler e papel em escala física quando houver artefato, teste de ordem em gabaritos emitidos e compatibilidade comprovada do manifesto físico nativo.
