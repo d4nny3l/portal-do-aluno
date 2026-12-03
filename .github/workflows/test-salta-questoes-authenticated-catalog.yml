@@ -1,0 +1,44 @@
+name: SALTA Questões isolated authenticated catalog
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [feat/salta-questoes-q4-c1-native-draft]
+    paths:
+      - '.github/workflows/test-salta-questoes-authenticated-catalog.yml'
+      - 'questoes-service/authenticated-catalog/**'
+      - 'docs/questoes/catalogo-autenticado-local.md'
+
+permissions:
+  contents: read
+
+jobs:
+  local-authenticated-catalog:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/salta-questoes-authenticated-catalog' &&
+      github.event.pull_request.base.ref == 'feat/salta-questoes-q4-c1-native-draft' &&
+      github.event.pull_request.base.sha == 'c5fae43fc6ea01d6c7b945bde5142d996024c525'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Assert exact candidate ancestry and syntax
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git merge-base --is-ancestor c5fae43fc6ea01d6c7b945bde5142d996024c525 HEAD
+          node --check questoes-service/authenticated-catalog/worker.mjs
+      - name: Existing pinned lab-only dependencies
+        run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+      - name: Actual local workerd and dedicated D1 with real local SALTA Auth
+        run: node --test questoes-service/authenticated-catalog/tests/worker.integration.test.mjs
