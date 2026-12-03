@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questões · SALTA</title>
+<link rel="stylesheet" href="/__q2/salta-theme.css">
+<link rel="stylesheet" href="/__q2/foundation.css">
+<link rel="stylesheet" href="/__q2/catalog-ui.css">
+<script type="module" src="/__q2/catalog-ui.mjs"></script>
+</head>
+<body class="salta6 q2-catalog">
+<div id="q2-root" hidden>
+<header class="salta6-header q2-header">
+  <div class="salta6-brand q2-brand"><img src="/__q2/SALTA-logo-oficial.svg" width="38" height="38" alt=""><div><strong>SALTA</strong><small>PORTAL EDUCACIONAL</small></div></div>
+  <p>Ambiente local · Dados sintéticos</p>
+</header>
+<main class="q2-main">
+<h1>Questões</h1>
+<p>Explore o acervo demonstrativo de Matemática e reúna questões nesta sessão.</p>
+<a class="q2-skip" href="#q2-selected-title">Ir para a seleção</a>
+<form id="q2-search" class="q2-panel" aria-label="Pesquisar questões">
+  <div class="q2-fields">
+  <label>Buscar por<select name="mode"><option value="text">Texto</option><option value="id">Identificador exato</option></select></label>
+  <label>Termo de busca<input type="search" name="term" maxlength="160" placeholder="Ex.: equação"></label>
+  <label>Tema<select name="topic"><option value="">Todos</option><option value="equacoes">Equações</option><option value="geometria">Geometria</option><option value="estatistica">Estatística</option></select></label>
+  <label>Dificuldade<select name="difficulty"><option value="">Todas</option><option value="facil">Fácil</option><option value="media">Média</option><option value="dificil">Difícil</option></select></label>
+  <label>Ordenar por<select name="sort"><option value="relevance">Relevância</option><option value="title-asc">Título</option><option value="id-asc">Identificador (crescente)</option><option value="id-desc">Identificador (decrescente)</option></select></label>
+  </div>
+  <div class="q2-actions"><button class="button-primary" type="submit" id="q2-submit">Buscar</button><button class="secondary" type="button" id="q2-clear">Limpar filtros</button></div>
+</form>
+<div class="q2-grid">
+<section class="q2-panel q2-results" aria-labelledby="q2-result-title">
+  <h2 id="q2-result-title" tabindex="-1">Resultados</h2>
+  <p id="q2-status" class="q2-state" role="status" aria-live="polite" aria-atomic="true"></p>
+  <button id="q2-retry" class="secondary" type="button" hidden>Tentar novamente</button>
+  <ul id="q2-rows" class="q2-items"></ul>
+  <nav class="q2-actions" id="q2-pages" aria-label="Páginas de resultados" hidden>
+    <button id="q2-prev" class="secondary" type="button">Anterior</button><span id="q2-page"></span><button id="q2-next" class="secondary" type="button">Próxima</button>
+  </nav>
+  <section id="q2-detail" class="q2-detail" aria-labelledby="q2-detail-title" hidden>
+    <h3 id="q2-detail-title" tabindex="-1">Enunciado</h3>
+    <p id="q2-detail-state" class="q2-state" role="status"></p><div id="q2-detail-body"></div>
+    <button type="button" class="secondary" id="q2-detail-close">Fechar ficha</button>
+  </section>
+</section>
+<aside class="q2-panel q2-selection" aria-labelledby="q2-selected-title">
+  <h2 id="q2-selected-title" tabindex="-1">Seleção nesta sessão</h2>
+  <p id="q2-selection-status" class="q2-state" role="status" aria-live="polite" aria-atomic="true"></p>
+  <ul id="q2-selected" class="q2-items"></ul>
+</aside>
+</div>
+</main>
+</div>
+</body></html>
