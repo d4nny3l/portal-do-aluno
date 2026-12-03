@@ -1,0 +1,89 @@
+name: SALTA Questões Q4-B2 synthetic editable DOCX engineering proof
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [feat/salta-questoes-q4-b1-pdf-proof]
+    paths:
+      - '.github/workflows/test-salta-questoes-q4-docx.yml'
+      - 'docs/questoes/q4-docx-prova-tecnica.md'
+      - 'plataforma/salta-questoes/core/a4-docx-plan.mjs'
+      - 'questoes-service/docx-proof.mjs'
+      - 'questoes-service/tests/q4-a4-docx-*'
+
+permissions:
+  contents: read
+
+jobs:
+  writer-proof:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/salta-questoes-q4-b2-docx-proof' &&
+      github.event.pull_request.base.ref == 'feat/salta-questoes-q4-b1-pdf-proof' &&
+      github.event.pull_request.base.sha == '3441f7d1bc73048b5fba22f754d287b3c178f21a'
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate exact scope and native A4 predecessors
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git merge-base --is-ancestor 3441f7d1bc73048b5fba22f754d287b3c178f21a HEAD
+          node --check plataforma/salta-questoes/core/a4-docx-plan.mjs
+          node --check questoes-service/docx-proof.mjs
+          node --check questoes-service/tests/q4-a4-docx-writer.test.mjs
+          git diff --exit-code 681995e1c52552a2b653831da65b1c9d60da782d HEAD -- plataforma/salta-questoes/core/a4-docx-plan.mjs questoes-service/docx-proof.mjs questoes-service/tests/q4-a4-docx-browser.spec.mjs questoes-service/tests/q4-a4-docx-package.test.mjs
+          node --test plataforma/tests/salta-questoes-q4-a1-header.test.mjs plataforma/tests/salta-questoes-q4-a1-layout.test.mjs questoes-service/tests/q4-a4-loopback.test.mjs
+      - name: Prepare isolated browsers and WordprocessingML render QA
+        run: |
+          qa="$RUNNER_TEMP/salta-q4b2-browser"
+          mkdir -p "$qa" "$RUNNER_TEMP/salta-q4b2-proof"
+          test "$(fc-match -f '%{family}' 'Liberation Serif')" = 'Liberation Serif'
+          npm install --prefix "$qa" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          test "$(node -p "require(process.argv[1]).version" "$qa/node_modules/playwright/package.json")" = 1.62.1
+          "$qa/node_modules/.bin/playwright" install --with-deps chromium webkit
+          if ! command -v soffice >/dev/null || ! command -v pdftocairo >/dev/null || ! command -v mutool >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libreoffice-writer poppler-utils mupdf-tools
+          fi
+          soffice --version
+          command -v mutool
+      - name: Generate native editable sample and independently reopen and render
+        env:
+          NODE_PATH: ${{ runner.temp }}/salta-q4b2-browser/node_modules
+          SALTA_BROWSERS: chromium,webkit
+          SALTA_Q4_DOCX_PROOFS: ${{ runner.temp }}/salta-q4b2-proof
+        run: |
+          node --test questoes-service/tests/q4-a4-docx-browser.spec.mjs
+          node --test questoes-service/tests/q4-a4-docx-package.test.mjs
+          node --test questoes-service/tests/q4-a4-docx-writer.test.mjs
+      - name: Attach only independent diagnostic corner crops and measurements if blocked
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: salta-q4b2-raster-diagnosis-only-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/salta-q4b2-proof/*-corner-*.png
+            ${{ runner.temp }}/salta-q4b2-proof/*-geometry.json
+          if-no-files-found: ignore
+          retention-days: 5
+      - name: Attach only marked synthetic DOCX and independent raster pages
+        uses: actions/upload-artifact@v4
+        with:
+          name: salta-q4b2-technical-only-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/salta-q4b2-proof/*-amostra-sintetica.docx
+            ${{ runner.temp }}/salta-q4b2-proof/*-writer-raster-*.png
+            ${{ runner.temp }}/salta-q4b2-proof/*-geometry.json
+          if-no-files-found: error
+          retention-days: 5
