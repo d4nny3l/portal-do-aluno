@@ -35,10 +35,10 @@ async function context(t,{enable=true}={}){
   QUESTOES_ADMITTED_ORIGIN:origin,QUESTOES_CURSOR_SIGNING_SECRET:key,QUESTOES_EDITOR_PRINCIPAL_ID:'fixture-mapped-owner',QUESTOES_EDITOR_SCOPE:Object.values(scopeB).join('/'),QUESTOES_SYNTHETIC_EDITOR_ENABLED:'true',QUESTOES_SYNTHETIC_STIMULUS_ENABLED:'true',QUESTOES_SYNTHETIC_MEDIA_ENABLED:'true',QUESTOES_COMPOSER_ENABLED:'true',QUESTOES_READ_ONLY_ENABLED:'true',...(enable?{QUESTOES_FORMATS_EDITOR_ENABLED:'true',QUESTOES_FORMATS_CATALOG_ENABLED:'true'}:{})
  },serviceBindings:{QUESTOES_AUTH:'auth'},d1Databases:{QUESTOES_CATALOG_DB:dbid}};
  const options=convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[{name:'fixture-router',modules:true,compatibilityDate:'2026-10-01',
-  script:"export default {fetch(request, env) { const u=new URL(request.url), p=u.pathname; if(p.startsWith('/off/')) {u.pathname=p.slice(4);return (p.includes('/stimulus/')?env.OFF_STIMULUS:env.OFF_CATALOG).fetch(new Request(u,request));} if(p.startsWith('/legacy2/')) { u.pathname=p.slice(8); return (p.includes('/editor/') ? env.OLD_EDITOR_2 : env.OLD_CATALOG_2).fetch(new Request(u,request)); } if(p.startsWith('/legacy/')) { u.pathname=p.slice(7); const legacy=p.startsWith('/legacy/questoes/v1/catalog/') ? env.OLD_CATALOG : p.startsWith('/legacy/questoes/v1/editor/') ? env.OLD_EDITOR : env.OLD_COMPOSER; return legacy.fetch(new Request(u,request)); } return (p.startsWith('/questoes/v2/stimulus/') ? env.STIMULUS : p.startsWith('/questoes/v2/catalog/') || p.startsWith('/questoes/v2/session') ? env.CATALOG_V2 : p.startsWith('/questoes/v2/editor/') ? env.EDITOR_V2 : p.startsWith('/questoes/v1/catalog/') ? env.CATALOG : p.startsWith('/questoes/v1/editor/') ? env.EDITOR : env.COMPOSER).fetch(request); }}",
-  serviceBindings:{CATALOG:'catalog',EDITOR:'editor',COMPOSER:'composer',CATALOG_V2:'catalog-v2',EDITOR_V2:'editor-v2',STIMULUS:'stimulus',OFF_STIMULUS:'stimulus-off',OFF_CATALOG:'catalog-off',OLD_CATALOG:'old-catalog',OLD_EDITOR:'old-editor',OLD_COMPOSER:'old-composer',OLD_EDITOR_2:'old-editor2',OLD_CATALOG_2:'old-catalog2'}},worker,{...worker,name:'catalog',script:catalog,bindings:{...worker.bindings,QUESTOES_READ_ONLY_ENABLED:'true'}},{...worker,name:'composer',script:composer,bindings:{...worker.bindings,QUESTOES_COMPOSER_ENABLED:'true'}},
+  script:"export default {fetch(request, env) { const u=new URL(request.url), p=u.pathname; if(p.startsWith('/unbound/')){u.pathname=p.slice(8);return env.UNBOUND_EDITOR.fetch(new Request(u,request));} if(p.startsWith('/off/')) {u.pathname=p.slice(4);return (p.includes('/stimulus/')?env.OFF_STIMULUS:p.includes('/editor/')?env.OFF_EDITOR:env.OFF_CATALOG).fetch(new Request(u,request));} if(p.startsWith('/legacy2/')) { u.pathname=p.slice(8); return (p.includes('/editor/') ? env.OLD_EDITOR_2 : env.OLD_CATALOG_2).fetch(new Request(u,request)); } if(p.startsWith('/legacy/')) { u.pathname=p.slice(7); const legacy=p.startsWith('/legacy/questoes/v1/catalog/') ? env.OLD_CATALOG : p.startsWith('/legacy/questoes/v1/editor/') ? env.OLD_EDITOR : env.OLD_COMPOSER; return legacy.fetch(new Request(u,request)); } return (p.startsWith('/questoes/v2/stimulus/') ? env.STIMULUS : p.startsWith('/questoes/v2/catalog/') || p.startsWith('/questoes/v2/session') ? env.CATALOG_V2 : p.startsWith('/questoes/v2/editor/') ? env.EDITOR_V2 : p.startsWith('/questoes/v1/catalog/') ? env.CATALOG : p.startsWith('/questoes/v1/editor/') ? env.EDITOR : env.COMPOSER).fetch(request); }}",
+  serviceBindings:{CATALOG:'catalog',EDITOR:'editor',COMPOSER:'composer',CATALOG_V2:'catalog-v2',EDITOR_V2:'editor-v2',STIMULUS:'stimulus',OFF_STIMULUS:'stimulus-off',OFF_EDITOR:'editor-off',UNBOUND_EDITOR:'editor-unbound',OFF_CATALOG:'catalog-off',OLD_CATALOG:'old-catalog',OLD_EDITOR:'old-editor',OLD_COMPOSER:'old-composer',OLD_EDITOR_2:'old-editor2',OLD_CATALOG_2:'old-catalog2'}},worker,{...worker,name:'catalog',script:catalog,bindings:{...worker.bindings,QUESTOES_READ_ONLY_ENABLED:'true'}},{...worker,name:'composer',script:composer,bindings:{...worker.bindings,QUESTOES_COMPOSER_ENABLED:'true'}},
    ...Object.entries(old).map(([s,script])=>({...worker,name:'old-'+s,script})),
- {...worker,name:'catalog-v2',script:catalogV2},{...worker,name:'editor-v2',script:editorV2},{...worker,name:'stimulus',script:stimulus},{...worker,name:'stimulus-off',script:stimulus,bindings:{...worker.bindings,QUESTOES_SYNTHETIC_MEDIA_ENABLED:'false'}},{...worker,name:'catalog-off',script:catalogV2,bindings:{...worker.bindings,QUESTOES_SYNTHETIC_MEDIA_ENABLED:'false'}},{
+ {...worker,name:'catalog-v2',script:catalogV2},{...worker,name:'editor-v2',script:editorV2},{...worker,name:'editor-off',script:editorV2,bindings:{...worker.bindings,QUESTOES_SYNTHETIC_MEDIA_ENABLED:'false'}},{...worker,name:'editor-unbound',script:editorV2,r2Buckets:{}},{...worker,name:'stimulus',script:stimulus},{...worker,name:'stimulus-off',script:stimulus,bindings:{...worker.bindings,QUESTOES_SYNTHETIC_MEDIA_ENABLED:'false'}},{...worker,name:'catalog-off',script:catalogV2,bindings:{...worker.bindings,QUESTOES_SYNTHETIC_MEDIA_ENABLED:'false'}},{
 name:'auth',script:readFileSync(path('../../../../auth-worker/worker.js'),'utf8'),modules:true,compatibilityDate:'2026-09-29',
    durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}}
  }]});
@@ -211,6 +211,10 @@ test('same #210-populated D1: exact private R2 derivatives, media gates, scoped 
  await fail(stimulus(ctx,owner,'create',cmd(source,0,{stimulus:s})),503,'media_disabled');
  await ctx.db.prepare('UPDATE qmd_switch SET enabled=1 WHERE id=1').run();
  await fail(n(scopeB,'create',cmd(source,0,{stimulus:s})),503,'media_disabled');
+ const off=(lane,op,body)=>ctx.run('/'+lane+'/questoes/v2/editor/'+op,owner,scopeB,{body});
+ await fail(off('off','create',cmd(qId,0,{question:q})),503,'media_disabled');
+ await fail(off('unbound','create',cmd(qId,0,{question:q})),503,'media_disabled');
+ assert.deepEqual(await dbRows(ctx,'qed_events',qId),[]);
  const plainId=sid(20);
  assert.equal((await n(scopeB,'create',cmd(plainId,0,{stimulus:stimulusData('Só texto com mídia desligada.')}))).status,200);
  assert.equal((await stimulus(ctx,owner,'create',cmd(source,0,{stimulus:s}))).status,200);
@@ -229,6 +233,32 @@ test('same #210-populated D1: exact private R2 derivatives, media gates, scoped 
  assert(sealed.id!==direct.id);
  assert.equal((await editor(ctx,owner,2,'review',cmd(qId,1,{witnessId:attested}))).status,200);
  assert.equal((await editor(ctx,owner,2,'publish',cmd(qId,2))).status,200);
+ // A separately active textual v2 revision must not be replaced by a hidden media revision while off.
+ const anchor=id(3);
+ const textDraft=await off('off','create',cmd(anchor,0,{question:old}));assert.equal(textDraft.status,200,JSON.stringify(textDraft));
+ assert.equal((await off('off','review',cmd(anchor,1,{witnessId:await witness(ctx,old,anchor,1)}))).status,200);
+ assert.equal((await off('off','publish',cmd(anchor,2))).status,200);
+ const fromOld=await catalog(ctx,teacher,2,'item',{id:anchor,revision:1});assert.equal(fromOld.status,200);
+ const mediaNext=fixture('Revisão com mídia sintética pendente','discursive');
+ mediaNext.assets=[a.asset];mediaNext.content.stem.push(a.ref);
+ const revise=cmd(anchor,3,{question:mediaNext});
+ await fail(off('off','revise',revise),503,'media_disabled');
+ assert.equal((await editor(ctx,owner,2,'revise',revise)).status,200);
+ const approved=await witness(ctx,mediaNext,anchor,2);
+ const canonical=prepareQuestion(mediaNext,anchor,2,{types:[...LEGACY,...EXTENDED],project:projectV2}).q;
+ await prove(ctx,'question',canonical,a.asset.id,visible);
+ const review=cmd(anchor,4,{witnessId:approved});
+ await fail(off('off','review',review),503,'media_disabled');
+ assert.equal((await editor(ctx,owner,2,'review',review)).status,200);
+ const newer=cmd(anchor,5);
+ await fail(off('off','publish',newer),503,'media_disabled');
+ await fail(off('unbound','publish',newer),503,'media_disabled');
+ assert.equal((await dbRows(ctx,'qed_events',anchor)).length,5);
+ assert.deepEqual(await catalog(ctx,teacher,2,'item',{id:anchor,revision:1}),fromOld);
+ assert.equal((await editor(ctx,owner,2,'publish',newer)).status,200);
+ assert.equal((await off('off','publish',newer)).status,200); // Existing immutable receipt, no new write.
+ assert.equal((await dbRows(ctx,'qed_events',anchor)).length,6);
+ assert.equal((await off('off','withdraw',cmd(anchor,6))).body.receipt?.action,'withdraw');
  const qs=new URLSearchParams({...scopeB,id:qId,revision:'1'});
  const detail=await ctx.web.get('/questoes/v2/catalog/item?'+qs,teacher);
  assert.equal(detail.status,200);

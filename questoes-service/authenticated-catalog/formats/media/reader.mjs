@@ -2,11 +2,14 @@ import {deny,scopeValues} from '../../authority.mjs';
 import {MEDIA_KIND} from './projection.mjs';
 import {byteDigest,pngLimit} from './png-proof.mjs';
 
+export async function mediaInstalled(db){
+ const guard=await db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name IN ('qmd_switch','qmd_live','qmd_stimulus_guard','qmd_question_guard')").first();
+ return guard?.n===4;
+}
 export async function mediaEnabled(env){
  if(env.QUESTOES_SYNTHETIC_MEDIA_ENABLED!=='true'||!env.QUESTOES_PRIVATE_PNG?.get)return false;
  const db=env.QUESTOES_CATALOG_DB;
- const guard=await db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name IN ('qmd_switch','qmd_live','qmd_stimulus_guard','qmd_question_guard')").first();
- if(guard?.n!==4)return false;
+ if(!await mediaInstalled(db))return false;
  return (await db.prepare('SELECT enabled FROM qmd_switch WHERE id=1').first())?.enabled===1;
 }
 const subject="a.institution_id=v.institution_id AND a.class_id=v.class_id AND a.period_id=v.period_id AND a.entity_kind='question' AND a.entity_id=v.id AND a.revision=v.revision";
