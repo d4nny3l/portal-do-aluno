@@ -18,20 +18,42 @@ const make=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)
 const control=(text,call)=>{const n=make('button',text);n.className='qapp-secondary';n.type='button';n.addEventListener('click',call);return n;};
 const pointLabel=n=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(n/1000)+' '+(n===1000?'ponto':'pontos');
 
-export function versions({ui,api,scope,enabled,draft}){
+export function versions({ui,api,scope,enabled,recipesEnabled,draft}){
  const panel=ui('versions'),form=ui('versions-panel'),status=make('p'),settings=make('div'),result=make('div');
  const load=control('Configurar prévia',e=>void run('context',e.currentTarget));status.className='qapp-status';
- status.innerHTML=logo('clock')+'<span></span>';status.setAttribute('role','status');status.setAttribute('aria-live','polite');form.append(load,status,settings,result);
+ status.innerHTML=logo('clock')+'<span></span>';status.setAttribute('role','status');status.setAttribute('aria-live','polite');const savedPanel=make('section'),savedHeading=make('h5','Pré-configurações salvas'),savedStatus=make('p'),savedList=make('div'),comparison=make('div');
+ savedPanel.className='qapp-recipe-panel';savedPanel.hidden=true;savedStatus.className='qapp-status';savedStatus.setAttribute('role','status');
+ savedStatus.innerHTML=logo('clock')+'<span></span>';savedPanel.append(savedHeading,savedStatus);
+ const listButton=control('Ver configurações salvas',e=>void loadSaved(null,e.currentTarget));
+ const retryButton=control('Confirmar a mesma gravação',e=>void saveRecipe(e.currentTarget));retryButton.hidden=true;
+ savedPanel.append(listButton,retryButton,savedList,comparison);form.append(load,status,settings,result,savedPanel);
+ let recipePending=null,recipeWrite=null,recipeRead=null,recipeDraft=null,compared=[],recipeWaiting=false,recipeSave=null;
+ const say=text=>spellStatus(savedStatus,text);
  let key=null,controller=null,ready=null,computed=null,selector=null;
  const message=t=>spellStatus(status,t);
  const current=()=>{const d=draft.authorContext();return enabled()&&scope()&&d&& !document.hidden?d:null;};
  const keyOf=d=>d?JSON.stringify([scope(),d.id,d.version]):null;
  function clearResult(){controller?.abort();controller=null;computed=null;result.replaceChildren();}
- function reset(){clearResult();ready=null;selector=null;key=null;settings.replaceChildren();panel.hidden=true;message('');}
+ function clearPreview(){clearResult();ready=null;selector=null;key=null;settings.replaceChildren();message('');}
+ function clearRecipes(){recipeWrite?.abort();recipeRead?.abort();recipeWrite=null;recipeRead=null;recipePending=null;recipeWaiting=false;recipeDraft=null;
+  compared=[];savedList.replaceChildren();comparison.replaceChildren();retryButton.hidden=true;say('');savedPanel.hidden=true;
+ }
+ function reset(){clearPreview();clearRecipes();panel.hidden=true;}
+ function suspend(){clearPreview();recipeWrite?.abort();recipeRead?.abort();panel.hidden=true;if(recipePending){retryButton.hidden=false;say('Gravação não confirmada. Confirme a mesma operação ao voltar.');}}
+ function syncRecipes(){
+  const h=draft.authorHeader();
+  if(!recipesEnabled()){clearRecipes();return;}
+  if(scope()&&h?.id!==recipeDraft){clearRecipes();recipeDraft=h?.id??null;}
+  savedPanel.hidden=!scope()||!recipeDraft;
+  listButton.disabled=!scope()||recipeWaiting;
+  retryButton.disabled=!scope()||recipeWaiting;
+ }
  function sync(){
   const d=current(),k=keyOf(d);
-  if(k!==key)reset();
-  if(!enabled()||!scope()||!draft.authorHeader()){if(key!==null||!panel.hidden)reset();return;}
+  if(k!==key)clearPreview();
+  if(!enabled()){reset();return;}
+  if(!scope()||!draft.authorHeader()){panel.hidden=true;return;}
+  syncRecipes();
   panel.hidden=false;
   key=k;load.disabled=!d;
   if(!d)message('Salve ou conclua as alterações antes de preparar versões.');
@@ -106,6 +128,13 @@ export function versions({ui,api,scope,enabled,draft}){
   }
   const display=make('div');display.dataset.versionDisplay='';
   result.replaceChildren(heading,notice,...(data.warnings.length?[warning]:[]),selector,display);
+  if(recipesEnabled()&&data.recipeUnavailable===true)result.append(make('p','Há muitas travas para gravar esta configuração. A prévia continua disponível.'));
+  if(recipesEnabled()&&typeof data.proposal==='string')result.append(recipeSave=control('Salvar configurações A/B/C',e=>{
+    if(recipePending||recipeWaiting||!scope()||!current())return;
+    if(!confirm('Guardar estas configurações lógicas A/B/C sem emitir prova?'))return;
+    recipePending=Object.freeze({original:e.currentTarget,draftId:data.draftId,here:scope(),body:Object.freeze({id:crypto.randomUUID(),requestId:crypto.randomUUID(),proposal:data.proposal})});
+    void saveRecipe(e.currentTarget);
+  }));
   return heading;
  }
  async function run(op,trigger,body){
@@ -125,5 +154,86 @@ export function versions({ui,api,scope,enabled,draft}){
   }catch(e){if(ctl===controller&&!ctl.signal.aborted)message(known[e.message]??'Não foi possível preparar a prévia. Tente novamente.');}
   finally{if(ctl===controller)controller=null;focus.close();}
  }
- return {sync,reset};
+ async function saveRecipe(trigger){
+  const x=recipePending;
+  if(!x||recipeWaiting||scope()!==x.here||!recipesEnabled())return;
+  const ctl=recipeWrite=new AbortController(),focus=focusLease(trigger);recipeWaiting=true;syncRecipes();say('Confirmando gravação da configuração.');
+  try{
+   const r=await api('versions/save-recipe',{params:x.here,body:x.body,signal:ctl.signal});
+   if(ctl!==recipeWrite||scope()!==x.here||recipePending!==x)return;
+   if(r.receipt?.id!==x.body.id||r.receipt?.requestId!==x.body.requestId||r.receipt?.draftId!==x.draftId)throw Error('recipe_protocol');
+   const proof=await api('versions/recipe',{params:{...x.here,id:r.receipt.id},signal:ctl.signal});
+   if(ctl!==recipeWrite||scope()!==x.here||recipePending!==x)return;
+   if(proof.recipe?.id!==r.receipt.id||proof.recipe.draftId!==r.receipt.draftId||proof.recipe.draftVersion!==r.receipt.draftVersion)throw Error('recipe_protocol');
+   recipePending=null;retryButton.hidden=true;
+   // Once saved, the same preview button is no longer an invitation to save a duplicate.
+   x.original.remove();if(recipeSave===x.original)recipeSave=null;
+   say(proof.available?'Salvo · configuração A/B/C.':'Salvo · configuração A/B/C indisponível para consulta.');
+   if(focus.owns()){savedHeading.tabIndex=-1;focusIn(savedHeading);}
+   void loadSaved(null,null);
+  }catch(e){
+   if(recipeWrite!==ctl||recipePending!==x)return;
+   if([400,404,409].includes(e.status)&&e.message!=='recipe_not_found'){
+    recipePending=null;retryButton.hidden=true;
+    say(known[e.message]??'Não foi possível gravar esta configuração. Gere uma nova prévia.');
+   }else{
+    retryButton.hidden=false;say('Gravação não confirmada. Confirme a mesma operação.');
+    retryButton.disabled=false;if(focus.owns())focusIn(retryButton);
+   }
+  }finally{if(recipeWrite===ctl){recipeWrite=null;recipeWaiting=false;syncRecipes();}focus.close();}
+ }
+ const stamp=x=>new Date(x.savedAt).toLocaleString('pt-BR');
+ async function loadSaved(before,trigger){
+  const h=draft.authorHeader(),here=scope();if(!h||!here||!recipesEnabled())return;
+  recipeRead?.abort();const ctl=recipeRead=new AbortController(),focus=focusLease(trigger);
+  try{
+   const r=await api('versions/recipes',{params:{...here,id:h.id,...(before?{beforeAt:before.savedAt,beforeId:before.id}:{})},signal:ctl.signal});
+   if(ctl!==recipeRead||scope()!==here||draft.authorHeader()?.id!==h.id)return;
+   const heading=make('h6','Configurações do rascunho');heading.tabIndex=-1;
+   const list=make('ul');for(const m of r.recipes){
+    const li=make('li');li.append(control('Abrir configuração · versão '+m.draftVersion+' · '+stamp(m),e=>void openSaved(m,e.currentTarget)));list.append(li);
+   }
+   savedList.replaceChildren(heading,...(r.recipes.length?[list]:[make('p','Nenhuma configuração salva.')]));
+   if(r.next)savedList.append(control('Configurações anteriores',e=>void loadSaved(r.next,e.currentTarget)));
+   if(before)savedList.append(control('Configurações mais recentes',e=>void loadSaved(null,e.currentTarget)));
+   if(focus.owns())focusIn(heading);
+  }catch(e){if(ctl===recipeRead&&!ctl.signal.aborted)say('Não foi possível consultar as configurações.');}
+  finally{focus.close();}
+ }
+ async function openSaved(m,trigger){
+  const h=draft.authorHeader(),here=scope();if(!h||!here||!recipesEnabled())return;
+  recipeRead?.abort();const ctl=recipeRead=new AbortController(),focus=focusLease(trigger);
+  try{
+   // Reauthorize both columns; never reuse an earlier content-bearing comparison when opening another.
+   const ids=[...compared.filter(x=>x!==m.id).slice(-1),m.id];
+   const views=await Promise.all(ids.map(id=>api('versions/recipe',{params:{...here,id},signal:ctl.signal})));
+   if(ctl!==recipeRead||scope()!==here||draft.authorHeader()?.id!==h.id)return;
+   if(views.some(x=>x.recipe?.draftId!==h.id))throw Error('recipe_protocol');
+   compared=ids;
+   const heading=make('h6',views.length===2?'Comparar configurações salvas':'Configuração salva');heading.tabIndex=-1;
+   const columns=make('div');columns.className='qapp-recipe-columns';
+   for(const x of views){
+    const part=make('section');part.append(make('h6','Versão do rascunho '+x.recipe.draftVersion+' · '+stamp(x.recipe)));
+    if(!x.available)part.append(make('p','Configuração indisponível. As referências não serão substituídas.'));
+    else for(const v of x.plan.versions){
+      part.append(make('p','Versão '+v.letter+' · '+labels[v.mode]));
+      const order=make('ol');
+      for(const i of v.items){
+       const li=make('li',i.title+' · '+pointLabel(i.pointsMilli));
+       if(i.options.length){
+        const o=make('ol');o.className='qapp-versions-options';
+        for(const x of i.options)o.append(make('li',x.marker+' '+x.body.map(n=>n.text).join(' ')));
+        li.append(o);
+       }
+       order.append(li);
+      }
+      part.append(order);
+    }
+    columns.append(part);
+   }
+   comparison.replaceChildren(heading,columns);if(focus.owns())focusIn(heading);
+  }catch(e){if(ctl===recipeRead&&!ctl.signal.aborted){comparison.replaceChildren();say('Não foi possível abrir a configuração salva.');}}
+  finally{focus.close();}
+ }
+ return {sync,reset,suspend,hasWork:()=>!!recipePending||recipeWaiting};
 }

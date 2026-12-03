@@ -653,3 +653,52 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
   }
  });
 }
+
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
+ test(engine+' explicitly saves and compares immutable logical recipes across draft revisions',async t=>{
+  const browser=await browsers[engine].launch();t.after(()=>browser.close());
+  const stage=await startApp({enabled:true,optIn:true,composerV2:true,versionPreview:true,versionRecipes:true,privateAuthoring:true});t.after(()=>stage.close());
+  for(const width of [1360,360]){
+   const {c,p,errors}=await opened(browser,stage,'teacher-b',width);await activate(p);
+   const panel=p.getByRole('region',{name:'Versões A, B e C'}),seed=panel.getByLabel('Semente do embaralhamento',{exact:true});
+   await p.getByLabel('Título do novo rascunho',{exact:true}).fill('Receitas de matemática '+width);
+   await b(p,'Criar rascunho').press('Enter');await draft(p,'Salvo · versão 1');
+   const id=await p.locator('#qapp-code').textContent();
+   await show(p,'Múltipla escolha',cases[0].title);
+   await b(p,'Adicionar ao rascunho').press('Enter');await b(p,'Salvar rascunho').press('Enter');await draft(p,'Salvo · versão 2');
+   async function prepare(name){
+    await b(panel,'Configurar prévia').press('Enter');await seed.fill(name);
+    for(const [i,l] of ['A','B','C'].entries())await panel.getByLabel('Estratégia da versão '+l,{exact:true}).selectOption(['original','alternatives','both'][i]);
+    await panel.getByText('Travar posições e alternativas',{exact:true}).click();
+    const lock=panel.getByLabel('Manter alternativa a',{exact:true});
+    const geometry=await lock.evaluate(n=>({checkbox:n.getBoundingClientRect().width,label:n.closest('label').getBoundingClientRect().height}));
+    assert(geometry.checkbox>0&&geometry.checkbox<28&&geometry.label>=44,JSON.stringify(geometry));
+    await lock.check();await b(panel,'Gerar prévias lógicas').press('Enter');
+    await b(panel,'Salvar configurações A/B/C').waitFor();
+   }
+   const count=async()=> (await stage.db.prepare('SELECT COUNT(*) AS n FROM qvp_recipes WHERE draft_id=?').bind(id).first()).n;
+   await prepare('conjunto inicial '+width);assert.equal(await count(),0);
+   p.once('dialog',async d=>d.dismiss());await b(panel,'Salvar configurações A/B/C').press('Enter');assert.equal(await count(),0);
+   let loss=false;stage.hold(async({u,result})=>{if(u.pathname.endsWith('/versions/save-recipe')&&!loss){loss=true;assert.equal(result.status,200);throw Error('synthetic receipt lost');}});
+   p.once('dialog',async d=>d.accept());await b(panel,'Salvar configurações A/B/C').press('Enter');
+   await b(panel,'Confirmar a mesma gravação').waitFor();assert.equal(await count(),1);
+   assert.equal(await p.evaluate(()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true}))),false);
+   stage.hold(null);await b(panel,'Confirmar a mesma gravação').press('Enter');
+   await panel.getByText('Salvo · configuração A/B/C.',{exact:true}).waitFor();assert.equal(await count(),1);
+   const title=p.locator('#qapp-title');await title.fill('Receitas para próxima aula '+width);
+   await b(p,'Salvar rascunho').press('Enter');await draft(p,'Salvo · versão 3');
+   await prepare('conjunto posterior '+width);
+   p.once('dialog',async d=>d.accept());await b(panel,'Salvar configurações A/B/C').press('Enter');
+   await panel.getByText('Salvo · configuração A/B/C.',{exact:true}).waitFor();assert.equal(await count(),2);
+   await panel.getByRole('button',{name:/Abrir configuração · versão 2 ·/u}).press('Enter');
+   await panel.getByRole('heading',{name:'Configuração salva',exact:true}).waitFor();
+   await panel.getByRole('button',{name:/Abrir configuração · versão 3 ·/u}).press('Enter');
+   await panel.getByRole('heading',{name:'Comparar configurações salvas',exact:true}).waitFor();
+   assert.equal(await panel.locator('.qapp-recipe-columns section').count(),2);
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+   if(output)await capture(p,join(output,engine+'-'+width+'-receitas-logicas.png'));
+   await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
+   assert.equal(await panel.count(),0);assert.deepEqual(errors,[]);await c.close();
+  }
+ });
+}

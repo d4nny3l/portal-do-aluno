@@ -10,10 +10,8 @@ const proof=`EXISTS(SELECT 1 FROM qac_principals p JOIN qac_grants g ON g.princi
  AND g.institution_id=? AND g.class_id=? AND g.period_id=? AND g.epoch=? AND g.enabled=1 AND g.expires_at>?)`;
 const formats=new Set(['multiple_choice','discursive','right_wrong','true_false','short_text','numeric','text_production','multiple_answers','ordering','blanks','matching']);
 const max=64000;
-async function rows(db,a,s,g,id){
- const now=Date.now(),sc=scopeValues(s);
- const {results}=await db.prepare(`WITH draft AS MATERIALIZED (
-   SELECT * FROM qcp_commits WHERE ${key} AND id=? AND ${proof}
+export const snapshotSql=(historical)=>`WITH draft AS MATERIALIZED (
+   SELECT * FROM qcp_commits WHERE ${key} AND id=? ${historical?'AND version=?':''} AND ${proof}
     AND EXISTS(SELECT 1 FROM qac_scopes WHERE institution_id=? AND class_id=? AND period_id=? AND generation=?)
    ORDER BY version DESC LIMIT 1
  ), pins AS MATERIALIZED (
@@ -24,7 +22,7 @@ async function rows(db,a,s,g,id){
    FROM draft d,json_each(d.slots) k
  ), requested AS MATERIALIZED (
    SELECT DISTINCT institution_id,class_id,period_id,id,revision FROM pins WHERE source='official'
- ), ${ELIGIBLE_CTES}
+ ), ${ELIGIBLE_CTES}, checked AS MATERIALIZED (
  SELECT d.version,d.lane,d.slot_schema,d.fingerprint AS draft_fp,d.id AS draft_id,json_array_length(d.slots) AS count,
    k.ord,k.slot_id,k.id,k.revision,k.points,k.source,
    l.state AS current_state,l.revision AS current_revision,k1.attachment,
@@ -46,9 +44,19 @@ async function rows(db,a,s,g,id){
    AND pub.item_id=e.item_id AND pub.revision=e.revision AND pub.id=e.witness AND pub.digest=e.digest
  LEFT JOIN qpa_revisions q ON k.source='authored' AND q.owner_id=k.owner_id AND q.institution_id=k.institution_id
    AND q.class_id=k.class_id AND q.period_id=k.period_id AND q.draft_id=k.draft_id AND q.item_id=k.id AND q.revision=k.revision
- ORDER BY k.ord LIMIT 25`).bind(a.id,...sc,id,a.id,a.epoch,now,...sc,g.epoch,now,...sc,g.generation).all();
+ ORDER BY k.ord LIMIT 25)`;
+export function snapshotBind(a,s,g,id,version=null){
+ const now=Date.now(),sc=scopeValues(s);
+ return [a.id,...sc,id,...(version===null?[]:[version]),a.id,a.epoch,now,...sc,g.epoch,now,...sc,g.generation];
+}
+async function rows(db,a,s,g,id,version){
+ const {results}=await db.prepare(`${snapshotSql(version!==null)} SELECT * FROM checked ORDER BY ord`)
+ .bind(...snapshotBind(a,s,g,id,version)).all();
  return results;
 }
+const sealNames=['draft_fp','lane','slot_schema','ord','slot_id','id','revision','points','source','current_state','current_revision',
+ 'attachment','seq','digest','witness','witness_available','authored_fp'];
+export const sealSql='json_array('+sealNames.map(k=>'c.'+k).join(',')+')';
 const witness=r=>[r.draft_fp,r.lane,r.slot_schema,r.ord,r.slot_id,r.id,r.revision,r.points,r.source,r.current_state,r.current_revision,
  r.attachment,r.seq,r.digest,r.witness,r.witness_available,r.authored_fp,r.canonical];
 function usable(rs,version,{extended,mixed}){
@@ -58,8 +66,8 @@ function usable(rs,version,{extended,mixed}){
  if(h.count===0)deny(409,'version_empty_draft');
  if(h.count!==rs.length||rs.length>24||rs.some((r,i)=>r.ord!==i))deny(409,'version_snapshot_invalid');
 }
-export async function readSnapshot(db,a,s,g,id,version,features){
- const rs=await rows(db,a,s,g,id);usable(rs,version,features);
+export async function readSnapshot(db,a,s,g,id,version,features,{historical=false}={}){
+ const selected=historical?version:null,rs=await rows(db,a,s,g,id,selected);usable(rs,version,features);
  const built=[],publications=[],seen=new Set();let bodySize=0;
  for(const r of rs){
   if(r.source==='official'){
@@ -86,8 +94,8 @@ export async function readSnapshot(db,a,s,g,id,version,features){
   headerRevision:'salta-logical-preview-no-print',items:built,scoring:{mode:'individual'},publications});}
  catch(e){if(e?.message?.includes('objetivas-antes'))deny(409,'version_discursive_order');deny(409,'version_snapshot_invalid');}
  const pinned=JSON.stringify(rs.map(witness));
- return {snapshot,async finalCheck(){
-   const again=await rows(db,a,s,g,id);usable(again,version,features);
+ return {snapshot,seal:rs.map(r=>sealNames.map(k=>r[k])),async finalCheck(){
+   const again=await rows(db,a,s,g,id,selected);usable(again,version,features);
    if(JSON.stringify(again.map(witness))!==pinned)deny(409,'version_draft_changed');
  }};
 }
