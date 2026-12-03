@@ -1,10 +1,12 @@
 import {detail,summary} from '../queries.mjs';
 import {deny} from '../authority.mjs';
+import {STRUCTURED_KIND,decodeStructured,encodeStructured} from './structured-projection.mjs';
 import {RESPONSE_PRIMITIVES,publicPrimitive,preparePrimitive} from './response-primitives.mjs';
 
 export const LEGACY=['multiple_choice','discursive'];
 export const EXTENDED=['right_wrong','true_false','short_text','numeric','text_production',...RESPONSE_PRIMITIVES];
 const schema='salta.questao.publica.v2';
+export const PUBLISHED_KINDS=Object.freeze([...EXTENDED,STRUCTURED_KIND]);
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
 const text=(v,max)=>typeof v==='string'&&v.length>0&&v.trim().length>0&&v.length<=max&&!/[\p{Cc}\p{Cf}\p{Cs}]/u.test(v);
 const fail=()=>deny(503,'catalog_record_invalid');
@@ -36,10 +38,43 @@ function safeShape(p,kind){
 export function detailV2(r){
  let doc;try{doc=JSON.parse(r.public_doc);}catch{return fail();}
  if(!Object.hasOwn(doc??{},'schema')&&LEGACY.includes(doc?.kind))return detail(r);
- if(!exact(doc,['schema','kind','stem','presentation'])||doc.schema!==schema||!EXTENDED.includes(doc.kind))return fail();
- return {...summary(r),kind:doc.kind,stem:stem(doc.stem),presentation:safeShape(doc.presentation,doc.kind)};
+ if(!exact(doc,['schema','kind','stem','presentation'])||doc.schema!==schema||!PUBLISHED_KINDS.includes(doc.kind))return fail();
+ const presentation=doc.kind===STRUCTURED_KIND?decodeStructured(doc.presentation,{nodes:stem,response:decodeResponse}):safeShape(doc.presentation,doc.kind);
+ return {...summary(r),kind:doc.kind,stem:stem(doc.stem),presentation};
+}
+function decodeResponse(kind,presentation){
+ if(kind==='multiple_choice'){
+   if(!exact(presentation,['options'])||![4,5].includes(presentation.options?.length))return fail();
+   return publicPrimitive('multiple_answers',presentation,stem);
+ }
+ if(kind==='discursive')return safeShape(presentation,'text_production');
+ if(!EXTENDED.includes(kind))return fail();
+ if(kind==='right_wrong'||kind==='true_false'){
+   const labels=kind==='right_wrong'?['Certo','Errado']:['Verdadeiro','Falso'];
+   if(!exact(presentation,['labels'])||!Array.isArray(presentation.labels)||presentation.labels.length!==2||
+     !labels.every((x,i)=>presentation.labels[i]===x))return fail();
+   return {labels};
+ }
+ if(kind==='numeric'&&exact(presentation,[]))return {};
+ return safeShape(presentation,kind);
+}
+function encodeResponse(r){
+ if(r.kind==='multiple_choice')return decodeResponse(r.kind,{options:r.options.map(x=>({id:x.id,body:x.body}))});
+ if(r.kind==='discursive')return decodeResponse(r.kind,{space:{kind:r.space.kind,amount:r.space.amount}});
+ if(r.kind==='right_wrong'||r.kind==='true_false')return safeShape({},r.kind);
+ if(!EXTENDED.includes(r.kind))return fail();
+ if(RESPONSE_PRIMITIVES.includes(r.kind))return preparePrimitive(r,stem);
+ if(r.kind==='numeric')return safeShape({unit:r.unit},r.kind);
+ if(r.kind==='text_production')return safeShape({space:{kind:r.space.kind,amount:r.space.amount}},r.kind);
+ return safeShape({},r.kind);
 }
 export function projectV2(q,row){
+ if(Object.hasOwn(q.content,'children')||Object.hasOwn(q.content,'interpretation')){
+   const doc={schema,kind:STRUCTURED_KIND,stem:stem(q.content.stem),
+     presentation:encodeStructured(q.content,{nodes:stem,response:encodeResponse,decodeResponse})};
+   detailV2({...row,public_doc:JSON.stringify(doc)});
+   return doc;
+ }
  const r=q.content.response,kind=r.kind;
  if(!EXTENDED.includes(kind))fail();
  const presentation=RESPONSE_PRIMITIVES.includes(kind)?preparePrimitive(r,stem):kind==='numeric'?{unit:r.unit}:kind==='text_production'?{space:{kind:r.space.kind,amount:r.space.amount}}:{};
@@ -51,6 +86,6 @@ export function family(event){
  const projection=JSON.parse(event.projection);
  const doc=JSON.parse(projection.publicDoc);
  if(!Object.hasOwn(doc??{},'schema')&&LEGACY.includes(doc?.kind))return 'v1';
- if(doc?.schema===schema&&EXTENDED.includes(doc.kind))return 'v2';
+ if(doc?.schema===schema&&PUBLISHED_KINDS.includes(doc.kind))return 'v2';
  return fail();
 }

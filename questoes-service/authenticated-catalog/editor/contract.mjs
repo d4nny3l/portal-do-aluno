@@ -34,8 +34,14 @@ export function prepareQuestion(input,id,revision,{types=['multiple_choice','dis
  try{
    shape(input,['title','difficulty','content','resolution','sources','classifications','issues'],[],'questão.editor');
    const q=validateQuestion({...input,schema:'salta.questao.v1',id,revision,scope:'official',assessmentId:null,state:'draft',discipline:'matematica',assets:[]});
-   shape(q.content,['stem','response'],[],'questão.conteúdo');
-   if(!types.includes(q.content.response.kind)||q.sources.length!==1||q.classifications.length!==1)
+   const root=q.content, grouped=Object.hasOwn(root,'children');
+   const structured=typeof project==='function'&&(grouped||Object.hasOwn(root,'interpretation'));
+   if(structured){
+     shape(root,['stem',grouped?'children':'response'],['interpretation'],'questão.conteúdo');
+     for(const child of root.children??[])shape(child,['id','stem','response'],['interpretation'],'questão.subitem');
+   }else shape(root,['stem','response'],[],'questão.conteúdo');
+   const responseKinds=grouped?(root.children??[]).map(child=>child.response.kind):[root.response.kind];
+   if(!responseKinds.every(kind=>types.includes(kind))||q.sources.length!==1||q.classifications.length!==1)
      deny(400,'unsupported_editorial_shape');
    const origin=q.sources[0],c=q.classifications[0];
    if(origin.author===null||origin.institution===null||origin.adapted||!verifiedOrigin(origin.url)||
@@ -44,7 +50,7 @@ export function prepareQuestion(input,id,revision,{types=['multiple_choice','dis
       !verifiedOrigin(c.curriculum[0].evidence))deny(400,'invalid_synthetic_provenance');
    const response=q.content.response,baserow={id,revision,title:q.title,stage:c.stage,topic:c.topic,difficulty:q.difficulty,bncc:c.curriculum[0].code};
    // Reuse the unchanged catalog's strict public adapter and reject what it can't faithfully represent.
-   const legacy=['multiple_choice','discursive'].includes(response.kind);
+   const legacy=!structured&&['multiple_choice','discursive'].includes(response.kind);
    const publicDoc=JSON.stringify(legacy?{kind:response.kind,stem:q.content.stem,
     choices:response.kind==='multiple_choice'?response.options.map(o=>({id:o.id,content:o.body})):[]}:project(q,baserow));
    if(typeof baserow.bncc!=='string'||!/^EF\d{2}MA\d{2}$/u.test(baserow.bncc))deny(400,'invalid_editorial_question');
