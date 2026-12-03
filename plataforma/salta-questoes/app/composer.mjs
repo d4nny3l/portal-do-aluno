@@ -8,15 +8,15 @@ function mills(v){
 }
 const format=n=>(n/1000).toLocaleString('pt-BR',{useGrouping:false,maximumFractionDigits:3});
 export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
- let model=null,dirty=false,pending=null,waiting=false,mark=0,edit=0,conflict=false,blockedEdit=null,controller=null,listRun=0,listAbort=null,listScope=null,pages=[null],page=0,next=null;
- const scheduler=autosave({ready:()=>!!scope()&&!document.hidden&&draftRecovery()&&!!model&&dirty&&!waiting&&!pending&&!conflict&&blockedEdit!==edit,submit:()=>void save(null,true)});
+ let model=null,dirty=false,pending=null,waiting=false,mark=0,edit=0,conflict=false,blockedEdit=null,controller=null,listRun=0,listAbort=null,listScope=null,pages=[null],page=0,next=null,assemblyLock=null;
+ const scheduler=autosave({ready:()=>!!scope()&&!assemblyLock&&!document.hidden&&draftRecovery()&&!!model&&dirty&&!waiting&&!pending&&!conflict&&blockedEdit!==edit,submit:()=>void save(null,true)});
  const status=t=>spellStatus(ui('draft-status'),t);
  function controls(){
-   const blocked=waiting||!!pending||!scope();
-   const editingBlocked=!scope()||((waiting||!!pending)&&!(draftRecovery()&&pending?.automatic));
+   const blocked=waiting||!!pending||!!assemblyLock||!scope();
+   const editingBlocked=!scope()||!!assemblyLock||((waiting||!!pending)&&!(draftRecovery()&&pending?.automatic));
    for(const group of ['create','reopen'])for(const field of ui(group).elements)field.disabled=blocked||dirty;
    for(const field of ui('slots').querySelectorAll('input,button'))field.disabled=editingBlocked||field.dataset.limit==='1';
-   ui('title').disabled=editingBlocked||!model;ui('save').disabled=blocked||!model||!dirty||conflict||((model.lane===2||model.slots.some(s=>s.attachment==='text-v2'))&&!composerV2());
+   ui('title').disabled=editingBlocked||!model;ui('save').disabled=blocked||!model||!dirty||conflict||!!assemblyLock||((model.lane===2||model.slots.some(s=>s.attachment==='text-v2'))&&!composerV2());
    ui('discard').hidden=!dirty||!model||!!pending;ui('discard').disabled=waiting;
    ui('retry').hidden=!pending||waiting;
    ui('retry').disabled=!scope()||(pending?.automatic&&!draftRecovery())||(pending?.path.startsWith('draft-v2')&&!composerV2());
@@ -24,7 +24,7 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
    onChange();
  }
  function reset(){
-   mark++;edit++;conflict=false;blockedEdit=null;controller?.abort();controller=null;scheduler.cancel();resetList();ui('draft-query').value='';ui('draft-sort').value='recent';model=null;dirty=false;pending=null;waiting=false;ui('draft').hidden=true;
+   mark++;edit++;assemblyLock=null;conflict=false;blockedEdit=null;controller?.abort();controller=null;scheduler.cancel();resetList();ui('draft-query').value='';ui('draft-sort').value='recent';model=null;dirty=false;pending=null;waiting=false;ui('draft').hidden=true;
    ui('title').value='';ui('code').textContent='';ui('slots').replaceChildren();ui('create').reset();ui('reopen').reset();
    status('Crie ou reabra um rascunho.');controls();
  }
@@ -122,7 +122,7 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
    }
  }
  ui('create').addEventListener('submit',e=>{
-   e.preventDefault();if(!scope()||waiting||pending||dirty)return;
+   e.preventDefault();if(!scope()||waiting||pending||dirty||assemblyLock)return;
    const title=ui('new-title').value.normalize('NFC').trim();if(!title){status('Informe o título do rascunho.');return;}
    pending=immutableOperation('draft/create',{id:crypto.randomUUID(),requestId:crypto.randomUUID(),expectedVersion:0,title,slots:[]},edit);void transmit(e.submitter);
  });
@@ -153,7 +153,7 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
  function saveOnEnter(e){if(e.key==='Enter'&&draftRecovery()&&!e.isComposing){e.preventDefault();scheduler.cancel();save(null,true);}}
  ui('title').addEventListener('keydown',saveOnEnter);
  ui('slots').addEventListener('keydown',e=>{if(e.target instanceof HTMLInputElement)saveOnEnter(e);});
- function mayAttach(){return !!scope()&&!!model&&!waiting&&!pending&&model.slots.length<24;}
+ function mayAttach(){return !!scope()&&!!model&&!waiting&&!pending&&!assemblyLock&&model.slots.length<24;}
  function attach(q,attachment){
    if(!mayAttach())return;
    const slotId=crypto.randomUUID();model.slots.push({slotId,questionId:q.id,revision:q.revision,availability:'active',raw:'1',attachment});
@@ -179,7 +179,7 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
        if(!uuid.test(x.id)||x.status!=='draft'||typeof x.title!=='string'||!Number.isSafeInteger(x.version)||!Number.isSafeInteger(x.itemCount)||
          x.updatedAt!==null&&!Number.isSafeInteger(x.updatedAt))throw Error('draft_list_protocol');
        const item=make('li'),button=action(x.title,()=>{
-         if(waiting||pending||dirty&&!confirm('Descartar alterações não confirmadas para abrir esta avaliação?'))return;
+         if(waiting||pending||assemblyLock||dirty&&!confirm('Descartar alterações não confirmadas para abrir esta avaliação?'))return;
          void reopen(x.id,button);
        });
        const when=x.updatedAt===null?'Data indisponível':new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(x.updatedAt);
@@ -213,5 +213,23 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
    }
    if(!scope()){scheduler.cancel();resetList();}else scheduler.schedule();
  }
- return {reset,attach,mayAttach,controls,sync,suspend,featureChanged,resetList,hasWork:()=>dirty||!!pending,isWaiting:()=>waiting&&!pending?.automatic};
+ function baseForAssembly(){
+   return scope()&&model&&!dirty&&!pending&&!waiting&&!conflict?{id:model.id,version:model.version,lane:model.lane}:null;
+ }
+ function lockAssembly(expected){
+   const b=baseForAssembly();
+   if(assemblyLock||!b||b.id!==expected.id||b.version!==expected.version||b.lane!==expected.lane)return null;
+   assemblyLock=Symbol('assembly');scheduler.cancel();controls();return assemblyLock;
+ }
+ function unlockAssembly(lease){if(lease&&assemblyLock===lease){assemblyLock=null;controls();}}
+ async function confirmAssembly(lease,receipt,signal){
+   const here=scope(),ticket=mark;if(!here||assemblyLock!==lease)throw Error('assembly_context');
+   const extended=composerV2(),r=await api(extended?'draft-v2':'draft',{params:{...here,id:receipt.id},signal});
+   if(ticket!==mark||assemblyLock!==lease||scope()!==here||document.hidden)throw Error('assembly_context');
+   if(r.draft?.version!==receipt.version)throw Object.assign(Error('assembly_newer_head'),{status:409});
+   accepted(r.draft,receipt.id,extended);
+   status('Salvo · versão '+receipt.version);
+   if(draftRecovery()&&!document.hidden)void loadList();
+ }
+ return {reset,attach,mayAttach,controls,sync,suspend,featureChanged,resetList,baseForAssembly,lockAssembly,unlockAssembly,confirmAssembly,hasWork:()=>dirty||!!pending||!!assemblyLock,isWaiting:()=>waiting&&!pending?.automatic};
 }

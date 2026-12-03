@@ -18,6 +18,14 @@ export function markup(host){
  '<p id="qapp-ref-status" class="qapp-status" aria-live="polite" role="status">'+logo('clock')+'<span></span></p><button id="qapp-ref-reload" type="button" class="qapp-secondary">Atualizar referências</button>'+
  '<button id="qapp-ref-retry" type="button" class="qapp-secondary" hidden>Confirmar a mesma mudança</button><ul id="qapp-ref-list"></ul>'+
  '<button id="qapp-ref-prev" type="button" class="qapp-secondary" hidden>Página anterior de referências</button><button id="qapp-ref-next" type="button" class="qapp-secondary" hidden>Próxima página de referências</button></section>'+
+ '<section id="qapp-auto" class="qapp-auto" aria-labelledby="qapp-auto-heading" hidden><h4 id="qapp-auto-heading" tabindex="-1">Montagem automática</h4>'+
+ '<p id="qapp-auto-help" class="qapp-help">Matemática · questões oficiais verificadas. Abra um rascunho salvo para começar.</p>'+
+ '<form id="qapp-auto-form"><label for="qapp-auto-points">Pontos por questão selecionada</label><input id="qapp-auto-points" inputmode="decimal" maxlength="8" value="1" required>'+
+ '<div id="qapp-auto-criteria"></div><button type="button" id="qapp-auto-add" class="qapp-secondary">Adicionar critério</button> <button type="submit" class="qapp-primary">Gerar prévia</button></form>'+
+ '<p id="qapp-auto-status" class="qapp-status" aria-live="polite" role="status">'+logo('clock')+'<span></span></p>'+
+ '<div id="qapp-auto-result" hidden><h5 id="qapp-auto-result-heading" tabindex="-1">Prévia da seleção</h5><ul id="qapp-auto-counts"></ul><ol id="qapp-auto-items"></ol>'+
+ '<button type="button" class="qapp-primary" id="qapp-auto-apply" hidden>Aplicar seleção ao rascunho</button></div>'+
+ '<button type="button" class="qapp-secondary" id="qapp-auto-retry" hidden>Confirmar a mesma aplicação</button></section>'+
  '<form id="qapp-create"><label for="qapp-new-title">Título do novo rascunho</label><input id="qapp-new-title" maxlength="120" required><button type="submit" class="qapp-primary">Criar rascunho</button></form>'+
  '<form id="qapp-reopen"><label for="qapp-code-input">Código do rascunho</label><input id="qapp-code-input" maxlength="36" autocomplete="off" required><button class="qapp-secondary">Reabrir rascunho</button></form>'+
  '<p id="qapp-draft-status" class="qapp-status" role="status" aria-live="polite">'+logo('clock')+'<span></span></p><button type="button" class="qapp-secondary" id="qapp-retry" hidden>Confirmar a mesma gravação</button>'+
@@ -35,8 +43,8 @@ export function link(host,activate){
 }
 
 export function spellStatus(n,text){
- const symbol=/^(Salvo|Versão|Acesso confirmado|Rascunhos encontrados|Referência guardada|Coleção criada|Coleção atualizada|Referência removida)/u.test(text)?'check-circle':
-  /^(Conflito|Não foi|Gravação não|O servidor|Uma revisão|Informe|Lista mudou|Não deu|Conflito nas referências)/u.test(text)?'circle-x':'clock';
+ const symbol=/^(Salvo|Versão|Acesso confirmado|Rascunhos encontrados|Referência guardada|Coleção criada|Coleção atualizada|Referência removida|Seleção aplicada)/u.test(text)?'check-circle':
+  /^(Conflito|Não foi|Gravação não|O servidor|Uma revisão|Informe|Lista mudou|Não deu|Conflito nas referências|Não foi|Seleção incompleta|Prévia expirada)/u.test(text)?'circle-x':'clock';
  n.querySelector('use').setAttribute('href','./salta-visual/icons.svg#v2-'+symbol);
  n.querySelector('span').textContent=text;
 }
