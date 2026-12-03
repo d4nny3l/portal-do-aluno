@@ -49,8 +49,14 @@ async function mount(){
  }
  const key=({id,revision})=>id+'@'+revision;
  const label=(x)=>x.title||x.id;
+ function pickFocus(ref,action){
+   const list=[...$('selected').querySelectorAll('[data-q2-ref]')].filter(x=>x.dataset.q2Ref===ref);
+   return list.find(x=>x.dataset.q2Action===action)??list.find(x=>x.dataset.q2Action==='remove');
+ }
  function drawPicks(){
-   const ul=$('selected');ul.replaceChildren();
+   const ul=$('selected'), before=ul.contains(document.activeElement)?document.activeElement:null;
+   const previous=before?.dataset.q2Ref, previousAction=before?.dataset.q2Action;
+   ul.replaceChildren();
    const count=picks.size;
    state('selection-status',count?'list-checks':'circle-help',count===0?'Nenhuma questão selecionada.':count===1?'1 questão nesta sessão.':count+' questões nesta sessão.');
    for(const p of picks.values()){
@@ -62,13 +68,17 @@ async function mount(){
        withIcon(note,p.status==='pending'?'circle-help':'circle-x',p.status==='pending'?'Conferindo revisão…':p.status==='unavailable'?'Revisão indisponível.':'Não foi possível conferir a revisão.');
        row.append(note);
      }
-     if(p.status==='error')row.append(btn('Conferir '+p.id,'search',async()=>{await confirmPick(p);}));
-     row.append(btn('Remover '+p.id,'x',()=>{
-       const affected=key(p);picks.delete(affected);save();drawPicks();drawList();
-       $('selected-title').focus();
-     }));
+     const ref=key(p);
+     const mark=(b,action)=>{b.dataset.q2Ref=ref;b.dataset.q2Action=action;row.append(b);};
+     if(p.status==='error')mark(btn('Conferir '+p.id,'search',async()=>{await confirmPick(p);}), 'retry');
+     mark(btn('Remover '+p.id,'x',()=>{
+       const list=[...picks.keys()], pos=list.indexOf(ref), neighbor=list[pos+1]??list[pos-1];
+       picks.delete(ref);save();drawPicks();drawList();
+       (neighbor&&pickFocus(neighbor,'remove')||$('selected-title')).focus();
+     }), 'remove');
      ul.append(row);
    }
+   if(previous)pickFocus(previous,previousAction)?.focus();
  }
  async function confirmPick(p){
    const k=key(p);

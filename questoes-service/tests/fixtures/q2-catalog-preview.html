@@ -20,11 +20,11 @@
 <a class="q2-skip" href="#q2-selected-title">Ir para a seleção</a>
 <form id="q2-search" class="q2-panel" aria-label="Pesquisar questões">
   <div class="q2-fields">
-  <label>Buscar por<select name="mode"><option value="text">Texto</option><option value="id">Identificador exato</option></select></label>
-  <label>Termo de busca<input type="search" name="term" maxlength="160" placeholder="Ex.: equação"></label>
-  <label>Tema<select name="topic"><option value="">Todos</option><option value="equacoes">Equações</option><option value="geometria">Geometria</option><option value="estatistica">Estatística</option></select></label>
-  <label>Dificuldade<select name="difficulty"><option value="">Todas</option><option value="facil">Fácil</option><option value="media">Média</option><option value="dificil">Difícil</option></select></label>
-  <label>Ordenar por<select name="sort"><option value="relevance">Relevância</option><option value="title-asc">Título</option><option value="id-asc">Identificador (crescente)</option><option value="id-desc">Identificador (decrescente)</option></select></label>
+  <div class="q2-field"><label for="q2-input-mode">Buscar por</label><select id="q2-input-mode" name="mode"><option value="text">Texto</option><option value="id">Identificador exato</option></select></div>
+  <div class="q2-field"><label for="q2-input-term">Termo de busca</label><input id="q2-input-term" type="search" name="term" maxlength="160" placeholder="Ex.: equação"></div>
+  <div class="q2-field"><label for="q2-input-topic">Tema</label><select id="q2-input-topic" name="topic"><option value="">Todos</option><option value="equacoes">Equações</option><option value="geometria">Geometria</option><option value="estatistica">Estatística</option></select></div>
+  <div class="q2-field"><label for="q2-input-difficulty">Dificuldade</label><select id="q2-input-difficulty" name="difficulty"><option value="">Todas</option><option value="facil">Fácil</option><option value="media">Média</option><option value="dificil">Difícil</option></select></div>
+  <div class="q2-field"><label for="q2-input-sort">Ordenar por</label><select id="q2-input-sort" name="sort"><option value="relevance">Relevância</option><option value="title-asc">Título</option><option value="id-asc">Identificador (crescente)</option><option value="id-desc">Identificador (decrescente)</option></select></div>
   </div>
   <div class="q2-actions"><button class="button-primary" type="submit" id="q2-submit">Buscar</button><button class="secondary" type="button" id="q2-clear">Limpar filtros</button></div>
 </form>

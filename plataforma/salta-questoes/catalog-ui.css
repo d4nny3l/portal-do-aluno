@@ -12,16 +12,16 @@
 .q2-panel { background: white; border: 1px solid var(--s6-line, #dce3eb); border-radius: var(--s6-radius, 14px); padding: clamp(.8rem,2vw,1.25rem); min-width: 0; }
 .q2-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr); gap: 1rem; align-items: start; margin-top: 1rem; }
 .q2-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap: .75rem; margin-bottom: 1rem; }
-.q2-fields label { display: grid; min-width: 0; gap: .3rem; }
+.q2-fields .q2-field { display: grid; min-width: 0; gap: .3rem; }
 .q2-fields input, .q2-fields select { width: 100%; min-width: 0; min-height: 44px; }
 .q2-actions { display: flex; gap: .55rem; flex-wrap: wrap; align-items: center; margin-block-start: .65rem; }
-.q2-catalog button { display: inline-flex; gap: .4em; justify-content: center; align-items: center; min-height: 44px; max-width: 100%; text-align: start; white-space: normal; }
-.q2-catalog .q2-panel :is(button,input,select,a,[tabindex]):focus-visible, .q2-skip:focus-visible { outline: 3px solid var(--s6-blue, #166aa6); outline-offset: 3px; }
-#q2-root button.button-primary { color: var(--s6-white); background: var(--s6-navy); }
-#q2-root button.button-primary:hover { background: var(--s6-blue); }
-#q2-root button.secondary { color: var(--s6-navy); background: var(--s6-white); border: 1px solid var(--s6-navy); }
+.q2-catalog button { display: inline-flex; gap: .4em; justify-content: center; align-items: center; min-height: 44px; max-width: 100%; border-radius: var(--s6-control); text-align: start; white-space: normal; }
+.q2-catalog .q2-panel :is(button,input,select,a,[tabindex]):focus-visible, .q2-skip:focus-visible { outline: 3px solid var(--s6-blue, #166aa6); outline-offset: 2px; }
+#q2-root button.button-primary { color: var(--s6-white); background: var(--s6-blue); border: 1px solid var(--s6-blue); }
+#q2-root button.button-primary:hover:not(:disabled) { background: var(--s6-navy); border-color: var(--s6-navy); }
+#q2-root button.secondary { color: var(--s6-navy); background: var(--s6-white); border: 1px solid #8195a8; }
 #q2-root button.secondary:hover:not(:disabled) { background: var(--s6-soft); }
-.q2-catalog button:disabled { cursor: default; opacity: .65; }
+#q2-root button:disabled { cursor: default; opacity: 1; background: var(--s6-bg); color: var(--s6-muted); border: 1px solid var(--s6-line); }
 .q2-items { padding: 0; margin: 0; list-style: none; }
 .q2-items > li { padding-block: .8rem; border-bottom: 1px solid var(--s6-line, #dce3eb); overflow-wrap: anywhere; }
 .q2-items > li:last-child { border-bottom: 0; }
