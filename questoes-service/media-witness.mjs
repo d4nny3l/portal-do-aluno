@@ -76,10 +76,16 @@ export function createMediaWitness(db,need){
  const write=(s,...a)=>db.prepare(s).run(...a);
  const find=(s,...a)=>db.prepare(s).get(...a);
  function assertReady(ref){
-   const hit=find(`SELECT a.id FROM q2m_attestations a LEFT JOIN q2m_revocations v ON v.attestation_id=a.id
-     WHERE a.print_sha=? AND a.rights_digest=? AND a.adapted=? AND v.attestation_id IS NULL ORDER BY a.id LIMIT 1`,
-     ref.print_sha,ref.rights_digest,ref.adapted);
-   need(hit,'assets_not_verified',409);return hit.id;
+   // The current Q0 asset declaration has no immutable original/attestation ID.
+   // Match historical candidates too: revoking one must never switch the
+   // presumed original to another candidate with the same derivative.
+   const hits=db.prepare(`SELECT a.id,v.attestation_id AS revoked
+     FROM q2m_attestations a LEFT JOIN q2m_revocations v ON v.attestation_id=a.id
+     WHERE a.print_sha=? AND a.rights_digest=? AND a.adapted=? LIMIT 2`)
+     .all(ref.print_sha,ref.rights_digest,ref.adapted);
+   need(hits.length<=1,'media_provenance_ambiguous',409);
+   need(hits.length===1&&hits[0].revoked===null,'assets_not_verified',409);
+   return hits[0].id;
  }
  return Object.freeze({
    prepare(input){

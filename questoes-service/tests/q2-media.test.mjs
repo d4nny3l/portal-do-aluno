@@ -174,3 +174,25 @@ test('local migration does not permit retroactive proof or stale historical witn
   assert.equal(get(f.catalog,q.id),null);
  }finally{f.db.close();}
 });
+
+test('a shared derivative never guesses its original or switches provenance on revocation',()=>{
+ const f=mediaFixture();
+ try{
+  const origA=makePNG(12),origB=makePNG(13),print=makePNG(14);
+  const asset=mediaAsset('ambiguous',print,{adapted:true,rights:{...license,adaptation:true}});
+  const a=attest(f.repo,asset,print,'attest-original-a',{sourceBytes:origA});
+  const qA=add(show('already-linked'),asset);op(f.repo,qA);
+  const b=attest(f.repo,asset,print,'attest-original-b',{sourceBytes:origB});
+  assert.notEqual(a.id,b.id);
+  assert.equal(f.db.prepare('SELECT attestation_id FROM q2m_refs WHERE question_id=?').get(qA.id).attestation_id,a.id);
+  const qB=add(show('needs-provenance'),asset);
+  save(f.repo,qB,'save-amb');review(f.repo,qB,'review-amb');
+  assert.throws(()=>live(f.repo,qB,0,'publish-amb'),err('media_provenance_ambiguous',409));
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM q2m_publications WHERE question_id=?').get(qB.id).n,0);
+  assert.ok(get(f.catalog,qA.id));
+  assert.equal(f.repo.revokeMedia('owner',{requestId:'retire-original-a',id:a.id}).held,1);
+  assert.equal(get(f.catalog,qA.id),null);
+  assert.throws(()=>live(f.repo,qB,0,'publish-amb'),err('media_provenance_ambiguous',409));
+  assert.equal(get(f.catalog,qB.id),null);
+ }finally{f.db.close();}
+});
