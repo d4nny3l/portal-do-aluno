@@ -87,18 +87,22 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
     QUESTOES_TEACHER_REFERENCES_ENABLED:'true',QUESTOES_DRAFT_RECOVERY_ENABLED:'true',QUESTOES_COMPOSER_V2_ENABLED:'true',QUESTOES_READ_ONLY_ENABLED:'true',QUESTOES_FORMATS_CATALOG_ENABLED:'true',QUESTOES_COMPOSER_ENABLED:'true',QUESTOES_CURSOR_SIGNING_SECRET:salt(),
     QUESTOES_SYNTHETIC_MEDIA_ENABLED:'true',QUESTOES_SYNTHETIC_STIMULUS_ENABLED:'true',QUESTOES_SYNTHETIC_EDITOR_ENABLED:'true',QUESTOES_FORMATS_EDITOR_ENABLED:'true',
     QUESTOES_EDITOR_PRINCIPAL_ID:'fixture-mapped-owner',QUESTOES_EDITOR_SCOPE:'inst-sul/turma-comum/periodo-um'};
+   // Fixture-only routing: exercise all independent capability switches against the same native stores.
+   const variants=['000','001','010','011','100','101','110','111'];
+   const variantName=m=>m==='111'?'app':'app-'+m;
+   const appServices=Object.fromEntries(variants.map(m=>['APP_'+m,variantName(m)]));
+   const appWorkers=variants.map(m=>({...common,name:variantName(m),script:app,bindings:{...flags,
+    QUESTOES_COMPOSER_V2_ENABLED:String(m[0]==='1'),QUESTOES_DRAFT_RECOVERY_ENABLED:String(m[1]==='1'),
+    QUESTOES_TEACHER_REFERENCES_ENABLED:String(m[2]==='1')}}));
    const opts=convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[{
     name:'fixture-router',modules:true,compatibilityDate:'2026-10-01',
-    script:"export default {fetch(r,e){const p=new URL(r.url).pathname;return (p.startsWith('/questoes/v2/editor/')?e.EDITOR:p.startsWith('/questoes/v2/stimulus/')?e.STIMULUS:p.startsWith('/questoes/v1/composer/')||p.startsWith('/questoes/v2/composer/')?r.headers.has('X-Fixture-Archived')?e.ARCHIVED:r.headers.has('X-Fixture-Composer-Off')?e.COMPOSER_OFF:r.headers.has('X-Fixture-Recovery-Off')?e.COMPOSER_NO_RECOVERY:e.COMPOSER:r.headers.has('X-Fixture-Off')?e.OFF:r.headers.has('X-Fixture-Refs-Off')&&p.includes('/references')?e.APP_REFS_OFF:r.headers.has('X-Fixture-Refs-Off')&&p.endsWith('/capability')?r.headers.has('X-Fixture-Composer-Off')?e.APP_LEGACY:r.headers.has('X-Fixture-Recovery-Off')?e.APP_NO_RECOVERY:e.APP_REFS_OFF:r.headers.has('X-Fixture-Composer-Off')?e.APP_LEGACY:r.headers.has('X-Fixture-Recovery-Off')?e.APP_NO_RECOVERY:e.APP).fetch(r);}}",
-    serviceBindings:{EDITOR:'editor',STIMULUS:'stimulus',OFF:'off',APP:'app',APP_LEGACY:'app-legacy',COMPOSER:'composer',COMPOSER_OFF:'composer-off',ARCHIVED:'archived',APP_REFS_OFF:'app-refs-off',APP_NO_RECOVERY:'app-no-recovery',COMPOSER_NO_RECOVERY:'composer-no-recovery'}
-   },{...common,name:'app',script:app,bindings:flags},{...common,name:'off',script:app,bindings:{...flags,QUESTOES_APP_ENABLED:'false'}},
-   {...common,name:'app-legacy',script:app,bindings:{...flags,QUESTOES_COMPOSER_V2_ENABLED:'false',QUESTOES_TEACHER_REFERENCES_ENABLED:'false',QUESTOES_DRAFT_RECOVERY_ENABLED:draftRecovery?'true':'false'}},
+    script:"export default {fetch(r,e){const p=new URL(r.url).pathname,enable=(name)=>r.headers.has('X-Fixture-'+name+'-Off')?'0':'1',m=enable('Composer')+enable('Recovery')+enable('Refs');return (p.startsWith('/questoes/v2/editor/')?e.EDITOR:p.startsWith('/questoes/v2/stimulus/')?e.STIMULUS:p.startsWith('/questoes/v1/composer/')||p.startsWith('/questoes/v2/composer/')?r.headers.has('X-Fixture-Archived')?e.ARCHIVED:m[0]==='0'?e.COMPOSER_OFF:m[1]==='0'?e.COMPOSER_NO_RECOVERY:e.COMPOSER:r.headers.has('X-Fixture-Off')?e.OFF:e['APP_'+m]).fetch(r);}}",
+    serviceBindings:{EDITOR:'editor',STIMULUS:'stimulus',OFF:'off',COMPOSER:'composer',COMPOSER_OFF:'composer-off',ARCHIVED:'archived',COMPOSER_NO_RECOVERY:'composer-no-recovery',...appServices}
+   },...appWorkers,{...common,name:'off',script:app,bindings:{...flags,QUESTOES_APP_ENABLED:'false'}},
    {...common,name:'composer',script:nativeComposer[0],bindings:flags},
    {...common,name:'composer-off',script:nativeComposer[0],bindings:{...flags,QUESTOES_COMPOSER_V2_ENABLED:'false'}},
-   {...common,name:'archived',script:nativeComposer[1]??nativeComposer[0],bindings:{...flags,QUESTOES_COMPOSER_V2_ENABLED:'false'}},
-   {...common,name:'app-no-recovery',script:app,bindings:{...flags,QUESTOES_TEACHER_REFERENCES_ENABLED:teacherReferences?'true':'false',QUESTOES_DRAFT_RECOVERY_ENABLED:'false'}},
-   {...common,name:'app-refs-off',script:app,bindings:{...flags,QUESTOES_TEACHER_REFERENCES_ENABLED:'false'}},
    {...common,name:'composer-no-recovery',script:nativeComposer[0],bindings:{...flags,QUESTOES_DRAFT_RECOVERY_ENABLED:'false'}},
+   {...common,name:'archived',script:nativeComposer[1]??nativeComposer[0],bindings:{...flags,QUESTOES_COMPOSER_V2_ENABLED:'false',QUESTOES_DRAFT_RECOVERY_ENABLED:'false'}},
    {...common,name:'editor',script:editor,bindings:flags},{...common,name:'stimulus',script:stimulus,bindings:flags},
    {name:'auth',script:readFileSync(join(root,'auth-worker/worker.js'),'utf8'),modules:true,compatibilityDate:'2026-09-29',
     durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}}}]});
