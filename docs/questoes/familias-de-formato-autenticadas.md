@@ -1,0 +1,15 @@
+# Famílias de formatos: contrato autenticado em prova local
+
+Serviços isolados, desligados por padrão, em Auth SALTA/workerd/D1 sintéticos. Nenhuma rota existente muda de nome. O catálogo v2 de teste (`/questoes/v2/catalog/search`, `/questoes/v2/catalog/item` e `/questoes/v2/session`) é separado do v1. A edição v2 (`/questoes/v2/editor/...`) usa a mesma autorização do Owner designado, escopo único, journal, recibo e atestação de #205. A validação Q0 continua privada: respostas, aceites, valor/tolerância, critérios e resolução ficam fora do catálogo. A busca e a leitura pública exigem a mesma sessão, concessão e posição de publicação.
+
+O v2 lê os dois formatos legados sem conversão de blobs e acrescenta somente:
+- `right_wrong`: opções neutras fixas Certo/Errado; `true_false`: Verdadeiro/Falso. Não contém opção correta.
+- `short_text`: enunciado tipado; sem respostas aceitas.
+- `numeric`: enunciado e unidade curta opcional, sem valor ou tolerância.
+- `text_production`: enunciado e espaço declarado (linhas, caixa, aberto), sem resposta esperada ou critérios.
+
+A família estendida é identificada pela marca persistida `schema: "salta.questao.publica.v2"` na projeção imutável; legado aceito é o envelope sem marcador com forma e tipos anteriores. A migração aditiva não altera nenhum byte legado. Uma trava D1 valida marca, forma e relação com o conteúdo canônico ao apendar o evento e não permite trocar a família de um ID. Alterar um tipo dentro da mesma família exige nova revisão e nova atestação, sem trocar o endereço de revisões antigas. Não existe segunda tabela de ponteiros: `qac_live` é o mesmo ponteiro de publicação para ambas e o catálogo v1 filtra a família antes de ordenar/paginar ou abrir pelo ID. Os cursores v1/v2 não se misturam; como a geração autenticada é compartilhada por escopo, publicação/retirada apenas v2 pode invalidar cursor v1 em uso. O fluxo esperado é refazer a busca.
+
+O compositor v1 aceita somente família v1 elegível: filtra vínculos no SELECT de disponibilidade e no INSERT atômico de gravação. Cliente que apresente v2 não consegue confirmar a operação; rascunhos, recibos, revisões e vínculos anteriores são preservados. Sem prova de renderização/impresso, correção manual ou automática, estimativa de completude dos 14 formatos, exportação, autoria, OMR ou Acervo. Não ler conteúdo real.
+
+A prova começa com binários exatos do predecessor e com D1 preenchido: um item publicado, um em revisão, um rascunho vinculado e recibos. Sem recriar D1, aplica a migração, usa leitores compatíveis, continua a revisão antiga e reinspeciona os bytes, recibos e vínculos. Ativar v2 exige migração, binários v1 filtrados e habilitação separada das leituras e escritas v2. Para recuar, desligar v2 e manter os leitores v1 filtrados. Não reinstalar binários v1 sem filtro enquanto houver publicação v2 ativa nessa base; se indispensável, retirar cada publicação incompatível via fluxo editorial controlado antes de retomar os leitores antigos. Não excluir tabelas/versões/recibos como forma de rollback. Não é autorização de deploy.

@@ -83,12 +83,16 @@ const joins=` JOIN qac_live l ON l.institution_id=v.institution_id AND l.class_i
  JOIN qac_scopes s ON s.institution_id=v.institution_id AND s.class_id=v.class_id AND s.period_id=v.period_id
  JOIN qac_grants g ON g.institution_id=v.institution_id AND g.class_id=v.class_id AND g.period_id=v.period_id
  JOIN qac_principals a ON a.id=g.principal_id`;
+// Outer SELECT alias must be v. Existing immutable unversioned envelopes are the v1 family.
+export const V1_KIND_SQL="(json_type(v.public_doc,'$.schema') IS NULL AND json_type(v.public_doc,'$.stem')='array' AND json_type(v.public_doc,'$.choices')='array' AND json_extract(v.public_doc,'$.kind') IN ('multiple_choice','discursive'))";
+const V2_KIND_SQL="(json_extract(v.public_doc,'$.schema')='salta.questao.publica.v2' AND json_type(v.public_doc,'$.stem')='array' AND json_type(v.public_doc,'$.presentation')='object' AND json_extract(v.public_doc,'$.kind') IN ('right_wrong','true_false','short_text','numeric','text_production'))";
+const laneSQL=extended=>extended===true?'('+V1_KIND_SQL+' OR '+V2_KIND_SQL+')':V1_KIND_SQL;
 const gate=`s.generation=? AND g.principal_id=? AND g.epoch=? AND g.enabled=1 AND g.expires_at>? AND a.epoch=? AND a.enabled=1 AND a.expires_at>?`;
 const gated=(actor,grant)=>[grant.generation,actor.id,grant.epoch,Date.now(),actor.epoch,Date.now()];
 const select='v.id,v.revision,v.title,v.stage,v.topic,v.difficulty,v.bncc';
-export async function search(db,actor,scope,grant,query,after){
+export async function search(db,actor,scope,grant,query,after,extended=false){
  const indexed=['bncc','topic','stage','difficulty'].find(name=>query[name]!==null);
- const clauses=[scopeSQL,gate,'v.id>?'], args=[...scopeValues(scope),...gated(actor,grant),after];
+ const clauses=[scopeSQL,gate,laneSQL(extended),'v.id>?'], args=[...scopeValues(scope),...gated(actor,grant),after];
  for(const name of ['stage','topic','difficulty','bncc']){
    if(query[name]!==null){clauses.push('v.'+name+'=?');args.push(query[name]);}
  }
@@ -100,12 +104,12 @@ export async function search(db,actor,scope,grant,query,after){
   args.push(term,term+'\uffff');
  }
  const index=indexed?' INDEXED BY qac_'+indexed:'';
- const {results}=await db.prepare(`SELECT ${select} FROM qac_versions v${index}${joins} WHERE ${clauses.join(' AND ')} ORDER BY v.id LIMIT ?`)
+ const {results}=await db.prepare(`SELECT ${select}${extended===true?",json_extract(v.public_doc,'$.kind') AS kind":""} FROM qac_versions v${index}${joins} WHERE ${clauses.join(' AND ')} ORDER BY v.id LIMIT ?`)
   .bind(...args,query.limit+1).all();
- return {items:results.slice(0,query.limit).map(summary),more:results.length>query.limit};
+ return {items:results.slice(0,query.limit).map(r=>extended===true?{...summary(r),kind:r.kind}:summary(r)),more:results.length>query.limit};
 }
-export function pinned(db,actor,scope,grant,pin){
+export function pinned(db,actor,scope,grant,pin,extended=false){
  return db.prepare(`SELECT ${select},v.public_doc FROM qac_versions v${joins}
-    WHERE ${scopeSQL} AND ${gate} AND v.id=? AND v.revision=? LIMIT 1`)
+    WHERE ${scopeSQL} AND ${gate} AND ${laneSQL(extended)} AND v.id=? AND v.revision=? LIMIT 1`)
    .bind(...scopeValues(scope),...gated(actor,grant),pin.item,pin.revision).first();
 }
