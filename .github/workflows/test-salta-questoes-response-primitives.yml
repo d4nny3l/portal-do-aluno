@@ -49,4 +49,5 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/salta-formats-predecessor-206" d11218ba7b4ad5bc58c483828d8b88262c9ab1b0
           test "$(git -C "$RUNNER_TEMP/salta-formats-predecessor-206" rev-parse HEAD)" = "d11218ba7b4ad5bc58c483828d8b88262c9ab1b0"
           export SALTA_QUESTOES_PREDECESSOR_206_TREE="$RUNNER_TEMP/salta-formats-predecessor-206"
-          node --test questoes-service/authenticated-catalog/{tests/worker.integration.test.mjs,composer/composer.integration.test.mjs,editor/editor.integration.test.mjs,formats/formats.integration.test.mjs,formats/response-primitives.integration.test.mjs}
+          NODE_PATH="$GITHUB_WORKSPACE/assessments-lab/node_modules" node --test "$SALTA_QUESTOES_PREDECESSOR_206_TREE/questoes-service/authenticated-catalog/formats/formats.integration.test.mjs"
+          node --test questoes-service/authenticated-catalog/{tests/worker.integration.test.mjs,composer/composer.integration.test.mjs,editor/editor.integration.test.mjs,formats/response-primitives.integration.test.mjs}

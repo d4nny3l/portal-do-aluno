@@ -157,6 +157,21 @@ test('same populated D1: exact seven-format predecessor, inherited rows plus fou
  assert.equal(saved.status,200);
  const before=await Promise.all([dbRows(ctx,'qed_events',classic),dbRows(ctx,'qed_events',previous),dbRows(ctx,'qed_events',pending),
    dbRows(ctx,'qac_versions',classic),dbRows(ctx,'qac_versions',previous)]);
+ const legacyExtensions=[];
+ const earlier=[
+   ['right_wrong',{answer:false},{labels:['Certo','Errado']}],
+   ['true_false',{answer:true},{labels:['Verdadeiro','Falso']}],
+   ['short_text',{accepted:['RESPOSTA PRIVADA']},{}],
+   ['text_production',{expected:null,criteria:['CRITÉRIO PRIVADO'],space:{kind:'box',amount:4}},{space:{kind:'box',amount:4}}]
+ ];
+ for(const [i,[kind,r,presentation]] of earlier.entries()){
+   const item=id(10+i),question=fixture('Equações sintéticas de formato anterior');
+   question.content.response={kind,...r};
+   await commit(ctx,owner,'old2',item,question);
+   const snapshot=await catalog(ctx,teacher,'old2','item',{id:item,revision:1});
+   assert.equal(snapshot.status,200);assert.deepEqual(snapshot.body.item.presentation,presentation);
+   legacyExtensions.push({item,snapshot,events:await dbRows(ctx,'qed_events',item),versions:await dbRows(ctx,'qac_versions',item)});
+ }
  const numericBefore=await catalog(ctx,teacher,'old2','item',{id:previous,revision:1});
  assert.equal(numericBefore.status,200);
  assert.equal((await catalog(ctx,teacher,'old2','search')).status,200);
@@ -168,9 +183,15 @@ test('same populated D1: exact seven-format predecessor, inherited rows plus fou
  assert.deepEqual(await Promise.all([dbRows(ctx,'qed_events',classic),dbRows(ctx,'qed_events',previous),dbRows(ctx,'qed_events',pending),
    dbRows(ctx,'qac_versions',classic),dbRows(ctx,'qac_versions',previous)]),before);
  assert.deepEqual(await catalog(ctx,teacher,2,'item',{id:previous,revision:1}),numericBefore);
+ for(const {item,snapshot,events,versions} of legacyExtensions){
+   assert.deepEqual(await catalog(ctx,teacher,2,'item',{id:item,revision:1}),snapshot);
+   assert.deepEqual(await dbRows(ctx,'qed_events',item),events);
+   assert.deepEqual(await dbRows(ctx,'qac_versions',item),versions);
+ }
  assert.deepEqual(await editor(ctx,owner,2,'publish',previousReceipt.pub),previousReceipt.published);
  assert.deepEqual(await compose(ctx,teacher,'save',save),saved);
  assert.equal((await editor(ctx,owner,1,'publish',cmd(pending,2))).body.receipt?.action,'publish');
+ assert.equal((await catalog(ctx,teacher,2,'item',{id:pending,revision:1})).body.item.kind,'discursive');
  const known=await catalog(ctx,teacher,2,'search',{limit:2});
  const expected=['q-009',classic];assert.deepEqual(known.body.items.map(x=>x.id),expected);
  const installed=[];
@@ -211,7 +232,7 @@ test('same populated D1: exact seven-format predecessor, inherited rows plus fou
  const remaining=await catalog(ctx,teacher,1,'search',{limit:2,cursor:sliced.body.cursor});
  assert.deepEqual(remaining.body.items.map(x=>x.id),[pending]);assert.equal(remaining.body.cursor,null);
  const full=await catalog(ctx,teacher,2,'search',{limit:20,stage:'ef'});
- assert.deepEqual(full.body.items.map(x=>x.id),[...expected,previous,...installed,pending]);
+ assert.deepEqual(full.body.items.map(x=>x.id),[...expected,previous,...installed,...legacyExtensions.map(x=>x.item),pending]);
  const kept=await getDraft(ctx,teacher,open.id);
  assert.equal(kept.body.draft.version,2);assert.deepEqual(kept.body.draft.slots,[{...pin,availability:'active'}]);
  const verdict=await editor(ctx,owner,2,'withdraw',cmd(installed.at(-1),3));assert.equal(verdict.body.receipt?.action,'withdraw');
