@@ -38,7 +38,7 @@
    page.on('response',r=>{if(r.status()>=400)bad.push(r.status()+' '+r.url());});
    await page.goto(host+'/plataforma/atelie-salta.html',{waitUntil:'networkidle'});
    const favicon=page.locator('head link[rel=icon]');
-   assert.equal(await favicon.getAttribute('href'),'./atelie-salta-v2-favicon-c.svg');
+   assert.equal(await favicon.getAttribute('href'),'../favicon.svg');
    await page.locator('#tab-telas').click();
    await page.locator('#v2-screen-choice').selectOption('15.9');
    const rootCell=(i,j)=>page.locator('#f2-matrix-slot [data-f2-cell="'+i+':'+j+'"]');
