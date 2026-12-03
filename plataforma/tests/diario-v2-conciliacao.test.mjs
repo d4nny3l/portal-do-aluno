@@ -86,6 +86,47 @@ test('primeira inicial só propõe se outra palavra completa validar a comparaç
   ]);
 });
 
+test('cabeçalho só na primeira linha significativa e nunca é aluno ou motivo de ausência', () => {
+  const alunoCadastrado = aluno('a', 'Lia Luz');
+  const valida = previa([alunoCadastrado], '\r\nMatrícula\tNome\r\n0005\tLia Luz');
+  assert.deepEqual(valida.linhas.map(x => [x.linha, x.estado]), [[2, 'cabecalho'], [3, 'sugestao']]);
+  assert.equal(valida.listaAptaParaAnalisarAusencias, true);
+  assert.deepEqual(valida.ausentesDaLista, []);
+  assert.deepEqual(previa([alunoCadastrado], 'Nome do aluno').linhas.map(x => x.estado), ['cabecalho']);
+  assert.equal(previa([alunoCadastrado], 'Nome do aluno').listaAptaParaAnalisarAusencias, false);
+  const tardio = previa([alunoCadastrado], 'Outra Pessoa\nNome do aluno');
+  assert.equal(tardio.linhas[1].estado, 'invalido');
+  assert.deepEqual(tardio.linhas[1].motivos, ['cabecalho-fora-da-primeira-linha']);
+  assert.deepEqual(tardio.ausentesDaLista, []);
+});
+
+test('CSV e listas com formato desconhecido não criam aluno nem declaram ausentes', () => {
+  const r = previa([aluno('a', 'Lia Luz')], 'Nº;Matrícula;Nome\n01;0005;Lia Luz\nLia, Luz\n01 0005 Lia Luz');
+  assert.deepEqual(r.linhas.map(x => x.estado), ['cabecalho', 'invalido', 'invalido', 'invalido']);
+  assert.deepEqual(r.linhas[1].motivos, ['separador-nao-suportado-use-tabulacao']);
+  assert.equal(r.listaAptaParaAnalisarAusencias, false);
+  assert.deepEqual(r.ausentesDaLista, []);
+});
+
+test('acentos, hífens, apóstrofos e abreviações têm sintaxe válida', () => {
+  const r = previa([
+    aluno('a', 'Ana‑Lúcia D’Ávila'), aluno('b', 'J. P. Nascimento'), aluno('c', "Lívia D'Oliveira"),
+  ], "Ana-Lúcia D’Ávila\nJoão Pedro Nascimento\nLívia D'Oliveira");
+  assert.deepEqual(r.linhas.map(x => x.estado), ['sugestao', 'sugestao', 'sugestao']);
+});
+
+test('rejeita um lote acima de qualquer limite antes de produzir prévia parcial', () => {
+  const a = aluno('a', 'Lia Luz');
+  const casos = [
+    'A'.repeat(256 * 1024 + 1), '\n'.repeat(1000),
+    'A'.repeat(1025), ('Lia Luz\n').repeat(501),
+  ];
+  for (const colagem of casos) assert.throws(() => previa([a], colagem), RangeError);
+  const turmaGrande = Array.from({ length: 501 }, (_, index) => aluno(String(index), 'Lia'));
+  assert.throws(() => previa(turmaGrande, 'Lia'), RangeError);
+  assert.equal(lerListaOficial('Nome\n' + ('Lia\n').repeat(500)).length, 501);
+});
+
 test('rejeita misturar instituições, turmas ou IDs internos duplicados', () => {
   for (const extra of [{ instituicaoId: 'outra' }, { turmaId: 'outra' }]) {
     assert.throws(() => previa([aluno('a', 'Lia'), aluno('b', 'Maria', extra)], 'Lia'), /escopo/u);
