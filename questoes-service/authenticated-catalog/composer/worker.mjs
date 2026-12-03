@@ -66,7 +66,9 @@ async function handle(request,env){
    await fresh();
    const row=await latest(db,actor,scope,grant,id);
    if(!row)deny(404,'draft_not_found');
-   return reply({draft:{id,version:row.version,title:row.title,slots:JSON.parse(row.slots)}});
+   const active=JSON.parse(row.availability);
+   const slots=JSON.parse(row.slots).map(slot=>({...slot,availability:active[slot.slotId]===1?'active':'unavailable'}));
+   return reply({draft:{id,version:row.version,title:row.title,slots}});
  }
  const command=await mutation(request,route==='create');
  await fresh();

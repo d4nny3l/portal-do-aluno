@@ -86,7 +86,7 @@ test('native SALTA Auth + actual D1: teacher-owned exact scope, persistence, rec
  await fail(send(ctx,'/save',b,v1),404,'draft_not_found');
  assert.equal((await send(ctx,'/save',a,v1)).body.receipt.version,2);
  const newSession=await ctx.token('teacher-a');assert.equal((await read(ctx,newSession,req.id)).body.draft.version,2);
- assert.deepEqual((await read(ctx,newSession,req.id)).body.draft.slots,v1.slots);
+ assert.deepEqual((await read(ctx,newSession,req.id)).body.draft.slots,v1.slots.map(s=>({...s,availability:'active'})));
  assert.equal(await count(ctx),2);
  assert.equal((await ctx.logout(a)).status,200);
  await fail(read(ctx,a,req.id),401,'session_required');
@@ -111,14 +111,32 @@ test('real D1 revision CAS, concurrent conflicts, bounded score, exact active at
  assert.equal(await count(ctx),2);
  await ctx.db.prepare("UPDATE qac_live SET state='withdrawn' WHERE institution_id=? AND class_id=? AND period_id=? AND id=?")
   .bind(...Object.values(scopeA),committed.slots[0].questionId).run();
- assert.deepEqual((await read(ctx,a,start.id)).body.draft.slots,committed.slots);
+ assert.deepEqual((await read(ctx,a,start.id)).body.draft.slots,committed.slots.map(s=>({...s,availability:'unavailable'})));
  assert.deepEqual(await send(ctx,'/save',a,committed),responses[index]);
  await fail(send(ctx,'/save',a,{...committed,expectedVersion:2,requestId:randomUUID()}),409,'inactive_reference');
  const removed={...committed,expectedVersion:2,requestId:randomUUID(),slots:[]};
  assert.equal((await send(ctx,'/save',a,removed)).body.receipt.version,3);
  assert.equal(await count(ctx),3);
- for(let i=1;i<40;i++)assert.equal((await send(ctx,'/create',a,open())).status,200);
+ for(let i=1;i<100;i++)assert.equal((await send(ctx,'/create',a,open())).status,200);
  await fail(send(ctx,'/create',a,open()),409,'draft_capacity');
- assert.equal(await count(ctx),42);
+ assert.equal(await count(ctx),102);
  assert.doesNotMatch(JSON.stringify(await read(ctx,a,start.id)),/gabarito|answer|rubrica|resolution|public_doc/i);
+});
+
+test('reopen distinguishes exact replaced/withdrawn pins from a neighbor, then supports intentional removal',async t=>{
+ const ctx=await context(t), a=await ctx.token('teacher-a'), req=open(), scope=Object.values(scopeA);
+ assert.equal((await send(ctx,'/create',a,req)).status,200);
+ const slots=[slot('q-001',2),slot('q-002',1),slot('q-005',1)];
+ const command={...req,expectedVersion:1,requestId:randomUUID(),slots};
+ const original=await send(ctx,'/save',a,command);assert.equal(original.status,200);
+ await ctx.db.prepare(`INSERT INTO qac_versions SELECT institution_id,class_id,period_id,id,3,title,stage,topic,difficulty,bncc,public_doc
+  FROM qac_versions WHERE institution_id=? AND class_id=? AND period_id=? AND id='q-001' AND revision=2`).bind(...scope).run();
+ await ctx.db.prepare(`UPDATE qac_live SET revision=3 WHERE institution_id=? AND class_id=? AND period_id=? AND id='q-001'`).bind(...scope).run();
+ await ctx.db.prepare(`UPDATE qac_live SET state='withdrawn' WHERE institution_id=? AND class_id=? AND period_id=? AND id='q-002'`).bind(...scope).run();
+ const reopen=await read(ctx,a,req.id);assert.equal(reopen.status,200);
+ assert.deepEqual(reopen.body.draft.slots,slots.map((s,i)=>({...s,availability:i===2?'active':'unavailable'})));
+ assert.deepEqual(await send(ctx,'/save',a,command),original);
+ const next={...command,expectedVersion:2,requestId:randomUUID(),slots:[slots[2]]};
+ assert.equal((await send(ctx,'/save',a,next)).body.receipt.version,3);
+ assert.deepEqual((await read(ctx,a,req.id)).body.draft.slots,[{...slots[2],availability:'active'}]);
 });
