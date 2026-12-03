@@ -44,10 +44,12 @@ async function context(t){
    for(const [k,v] of Object.entries(args))url.searchParams.set(k,String(v));
    if(over.duplicate)url.searchParams.append(over.duplicate,'ignored');
    const headers=new Headers({Origin:origin,...over.headers});if(cookie)headers.set('Cookie',cookie);
-   const worker=await mf.getWorker(over.worker??'enabled');
-   const r=await worker.fetch(url.toString(),{headers,method:over.method??'GET'});
-   assert.match(r.headers.get('Cache-Control'),/no-store/);assert.equal(r.headers.has('Access-Control-Allow-Origin'),false);
-   assert.equal(r.headers.has('Set-Cookie'),false);return {status:r.status,body:await r.json()};
+   const init={headers:Object.fromEntries(headers),method:over.method??'GET'};
+   const r=over.worker?await (await mf.getWorker(over.worker)).fetch(new Request(url,init)):
+     await mf.dispatchFetch(url,init);
+   const raw=await r.text();
+   assert.match(r.headers.get('Cache-Control')??'',/no-store/,'Unexpected workerd response: '+r.status+' '+raw.slice(0,250));assert.equal(r.headers.has('Access-Control-Allow-Origin'),false);
+   assert.equal(r.headers.has('Set-Cookie'),false);return {status:r.status,body:JSON.parse(raw)};
  };
  return {db,token,run,logout:async cookie=>(await mf.getWorker('auth')).fetch('https://salta-auth/logout',{
    method:'POST',headers:{Cookie:cookie,Origin:origin}
