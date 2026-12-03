@@ -2,6 +2,7 @@ import {CatalogFault,authenticate,cookieFrom,authorizedGrants,scopeNames,scopeFr
 import v2 from '../formats/catalog-worker.mjs';
 import v1 from '../worker.mjs';
 import {recipesEnabled as recipesOn} from '../versions/recipe-journal.mjs';
+import a4,{enabled as a4On} from '../a4/worker.mjs';
 import versions,{enabled as versionsOn} from '../versions/worker.mjs';
 import history,{enabled as historyOn} from '../history/worker.mjs';
 import composer from '../composer/worker.mjs';
@@ -14,6 +15,8 @@ import {enabled as referencesOn} from '../references/journal.mjs';
 
 const prefix='/salta-questoes/api/';
 const sc=scopeNames, entry=new Map([
+ ['a4/source',['GET',[...sc,'id','letter'],a4,'/questoes/v1/a4/source']],
+ ['a4/arrange',['POST',[...sc,'id','letter'],a4,'/questoes/v1/a4/arrange']],
  ['versions/save-recipe',['POST',sc,versions,'/questoes/v1/versions/save-recipe']],
  ['versions/recipes',['GET',[...sc,'id','beforeAt','beforeId'],versions,'/questoes/v1/versions/recipes']],
  ['versions/recipe',['GET',[...sc,'id'],versions,'/questoes/v1/versions/recipe']],
@@ -77,7 +80,7 @@ async function handle(req,env){
  if(actor.role!=='teacher')deny(403,'teacher_required');
  const records=await authorizedGrants(db,actor);if(!records.length)deny(403,'scope_denied');
  if(!service)return json({enabled:true,contract:'salta-questions-app-v1',scopes:records.map(g=>Object.fromEntries(sc.map(k=>[k,g[k]]))),
-  versionPreview:await versionsOn(env,db),versionRecipes:await versionsOn(env,db)&&await recipesOn(env,db),draftHistory:await historyOn(env,db),privateAuthoring:await authoringOn(env,db),autoAssembly:assemblyOn(env),teacherReferences:await referencesOn(env,db),draftRecovery:await recoveryOn(env,db),composerV2:env.QUESTOES_COMPOSER_V2_ENABLED==='true'&&await hasLanes(db),continuity:await continuity(env,cookie,actor,records)});
+  technicalA4:await a4On(env,db),versionPreview:await versionsOn(env,db),versionRecipes:await versionsOn(env,db)&&await recipesOn(env,db),draftHistory:await historyOn(env,db),privateAuthoring:await authoringOn(env,db),autoAssembly:assemblyOn(env),teacherReferences:await referencesOn(env,db),draftRecovery:await recoveryOn(env,db),composerV2:env.QUESTOES_COMPOSER_V2_ENABLED==='true'&&await hasLanes(db),continuity:await continuity(env,cookie,actor,records)});
  if(req.headers.get('X-Salta-Continuity')!==await continuity(env,cookie,actor,records))deny(403,'session_changed');
  await authorizedScope(db,actor,scopeFrom(u.searchParams));
  const content=req.headers.get('Content-Type');

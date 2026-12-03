@@ -718,3 +718,50 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
   }
  });
 }
+
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
+ test(engine+' measures the saved B recipe in actual A4 on screen with no printable release',async t=>{
+  const browser=await browsers[engine].launch();t.after(()=>browser.close());
+  const stage=await startApp({enabled:true,optIn:true,composerV2:true,versionPreview:true,versionRecipes:true,technicalA4:true,
+   populatedA4:true,privateAuthoring:true});t.after(()=>stage.close());
+  const fixture=await stage.seedA4Recipe();
+  for(const width of [1360,360]){
+   const {c,p,errors,requests}=await opened(browser,stage,'teacher-b',width);await activate(p);
+   await p.getByLabel('Código do rascunho',{exact:true}).fill(fixture.draftId);
+   await b(p,'Reabrir rascunho').press('Enter');await draft(p,'Versão 2 reaberta.');
+   const panel=p.getByRole('region',{name:'Versões A, B e C'});
+   await b(panel,'Ver configurações salvas').press('Enter');
+   await panel.getByRole('button',{name:/Abrir configuração · versão 2 ·/u}).press('Enter');
+   const open=b(panel,'Prévia A4 técnica da versão B');await open.press('Enter');
+   const output=panel.getByRole('region',{name:'Folhas técnicas A4 na tela'});
+   await output.locator('.qapp-a4-paper').first().waitFor();
+   await panel.getByText('2 folhas medidas. Não é prova de impressão.',{exact:true}).waitFor();
+   const measured=await output.evaluate(n=>{
+    const all=[...n.querySelectorAll('.qapp-a4-paper')],one=all[0],blocks=[...n.querySelectorAll('.qapp-a4-block')];
+    const size=one.getBoundingClientRect(),sample=blocks[0],style=getComputedStyle(sample),marker=sample.querySelector('li strong');
+    return {pages:all.length,cols:all.map(p=>p.querySelectorAll('.qapp-a4-column').length),footers:all.map(p=>p.querySelector('footer').textContent),
+     waterfront:all.map(p=>p.querySelector('.qapp-a4-watermark').textContent),w:size.width,h:size.height,
+     first:one.querySelector('.card-header')?.parentElement.textContent,secondHeader:!!all[1].querySelector('.card-header'),
+     rounded:parseFloat(style.borderTopLeftRadius),font:style.fontFamily,fontsize:style.fontSize,weight:getComputedStyle(marker).fontWeight,
+     option:marker.textContent,options:marker.parentElement.textContent,order:blocks.map(p=>p.dataset.slot),
+     lines:blocks.filter(p=>p.querySelector('.qapp-a4-response')).map(p=>p.querySelectorAll('.qapp-a4-rule').length)};
+   });
+   assert.equal(measured.pages,2);assert.deepEqual(measured.cols,[2,2]);assert.deepEqual(measured.footers,['1','2']);
+   assert(measured.waterfront.every(x=>x==='Prova técnica — fonte de ensaio; não imprimir'));
+   assert(Math.abs(measured.w-210*96/25.4)<1&&Math.abs(measured.h-297*96/25.4)<1);
+   assert.match(measured.first,/NOME:/u);assert.equal(measured.secondHeader,false);assert(measured.rounded>=5);
+   assert.equal(measured.fontsize,'12px');assert.match(measured.font,/fonte de ensaio/u);assert.equal(measured.weight,'700');
+   assert.equal(measured.option,'a)');assert.equal(measured.options,'a) Dois');assert.deepEqual(measured.lines,[30,30,30]);
+   assert.deepEqual(measured.order,fixture.ordered.map(x=>x.slotId));
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+   assert.equal(await output.getByRole('button',{name:/imprimir|baixar|emitir/iu}).count(),0);
+   assert.equal(requests.some(url=>/a4\/(?:download|print|emit)/u.test(new URL(url).pathname)),false);
+   if(width===360)await panel.getByText('Role a folha para o lado para ver a segunda coluna.',{exact:true}).waitFor();
+   await p.emulateMedia({media:'print'});await output.waitFor({state:'hidden'});
+   await p.emulateMedia({media:'screen'});await output.waitFor();
+   if(output&&process.env.SALTA_QUESTOES_STAGE_CAPTURES)await capture(p,join(process.env.SALTA_QUESTOES_STAGE_CAPTURES,engine+'-'+width+'-a4-tecnica.png'));
+   await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
+   assert.equal(await output.count(),0);assert.deepEqual(errors,[]);await c.close();
+  }
+ });
+}

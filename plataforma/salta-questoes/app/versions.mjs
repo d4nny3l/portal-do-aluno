@@ -1,3 +1,4 @@
+import {technicalPreview} from './a4.mjs';
 import {logo,spellStatus,focusLease,focusIn} from './view.mjs';
 const labels={original:'Manter ordem original',questions:'Embaralhar só as questões',alternatives:'Embaralhar só as alternativas',both:'Embaralhar questões e alternativas'};
 const types={multiple_choice:'Múltipla escolha',multiple_answers:'Múltiplas respostas',discursive:'Discursiva',right_wrong:'Certo ou errado',
@@ -19,6 +20,7 @@ const control=(text,call)=>{const n=make('button',text);n.className='qapp-second
 const pointLabel=n=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3}).format(n/1000)+' '+(n===1000?'ponto':'pontos');
 
 export function versions({ui,api,scope,enabled,recipesEnabled,draft}){
+ const a4=technicalPreview({api,scope});
  const panel=ui('versions'),form=ui('versions-panel'),status=make('p'),settings=make('div'),result=make('div');
  const load=control('Configurar prévia',e=>void run('context',e.currentTarget));status.className='qapp-status';
  status.innerHTML=logo('clock')+'<span></span>';status.setAttribute('role','status');status.setAttribute('aria-live','polite');const savedPanel=make('section'),savedHeading=make('h5','Pré-configurações salvas'),savedStatus=make('p'),savedList=make('div'),comparison=make('div');
@@ -26,7 +28,7 @@ export function versions({ui,api,scope,enabled,recipesEnabled,draft}){
  savedStatus.innerHTML=logo('clock')+'<span></span>';savedPanel.append(savedHeading,savedStatus);
  const listButton=control('Ver configurações salvas',e=>void loadSaved(null,e.currentTarget));
  const retryButton=control('Confirmar a mesma gravação',e=>void saveRecipe(e.currentTarget));retryButton.hidden=true;
- savedPanel.append(listButton,retryButton,savedList,comparison);form.append(load,status,settings,result,savedPanel);
+ savedPanel.append(listButton,retryButton,savedList,comparison);form.append(load,status,settings,result,savedPanel,a4.root);
  let recipePending=null,recipeWrite=null,recipeRead=null,recipeDraft=null,compared=[],recipeWaiting=false,recipeSave=null;
  const say=text=>spellStatus(savedStatus,text);
  let key=null,controller=null,ready=null,computed=null,selector=null;
@@ -35,11 +37,11 @@ export function versions({ui,api,scope,enabled,recipesEnabled,draft}){
  const keyOf=d=>d?JSON.stringify([scope(),d.id,d.version]):null;
  function clearResult(){controller?.abort();controller=null;computed=null;result.replaceChildren();}
  function clearPreview(){clearResult();ready=null;selector=null;key=null;settings.replaceChildren();message('');}
- function clearRecipes(){recipeWrite?.abort();recipeRead?.abort();recipeWrite=null;recipeRead=null;recipePending=null;recipeWaiting=false;recipeDraft=null;
+ function clearRecipes(){a4.reset();recipeWrite?.abort();recipeRead?.abort();recipeWrite=null;recipeRead=null;recipePending=null;recipeWaiting=false;recipeDraft=null;
   compared=[];savedList.replaceChildren();comparison.replaceChildren();retryButton.hidden=true;say('');savedPanel.hidden=true;
  }
  function reset(){clearPreview();clearRecipes();panel.hidden=true;}
- function suspend(){clearPreview();recipeWrite?.abort();recipeRead?.abort();recipeRead=null;compared=[];comparison.replaceChildren();panel.hidden=true;if(recipePending){retryButton.hidden=false;say('Gravação não confirmada. Confirme a mesma operação ao voltar.');}}
+ function suspend(){a4.reset();clearPreview();recipeWrite?.abort();recipeRead?.abort();recipeRead=null;compared=[];comparison.replaceChildren();panel.hidden=true;if(recipePending){retryButton.hidden=false;say('Gravação não confirmada. Confirme a mesma operação ao voltar.');}}
  function syncRecipes(){
   const h=draft.authorHeader();
   if(!recipesEnabled()){clearRecipes();return;}
@@ -202,7 +204,7 @@ export function versions({ui,api,scope,enabled,recipesEnabled,draft}){
  }
  async function openSaved(m,trigger){
   const h=draft.authorHeader(),here=scope();if(!h||!here||!recipesEnabled())return;
-  recipeRead?.abort();comparison.replaceChildren();const ctl=recipeRead=new AbortController(),focus=focusLease(trigger);
+  recipeRead?.abort();a4.reset();comparison.replaceChildren();const ctl=recipeRead=new AbortController(),focus=focusLease(trigger);
   try{
    // Reauthorize both columns; never reuse an earlier content-bearing comparison when opening another.
    const ids=[...compared.filter(x=>x!==m.id).slice(-1),m.id];
@@ -220,6 +222,7 @@ export function versions({ui,api,scope,enabled,recipesEnabled,draft}){
       make('p','Travas explícitas: '+x.configuration.fixedSlots.length+' posições e '+x.configuration.optionLocks.length+' alternativas.'));
      for(const v of x.plan.versions){
       part.append(make('p','Versão '+v.letter+' · '+labels[v.mode]));
+      if(x.technicalA4===true)part.append(control('Prévia A4 técnica da versão '+v.letter,e=>void a4.open(x.recipe.id,v.letter,e.currentTarget)));
       const order=make('ol');
       for(const i of v.items){
        const li=make('li',i.title+' · '+pointLabel(i.pointsMilli));

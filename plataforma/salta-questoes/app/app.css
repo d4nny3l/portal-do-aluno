@@ -68,3 +68,22 @@
 #qapp-root[data-salta-questoes-app] .qapp-recipe-panel{display:grid;gap:.5rem;border-top:1px solid var(--s6-line);padding-block:.7rem}
 #qapp-root[data-salta-questoes-app] .qapp-recipe-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.6rem}
 #qapp-root[data-salta-questoes-app] .qapp-recipe-columns section{min-inline-size:0;overflow-wrap:anywhere}
+
+#qapp-root[data-salta-questoes-app] .qapp-a4{display:grid;gap:.5rem;margin-block:1rem}
+#qapp-root[data-salta-questoes-app] .qapp-a4-output{position:relative;overflow:auto;max-width:100%;overscroll-behavior-x:contain}
+#qapp-root[data-salta-questoes-app] .qapp-a4-paper,#qapp-root[data-salta-questoes-app] .qapp-a4-measure{
+ font-family:"SALTA A4 fonte de ensaio";font-size:9pt;line-height:1.28;color:#111;background:#fff;font-synthesis:none}
+#qapp-root[data-salta-questoes-app] .qapp-a4-paper{position:relative;box-sizing:border-box;flex:none;box-shadow:inset 0 0 0 1px #BBC7D2;margin-block:.6rem}
+#qapp-root[data-salta-questoes-app] .qapp-a4-measure{position:absolute;visibility:hidden;inset-inline-start:0;top:0}
+#qapp-root[data-salta-questoes-app] .qapp-a4-header{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#qapp-root[data-salta-questoes-app] .qapp-a4-watermark{position:absolute;z-index:1;top:1mm;inset-inline:0;margin:0;text-align:center;font-size:8pt;color:#17324D}
+#qapp-root[data-salta-questoes-app] .qapp-a4-column{position:absolute}
+#qapp-root[data-salta-questoes-app] .qapp-a4-block{box-sizing:border-box;width:100%;border:.22mm solid #111;border-radius:1.4mm;padding:2.3mm;margin:0;overflow-wrap:anywhere}
+#qapp-root[data-salta-questoes-app] .qapp-a4-column .qapp-a4-block{position:absolute;left:0}
+#qapp-root[data-salta-questoes-app] .qapp-a4-stem{margin:0 0 1mm;font:inherit}
+#qapp-root[data-salta-questoes-app] .qapp-a4-choices{padding:0;margin:0;list-style:none;font:inherit}
+#qapp-root[data-salta-questoes-app] .qapp-a4-choices li{margin:0 0 .35mm}
+#qapp-root[data-salta-questoes-app] .qapp-a4-block strong{font-weight:700}
+#qapp-root[data-salta-questoes-app] .qapp-a4-rule{height:6mm;border-bottom:.22mm solid #111;box-sizing:border-box}
+#qapp-root[data-salta-questoes-app] .qapp-a4-footer{position:absolute;inset-inline:0;text-align:center;margin:0;background:transparent;color:#111;font:inherit}
+@media print{#qapp-root[data-salta-questoes-app] .qapp-a4{display:none!important}}
