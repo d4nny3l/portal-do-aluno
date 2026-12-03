@@ -15,7 +15,8 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
  test(engine+' builds native DOCX from verified A4 display without an interface action',async t=>{
    assert(out,'Use o diretório sintético do ensaio.');
    const b=await browsers[engine].launch({headless:true});t.after(()=>b.close());
-   const f=await startA4Loopback({fixtureKind:'long',forceMissingVerdana:true});t.after(()=>f.close());
+   for(const short of [false,true]){
+   const f=await startA4Loopback({fixtureKind:short?'regular':'long',forceMissingVerdana:true});t.after(()=>f.close());
    const page=await b.newPage({viewport:{width:1360,height:905},deviceScaleFactor:2});
    const requests=[],errors=[],downloads=[];
    page.on('request',r=>requests.push(r.url()));page.on('pageerror',e=>errors.push(e.message));page.on('download',x=>downloads.push(x));
@@ -26,7 +27,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    await page.route(f.origin+'/__q4/a4-preview-ui.css',async route=>{
       const s=await route.fetch();
       assert(s.ok());
-      await route.fulfill({response:s,body:(await s.text())+' #preview :is(.q4-paper,.q4-measure){font-family:"Liberation Serif"}'});
+      await route.fulfill({response:s,body:(await s.text())+' #preview :is(.q4-paper,.q4-measure){font-family:"Liberation Serif"}'+(short?' #preview .q4-item{min-height:90mm}':'')});
    });
    await page.goto(f.url);
    await page.getByRole('button',{name:'Medir com fonte de teste'}).click();
@@ -42,7 +43,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
      const l=Math.floor(Math.min(a.left,c.left)-1), top=Math.floor(a.top-1), right=Math.ceil(Math.max(a.right,c.right)+1), bottom=Math.ceil(c.bottom+1);
      return {layout:source.plan,capture:cap,clip:{x:l+scrollX,y:top+scrollY,width:right-l,height:bottom-top},relative:{x:l-pb.left,y:top-pb.top,w:right-l,h:bottom-top}};
    });
-   assert(r.layout.pageCount>1&&r.capture.pages.some(p=>p.items.some(x=>x.column===2)));
+   assert((short?r.layout.pageCount===1:r.layout.pageCount>1)&&r.capture.pages.some(p=>p.items.some(x=>x.column===2)));
    const headerBox=Object.fromEntries(Object.entries(r.relative).map(([k,v])=>[k,pxToUm(v)]));
    const input={layout:r.layout,capture:r.capture,headerBox};
    const proof=createSyntheticEditableDocxPlan(input);
@@ -56,10 +57,11 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    bad.capture.pages[0].items[0].runs[0].text='Primeiro trecho sintético';
    bad.capture.pages[0].items[0].box.h=400000;
    assert.throws(()=>createSyntheticEditableDocxPlan(bad),/Caixa não corresponde/);
-   await writeFile(join(out,engine+'-amostra-sintetica.docx'),docx);
+   await writeFile(join(out,engine+(short?'-short.diagnostic.docx':'-amostra-sintetica.docx')),docx);
    const evidence={hash:createHash('sha256').update(docx).digest('hex'),headerHash:createHash('sha256').update(png).digest('hex'),proof};
-   await writeFile(join(out,engine+'-internal.json'),JSON.stringify(evidence));
+   await writeFile(join(out,engine+(short?'-short-internal.json':'-internal.json')),JSON.stringify(evidence));
    assert.equal(downloads.length,0);assert.deepEqual(errors,[]);assert(requests.every(x=>x.startsWith(f.origin+'/')));
    await page.close();
+   }
  });
 }

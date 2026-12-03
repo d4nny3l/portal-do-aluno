@@ -15,7 +15,11 @@ const pr=(line,before=0,extras='')=>'<w:pPr>'+((extras.includes('<w:ind')||!extr
  (extras.startsWith('<w:pBdr>')?extras:'')+'<w:spacing w:before="'+before+'" w:after="0" w:line="'+line+'" w:lineRule="exact"/>'+
  (extras.startsWith('<w:pBdr>')?'':extras)+'</w:pPr>';
 const p=(body,line,before=0,extras='')=>'<w:p>'+pr(line,before,extras)+body+'</w:p>';
-const empty=(h)=>p('',Math.max(1,tw(h)));
+// Only unprinted flow/section paragraph marks use minimum character metrics.
+// The boxes, visible 9pt text, measured row heights and inter-row gaps are unchanged.
+const control=(body='',line=1,section='')=>'<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="'+line+'" w:lineRule="exact"/>'+
+ '<w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr>'+section+'</w:pPr>'+body+'</w:p>';
+const empty=h=>control('',Math.max(1,tw(h)));
 function anchor(box,i,name,content,uri){
  return '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="0" layoutInCell="0" allowOverlap="1">'+
  '<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>'+emu(box.x)+'</wp:posOffset></wp:positionH>'+
@@ -73,13 +77,13 @@ function makeDocument(proof){
  const body=proof.pages.map((page,i)=>{
    const rows=page.columns.map((items,c)=>{
      let y=page.top;
-     return ((!c||!items.length)?'':p('<w:r><w:br w:type="column"/></w:r>',1))+items.map((item,j)=>{
+     return ((!c||!items.length)?'':control('<w:r><w:rPr><w:sz w:val="2"/></w:rPr><w:br w:type="column"/></w:r>'))+items.map((item,j)=>{
        const gap=Math.max(0,item.box.y-y);y=item.box.y+item.box.h;
        return (gap>20?empty(gap):j?empty(30):'')+question(item,profile.columnWidthUm);
      }).join('');
    }).join('');
    const sp=section(page,profile);
-   return rows+(i===proof.pages.length-1?sp:'<w:p><w:pPr><w:spacing w:line="1" w:lineRule="exact"/>'+sp+'</w:pPr></w:p>');
+   return rows+(i===proof.pages.length-1?sp:control('',1,sp));
  }).join('');
  return xml+'<w:document xmlns:w="'+NS+'" xmlns:r="'+O+'"'+drawing+'><w:body>'+body+'</w:body></w:document>';
 }

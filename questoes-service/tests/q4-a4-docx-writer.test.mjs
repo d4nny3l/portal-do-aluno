@@ -36,7 +36,8 @@ function validateLayout(pdf,proof){
  assert(size&&Math.abs(mm(+size[1])-210)<=.025&&Math.abs(mm(+size[2])-297)<=.025,'Writer sheet differs from A4 beyond twip precision.');
  const pages=readPages(pdf);
  const expectedOrder=proof.pages.map(p=>p.columns.map(c=>c.map(x=>x.number)));
- const observed=pages.map(ws=>ws.filter(x=>/^\d{2}\.$/u.test(x.word)).map(x=>[x.word,Math.round(x.x),Math.round(x.y)]));
+ const observed=pages.map(ws=>ws.filter(x=>/^\d{2}\.$/u.test(x.word)).map(x=>[x.word,Math.round(x.x*100)/100,Math.round(x.b*100)/100]));
+ console.log('Writer page/column marker baselines [mm], expected boxes and available bottom:',JSON.stringify({expected:proof.pages.map(pg=>pg.columns.map(col=>col.map(x=>[x.number,x.box.y/1000,(x.box.y+x.box.h)/1000,x.content.find(line=>line.runs[0].text===String(x.number).padStart(2,'0')+'.')?.y/1000]))),observed,bodyBottom:proof.profile.bodyBottomUm/1000}));
  assert.equal(pages.length,proof.pages.length,'Writer repaginated the measured proof. Expected '+JSON.stringify(expectedOrder)+'; observed '+JSON.stringify(observed));
  const all=[];
  for(const [i,ws] of pages.entries()){
@@ -55,7 +56,7 @@ function validateLayout(pdf,proof){
      assert(dx<=3&&dy<=3.8,marker+' moved in Writer '+dx.toFixed(2)+'mm / '+dy.toFixed(2)+'mm.');
      const b=item.box, inside=x=>x.x>=b.x/1000-2&&x.r<=(b.x+b.w)/1000+2&&x.y>=b.y/1000-2&&x.b<=(b.y+b.h)/1000+1.5;
      const lines=ws.filter(inside);
-     if(item.number<20){
+     if(item.responseLines.length===0){
        const alt=lines.filter(x=>/^[a-c]\)$/u.test(x.word));
        assert.deepEqual(alt.map(x=>x.word),['a)','b)','c)']);
        assert(alt[0].y<alt[1].y&&alt[1].y<alt[2].y);
@@ -67,7 +68,7 @@ function validateLayout(pdf,proof){
      assert(wanted.columns.flat().some(v=>word.x>=v.box.x/1000-2&&word.r<=(v.box.x+v.box.w)/1000+2&&
        word.y>=v.box.y/1000-2&&word.b<=(v.box.y+v.box.h)/1000+1.5),'Writer painted text outside every measured body box.');
  }
- assert.deepEqual(all,Array.from({length:20},(_,i)=>i+1));
+ assert.deepEqual(all,Array.from({length:proof.pages.flatMap(x=>x.columns.flat()).length},(_,i)=>i+1));
  const images=run('pdfimages',['-list',pdf]).split('\n').slice(2).filter(x=>/^\s*\d+\s+\d+\s+image\s/u.test(x));
  assert.equal(images.length,1,'One native header raster; no page images or repeated header.');
  assert.equal(Number(images[0].trim().split(/\s+/)[0]),1);
@@ -80,7 +81,12 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(','))t
  const tmp=join(dir,engine+'-private-writer'),profile=join(tmp,'profile');mkdirSync(tmp,{recursive:true});
  const docx=join(dir,engine+'-amostra-sintetica.docx'), {proof}=JSON.parse(readFileSync(join(dir,engine+'-internal.json'),'utf8'));
  try{
+   const shortDoc=join(dir,engine+'-short.diagnostic.docx'),shortProof=JSON.parse(readFileSync(join(dir,engine+'-short-internal.json'),'utf8')).proof;
+   assert.equal(shortProof.pages.length,1);assert(shortProof.pages[0].columns.every(col=>col.length>0));
+   let shortFailure=null;
+   try{validateLayout(render(shortDoc,tmp,profile),shortProof);}catch(e){shortFailure=e;console.error('Diagnóstico curto:',e.message);}
    const pdf=render(docx,tmp,profile), pages=validateLayout(pdf,proof);
+   if(shortFailure)throw shortFailure;
    for(let i=1;i<=pages.length;i++){
      const svg=join(tmp,'page-'+i+'.svg');run('pdftocairo',['-f',String(i),'-l',String(i),'-svg',pdf,svg]);
      const s=readFileSync(svg,'utf8');
