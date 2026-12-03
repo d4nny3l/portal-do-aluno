@@ -4,6 +4,8 @@ import {randomUUID} from 'node:crypto';
 import {startApp} from '../app/tests/shell-loopback.mjs';
 import {scopeA,scopeB} from '../tests/synthetic.mjs';
 import {cases,extras} from '../formats/staging/synthetic.mjs';
+import {hasLanes} from './eligibility-v2.mjs';
+import {latest} from './journal.mjs';
 import {direct} from '../formats/media/staging/fixture.mjs';
 
 test('same populated native D1 adopts dual composer lanes without replacing old rows, authority or journal',async t=>{
@@ -34,6 +36,14 @@ test('same populated native D1 adopts dual composer lanes without replacing old 
  assert.deepEqual((await query.all()).results,before);
  assert.deepEqual((await s.db.prepare('SELECT DISTINCT lane FROM qcp_commits').all()).results,[{lane:1}]);
  assert.deepEqual(await req(1,'save',scopeB,saved),replay);
+ const teacherId='fixture-teacher-b';
+ const [mapped,entitlement]=await Promise.all([
+  s.db.prepare('SELECT id,epoch FROM qac_principals WHERE id=?').bind(teacherId).first(),
+  s.db.prepare('SELECT epoch FROM qac_grants WHERE principal_id=? AND institution_id=? AND class_id=? AND period_id=?').bind(teacherId,...Object.values(scopeB)).first()
+ ]);
+ assert.equal(await hasLanes(s.db),true);
+ const exactSql=await latest(s.db,mapped,scopeB,entitlement,draft.id,{migrated:true,extended:true});
+ assert.equal(exactSql?.lane,1);
  const migrated=await get(2);assert.equal(migrated[0],200,JSON.stringify(migrated));assert.equal(migrated[1].draft.lane,1);
 
  for(const x of cases.slice(2))assert.deepEqual(await eligible(x.id),[200,{attachment:'text-v2'}],x.kind);
