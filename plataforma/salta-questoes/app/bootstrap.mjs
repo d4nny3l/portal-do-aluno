@@ -1,0 +1,96 @@
+import {markup,link} from './view.mjs';
+import {catalog} from './catalog.mjs';
+import {composer} from './composer.mjs';
+const apiRoot='/salta-questoes/api/';
+const fields=['institutionId','classId','periodId'];
+const valid=x=>x&&fields.every(k=>typeof x[k]==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u.test(x[k]));
+const label=x=>fields.map(k=>x[k]).join(' · ');
+function start(){
+ const host=document.querySelector('[data-salta-questoes-app]'),shell=document.querySelector('#appShell'),tools=shell?.querySelector('[aria-labelledby="modulesTitle"]');
+ const grid=tools?.querySelector('.modules-grid');
+ if(!host||!shell||!grid||host.closest('#appShell')!==shell)return;
+ const ui=markup(host);
+ let active=false,scopes=[],selection=null,proof=null,entry=null,stamp=0,checking=false,terminated=false,paused=false;
+ const scope=()=>active&&!paused?selection:null;
+ const state=text=>ui('status').textContent=text;
+ function wipe(){
+   stamp++;selection=null;scopes=[];proof=null;paused=false;host.removeAttribute('data-suspended');ui('scope').replaceChildren();ui('selected').textContent='';
+   listing.reset();draft.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;entry?.remove();entry=null;
+ }
+ function deactivate(restore=false){
+   stamp++;listing.reset();draft.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;
+   selection=null;ui('scope').value='';ui('selected').textContent='';
+   if(location.hash==='#questoes')history.replaceState(null,'','#inicio');
+   if(restore)entry?.focus();
+ }
+ function activate(){
+   if(!proof||terminated||shell.hidden)return;
+   active=true;tools.hidden=true;host.hidden=false;history.replaceState(null,'','#questoes');ui('heading').focus();
+   state('Acesso confirmado. Salvamento manual do rascunho.');draft.controls();
+ }
+ async function call(path,{params,body,signal,binary=false}={}){
+   if(path!=='capability'&&(!active||paused||!proof))throw Error('app_paused');
+   const u=new URL(apiRoot+path,location.origin);
+   if(params)u.search=new URLSearchParams(params).toString();
+   const headers={Accept:binary?'image/png':'application/json',...(path!=='capability'?{'X-Salta-Continuity':proof}:{}),
+    ...(body?{'Content-Type':'application/json'}:{})};
+   const response=await fetch(u,{signal,headers,cache:'no-store',credentials:'same-origin',redirect:'error',...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+   if(binary&&response.ok)return response;
+   const data=await response.json().catch(()=>null);
+   if(!response.ok||!data){
+     const e=Object.assign(Error(data?.error??'app_unavailable'),{status:response.status});
+     if(path!=='capability'&&([401,403].includes(e.status)||e.message==='app_disabled'))wipe();
+     throw e;
+   }
+   return data;
+ }
+ const listing=catalog({ui,api:call,scope,attach:q=>draft.attach(q),mayAttach:()=>draft.mayAttach()});
+ const draft=composer({ui,api:call,scope,onChange:()=>listing.update()});
+ draft.reset();
+ async function refresh(){
+   if(checking||terminated||shell.hidden||document.hidden)return;
+   checking=true;const t=stamp;
+   try{
+     const r=await call('capability');if(t!==stamp||terminated||shell.hidden)return;
+     if(r.enabled!==true||r.contract!=='salta-questions-app-v1'||!Array.isArray(r.scopes)||!r.scopes.length||!r.scopes.every(valid)||
+       typeof r.continuity!=='string'||!/^[a-f0-9]{64}$/u.test(r.continuity)){wipe();return;}
+     if(proof&&proof!==r.continuity){wipe();}
+     proof=r.continuity;
+     if(!entry)entry=link(grid,activate);
+     if(JSON.stringify(scopes)!==JSON.stringify(r.scopes)){
+       scopes=r.scopes;ui('scope').replaceChildren(new Option('Selecione o escopo',''),...scopes.map((x,i)=>new Option(label(x),String(i))));
+       ui('scope').value=selection?String(scopes.findIndex(x=>label(x)===label(selection))):'';
+     }
+     paused=false;host.removeAttribute('data-suspended');
+     ui('scope').disabled=false;
+     if(active){state('Acesso confirmado. Salvamento manual do rascunho.');draft.controls();await listing.verify();}
+     else if(location.hash==='#questoes')activate();
+   }catch(e){
+     if(t!==stamp||terminated||shell.hidden)return;
+     if([401,403].includes(e.status)||e.message==='app_disabled'){wipe();return;}
+     if(active&&proof){
+        paused=true;host.setAttribute('data-suspended','');ui('scope').disabled=true;listing.reset();
+        state('Acesso não confirmado. O rascunho fica nesta aba até a conexão voltar.');draft.controls();
+     }else wipe();
+   }finally{checking=false;}
+ }
+ ui('scope').addEventListener('change',()=>{
+   if(draft.isWaiting()||(draft.hasWork()&&!confirm('Mudar de escopo e descartar as alterações não confirmadas?'))){
+     ui('scope').value=selection?String(scopes.findIndex(x=>label(x)===label(selection))):'';return;
+   }
+   stamp++;selection=ui('scope').value===''?null:scopes[Number(ui('scope').value)];
+   ui('selected').textContent=selection?'Escopo em uso: '+label(selection):'';
+   listing.reset(selection?'Escopo selecionado. Pesquise para consultar as questões.':undefined);
+   draft.reset();
+ });
+ ui('exit').addEventListener('click',()=>{if(!draft.isWaiting()&&(!draft.hasWork()||confirm('Descartar as alterações não confirmadas?')))deactivate(true);});
+ document.getElementById('sair')?.addEventListener('click',()=>{terminated=true;wipe();},{capture:true});
+ new MutationObserver(()=>{if(shell.hidden){if(proof||active)wipe();}else void refresh();}).observe(shell,{attributes:true,attributeFilter:['hidden']});
+ window.addEventListener('beforeunload',e=>{if(draft.hasWork()){e.preventDefault();e.returnValue='';}});
+ window.addEventListener('focus',()=>void refresh());
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)listing.clearDetail();else void refresh();});
+ window.addEventListener('pagehide',()=>wipe());
+ window.addEventListener('pageshow',e=>{if(e.persisted)void refresh();});
+ void refresh();setInterval(()=>{if(document.visibilityState==='visible')void refresh();},3000);
+}
+start();
