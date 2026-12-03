@@ -1,0 +1,17 @@
+# Q4-A2 — prévia técnica A4 medida
+
+Página de ensaio em loopback dentro de testes, sem dados reais, sem rota pública e sem exportação. Exercita uma avaliação sintética construída pelo snapshot canônico de Q3, versão A selecionada pelo ensaio, ordem original (incluindo posição fixa) e cabeçalho real do gerador v2 revisado no Q4-A1, com NOME em branco. Nenhuma chave, rubrica, resolução, provedor externo, mídia real ou dado de estudante emite para a página. O recorte suporta texto, alternativas e linhas discursivas do fixture; não promete cobertura de renderização de matemática tipada/figuras/formatos remanescentes nem é um montador novo.
+
+## Medidas e inspeção
+
+O navegador monta elementos sem HTML injetado para as questões, mede a DOM não escalada na largura recebida do perfil A1 e arredonda alturas para cima em micrômetros. O loopback guarda a versão e a aprovação do cabeçalho, restringe origem/Host/esquema/prova da fixture e roda o planejador A1 real em ordem preservada. O ensaio aceita somente suas próprias medições e não autentica medições enviadas por navegadores para um futuro cenário real. Renderiza folhas de 210 × 297 mm com duas colunas e o cabeçalho só na primeira, números de rodapé isolados, bordas arredondadas, enunciado em linha com o marcador e alternativas em linhas próprias. Segunda passagem compara a DOM renderizada com as caixas medidas, verifica sobreposição/limites/altura e falha sem mostrar folhas se não houver encaixe. No celular, a folha mantém escala geométrica sem reduzir texto; o quadro de prévia permite rolagem horizontal isolada. O fixture não imprime: não há botão nem download, e o estilo de impressão suprime as folhas.
+
+A única composição SVG permitida aqui são nós isolados e verificados de um cabeçalho sintético conhecido, produzidos pelo renderizador nativo sem mudanças. Não se exibe o cartão inteiro nem código, bolhas ou fiduciais. O teste não mede forma de uma folha física, calibração de impressora, print/PDF/DOCX, manifesto comum OMR nem fidelidade visual de fontes embutidas. Não altera portal, Corretor ou fluxo de avaliação.
+
+## Gate de fonte
+
+O ensaio sonda duas faces explicitamente via FontFace com nomes locais Regular e Bold, pesos 400/700 e nome de família isolado. Só registra **faces locais carregadas** depois de ambas carregarem, sem síntese, nos 9 pt do corpo; isso ainda não atesta cobertura de glifos, identidade/licença da distribuição nem incorporação. A ação opcional **Medir com fonte de teste** é separada e rotulada **Não é Verdana nem prova de impressão**; CI exercita disponibilidade negada e sonda as faces disponíveis sem assumir instalação. Não há cópia, aquisição, download nem bytes de Verdana. Próxima trava de produção: verificar origem/licença específica, suporte aos glifos usados e métricas em saída real, depois confirmar eventual direito de incorporação/bytes e prova física antes de recomendar impressão. Ver [CSS Font Loading](https://www.w3.org/TR/css-font-loading/), [CSS Fonts](https://www.w3.org/TR/css-fonts-4/) e [FAQ Microsoft de redistribuição](https://learn.microsoft.com/en-us/typography/fonts/font-faq).
+
+## Verificação
+
+Node 24: `node --test plataforma/tests/salta-questoes-q4-a1-header.test.mjs plataforma/tests/salta-questoes-q4-a1-layout.test.mjs questoes-service/tests/q4-a4-loopback.test.mjs`. O workflow dedicado ao draft roda Playwright 1.62.1 em Chromium e WebKit, desktop e 360px, sem pesos/arquivos privados e sem deploy. Capturas sintéticas rotuladas são anexadas quando o ensaio dos dois motores passa; não são prova física.
