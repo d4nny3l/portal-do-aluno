@@ -30,7 +30,9 @@ async function addPair(page){
 }
 async function api(page,route,body,other={}){
  return page.evaluate(async ({route,body,scope})=>{
-   const r=await fetch('/stage/api/composer/'+route+'?'+new URLSearchParams(scope),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+   const check=await fetch('/stage/api/composer/availability');if(!check.ok)throw Error('composer availability '+check.status);
+   const {lease}=await check.json();
+   const r=await fetch('/stage/api/composer/'+route+'?'+new URLSearchParams(scope),{headers:{'X-Composer-Session':lease,...(body?{'Content-Type':'application/json'}:{})},...(body?{method:'POST',body:JSON.stringify(body)}:{})});
    return [r.status,await r.json()];
  },{route,body,scope:{...selected,...other}});
 }
@@ -52,8 +54,11 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
      await status(page,/Informe pontos/);assert.equal(await points.getAttribute('aria-invalid'),'true');
      assert.equal((await api(page,'draft',null,{id:code}))[1].draft.version,1);
      await points.fill('2,375');await status(page,'Alterações não salvas.');
-     const colored=await b(page,'Salvar rascunho').evaluate(n=>getComputedStyle(n).backgroundColor);assert.equal(colored,'rgb(22, 106, 166)');
-     await b(page,'Salvar rascunho').click();await status(page,'Salvo · versão 2');
+     await page.mouse.move(0,0);
+     const save=b(page,'Salvar rascunho');
+     assert.equal(await save.evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(22, 106, 166)');
+     await save.press('Enter');await status(page,'Salvo · versão 2');
+     assert(await page.locator('#draft-heading').evaluate(n=>n===document.activeElement));
      const saved=(await api(page,'draft',null,{id:code}))[1].draft;
      assert.deepEqual(saved.slots.map(s=>[s.questionId,s.revision,s.pointsMills]),[['q-002',1,2375],['q-001',2,1000]]);
      await page.reload();await choose(page);await reopen(page,code);await status(page,'Versão 2 reaberta.');
@@ -122,5 +127,73 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    assert.equal(await page.locator('#draft-id').textContent(),'');assert.equal(await title.inputValue(),'');
    await page.goto(stage.origin+'/stage/questoes');await line(page,/Acesso confirmado/);
    assert.deepEqual(opened.errors,[]);
+ });
+ test(engine+' transient access preserves dirty and pending edits; create retry visible; moving focus is respected',async t=>{
+   const browser=await browsers[engine].launch({headless:true});t.after(()=>browser.close());
+   const stage=await startSyntheticComposerStage({enabled:true});t.after(()=>stage.close());
+   const {context,page}=await open(browser,stage,'teacher-a',360);
+   await choose(page);
+   const requests=[],lookupIds=[];let failRead=true;
+   stage.interceptComposer(async (url,req,r)=>{
+     if(url.pathname.endsWith('/create')){
+       assert.equal(r.status,200);
+       const packet=JSON.parse(new TextDecoder().decode(req.body));requests.push([packet.id,packet.requestId]);
+       if(requests.length===1)throw Error('resolved create response lost');
+     }
+     if(url.pathname.endsWith('/draft')&&failRead){
+       failRead=false;assert.equal(r.status,200);lookupIds.push(url.searchParams.get('id'));throw Error('receipt received; follow-up read failed');
+     }
+     return r;
+   });
+   await page.getByLabel('Título do novo rascunho',{exact:true}).fill('Edição em trânsito');
+   await b(page,'Criar rascunho').press('Enter');await status(page,/Gravação não confirmada/);
+   const retry=b(page,'Tentar confirmar gravação');await retry.waitFor();
+   assert(await retry.evaluate(n=>document.activeElement===n));await retry.press('Enter');
+   await status(page,/Gravação não confirmada/);await retry.press('Enter');
+   await status(page,'Salvo · versão 1');
+   assert.deepEqual(requests,[requests[0],requests[0],requests[0]]);assert.deepEqual(lookupIds,[requests[0][0]]);
+   const code=(await page.locator('#draft-id').textContent());assert.equal(code,requests[0][0]);
+   await addPair(page);
+   const heartbeat='**/stage/api/composer/availability';
+   const failAvailability=async r=>r.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'composer_unavailable'})});
+   const bringBack=async()=>{
+     await page.unroute(heartbeat,failAvailability);
+     const verify=b(page,'Verificar acesso novamente');
+     if(await verify.isVisible())await verify.press('Enter').catch(()=>{});
+     await line(page,/Acesso confirmado/);
+   };
+   await page.route(heartbeat,failAvailability);
+   await line(page,/Acesso não confirmado/);
+   assert.equal(await page.getByRole('region',{name:'Montador privado'}).count(),0);
+   await bringBack();
+   assert.equal(await page.locator('#draft-slots li').count(),2);await status(page,'Alterações não salvas.');
+   let release,hit,held=new Promise(r=>{release=r;}),entered=new Promise(r=>{hit=r;}),saves=[];
+   stage.interceptComposer(async (url,req,r)=>{
+     if(url.pathname.endsWith('/save')){
+       saves.push(JSON.parse(new TextDecoder().decode(req.body)).requestId);
+       if(saves.length===1){hit();await held;}
+     }
+     return r;
+   });
+   await b(page,'Salvar rascunho').press('Enter');await entered;
+   await page.route(heartbeat,failAvailability);
+   await line(page,/Acesso não confirmado/);release();
+   await page.locator('#draft-state').getByText(/Gravação não confirmada/).waitFor({state:'attached'});
+   await bringBack();await retry.press('Enter');await status(page,'Salvo · versão 2');
+   assert.equal(saves.length,2);assert.equal(saves[0],saves[1]);
+   assert.equal((await api(page,'draft',null,{id:code}))[1].draft.version,2);
+   let opened,continueRead;const start=new Promise(r=>{opened=r;}),stop=new Promise(r=>{continueRead=r;});
+   stage.interceptComposer(async (url,_req,r)=>{if(url.pathname.endsWith('/draft')){opened();await stop;}return r;});
+   try{
+     await b(page,'Reabrir rascunho').press('Enter');await start;
+     const nav=page.getByRole('link',{name:'Questões',exact:true});await nav.focus();continueRead();
+     await status(page,'Versão 2 reaberta.');assert(await nav.evaluate(n=>document.activeElement===n));
+   }finally{continueRead();stage.interceptComposer(null);}
+   await b(page,'Reabrir rascunho').press('Enter');await status(page,'Versão 2 reaberta.');
+   assert(await page.locator('#draft-heading').evaluate(n=>document.activeElement===n));
+   const replacement=await stage.newSession('teacher-a');
+   await context.addCookies([{name:'__Host-salta_session',value:replacement,url:stage.origin+'/',httpOnly:true,secure:true,sameSite:'Lax'}]);
+   await line(page,/A sessão mudou/);
+   assert.equal(await page.locator('#draft-id').textContent(),'');
  });
 }

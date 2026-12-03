@@ -9,6 +9,7 @@
 <main id="stage-main">
 <div class="stage-heading"><p class="stage-tag">Homologação · dados sintéticos</p><h1>Montador de avaliação</h1></div>
 <p id="stage-status" class="stage-status" role="status"><svg aria-hidden="true"><use href="/stage/assets/icons.svg#v2-lock"/></svg><span>Verificando acesso…</span></p>
+<button id="verify-access" type="button" class="stage-secondary" hidden>Verificar acesso novamente</button>
 <section id="composer" aria-label="Montador privado" hidden>
 <div class="stage-card">
 <label for="scope">Instituição, turma e período</label><select id="scope"><option value="">Selecione o escopo</option></select>
@@ -25,6 +26,7 @@
 <nav id="chooser-pages" aria-label="Páginas do catálogo" hidden><button id="more" type="button" class="stage-secondary">Próxima página</button></nav></section>
 <section class="stage-card" aria-labelledby="draft-heading"><h2 id="draft-heading" tabindex="-1">Rascunho de avaliação</h2>
 <p id="draft-state" class="stage-status" role="status"><svg aria-hidden="true"><use href="/stage/assets/icons.svg#v2-clock"/></svg><span>Crie ou reabra um rascunho.</span></p>
+<button id="retry" type="button" class="stage-secondary" hidden>Tentar confirmar gravação</button>
 <div id="draft-body" hidden>
 <p class="stage-helper">Código para reabrir: <output id="draft-id"></output></p>
 <label for="draft-title">Título do rascunho</label><input id="draft-title" maxlength="120">
