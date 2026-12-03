@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SALTA · Catálogo de Questões</title><link rel="stylesheet" href="/stage/assets/foundation.css">
+<link rel="stylesheet" href="/stage/assets/catalog-ui.css"></head>
+<body class="salta6 professor-layout">
+<a class="stage-skip" href="#stage-main">Ir para o conteúdo</a>
+<header class="teacher-shell-topbar stage-top"><a href="/stage/" class="teacher-shell-brand stage-brand">
+<img src="/stage/assets/logo.svg" width="39" height="39" alt=""><span>SALTA <small>Área do professor</small></span></a>
+<nav aria-label="Navegação"><a id="stage-entry" href="/stage/questoes" hidden><svg aria-hidden="true"><use href="/stage/assets/icons.svg#v2-book-open"/></svg>Questões</a></nav>
+<button type="button" id="stage-logout" class="stage-secondary" hidden><svg aria-hidden="true"><use href="/stage/assets/icons.svg#v2-log-out"/></svg>Sair</button>
+</header>
+<main id="stage-main">
+<div class="stage-heading"><p class="stage-tag">Homologação · dados sintéticos</p><h1 id="stage-title">Área do professor</h1></div>
+<p id="stage-status" class="stage-status" role="status" aria-live="polite"><svg aria-hidden="true"><use href="/stage/assets/icons.svg#v2-lock"/></svg><span>Verificando acesso…</span></p>
+<section id="stage-catalog" hidden aria-label="Catálogo de Questões">
+<div class="stage-card">
+ <form id="stage-search">
+  <label for="scope">Instituição, turma e período</label><select id="scope" name="scope"><option value="">Selecione o escopo</option></select>
+  <div class="stage-fields">
+   <label>Buscar por palavras <input name="q" maxlength="100" type="search" placeholder="Ex.: equações"></label>
+   <label>ID da questão <input name="id" maxlength="64" type="text"></label>
+   <label>Etapa <select name="stage"><option value="">Todas</option><option value="ef">Ensino Fundamental</option><option value="em">Ensino Médio</option><option value="eja">EJA</option></select></label>
+   <label>Tópico <input name="topic" maxlength="64" placeholder="Ex.: equacoes"></label>
+   <label>Dificuldade <select name="difficulty"><option value="">Todas</option><option value="facil">Fácil</option><option value="media">Média</option><option value="dificil">Difícil</option><option value="avancada">Avançada</option></select></label>
+   <label>Código BNCC <input name="bncc" maxlength="20" placeholder="Ex.: EF08MA07"></label>
+  </div>
+  <button id="search" class="stage-primary" type="submit" disabled><svg aria-hidden="true"><use href="/stage/assets/icons.svg#v2-search"/></svg>Pesquisar</button>
+ </form>
+</div>
+<div class="stage-split">
+ <section class="stage-card" aria-labelledby="list-heading"><h2 id="list-heading">Resultados</h2>
+  <p id="list-status" class="stage-helper" role="status">Selecione um escopo para pesquisar.</p>
+  <ul id="results"></ul>
+  <nav id="pagination" aria-label="Páginas de resultados" hidden>
+    <button type="button" class="stage-secondary" id="first">Primeira página</button>
+    <button type="button" class="stage-secondary" id="next">Próxima página</button>
+  </nav>
+ </section>
+ <section class="stage-card" aria-labelledby="item-heading"><h2 id="item-heading" tabindex="-1">Questão</h2>
+  <p id="item-status" class="stage-helper" role="status">Abra um resultado para ver a questão.</p>
+  <div id="item-detail"></div>
+ </section>
+</div>
+</section>
+</main>
+<script type="module" src="/stage/assets/catalog-ui.mjs"></script>
+</body></html>
