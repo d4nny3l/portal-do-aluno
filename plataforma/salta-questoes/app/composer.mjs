@@ -19,12 +19,12 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
    ui('title').disabled=editingBlocked||!model;ui('save').disabled=blocked||!model||!dirty||conflict||((model.lane===2||model.slots.some(s=>s.attachment==='text-v2'))&&!composerV2());
    ui('discard').hidden=!dirty||!model||!!pending;ui('discard').disabled=waiting;
    ui('retry').hidden=!pending||waiting;
-   ui('retry').disabled=!scope()||(pending?.automatic&&!draftRecovery());
+   ui('retry').disabled=!scope()||(pending?.automatic&&!draftRecovery())||(pending?.path.startsWith('draft-v2')&&!composerV2());
    for(const button of ui('draft-list').querySelectorAll('button'))button.disabled=blocked;
    onChange();
  }
  function reset(){
-   mark++;edit++;conflict=false;blockedEdit=null;controller?.abort();controller=null;scheduler.cancel();resetList();model=null;dirty=false;pending=null;waiting=false;ui('draft').hidden=true;
+   mark++;edit++;conflict=false;blockedEdit=null;controller?.abort();controller=null;scheduler.cancel();resetList();ui('draft-query').value='';ui('draft-sort').value='recent';model=null;dirty=false;pending=null;waiting=false;ui('draft').hidden=true;
    ui('title').value='';ui('code').textContent='';ui('slots').replaceChildren();ui('create').reset();ui('reopen').reset();
    status('Crie ou reabra um rascunho.');controls();
  }
@@ -71,7 +71,7 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
    finally{focus.close();if(ticket===mark){waiting=false;controls();}}
  }
  async function transmit(trigger){
-   if(waiting||!pending||!scope()||(pending.automatic&&(!draftRecovery()||document.hidden)))return;
+   if(waiting||!pending||!scope()||(pending.path.startsWith('draft-v2')&&!composerV2())||(pending.automatic&&(!draftRecovery()||document.hidden)))return;
    const ticket=mark,x=pending,here=scope(),focus=focusLease(trigger);waiting=true;scheduler.cancel();const own=new AbortController();controller=own;controls();status(x.automatic?'Salvando…':'Confirmando gravação…');
    try{
      const r=await api(x.path,{params:here,body:x.body,signal:own.signal});
@@ -97,7 +97,10 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
        dirty=false;rows();
      }
      pending=null;status(dirty?'Alterações não salvas.':'Salvo · versão '+receipt.version);
-     if(draftRecovery()&&!document.hidden)void loadList();
+     if(draftRecovery()&&!document.hidden){
+       if(ui('library').contains(document.activeElement))spellStatus(ui('list-status'),'Avaliação atualizada. Atualize a lista para ver a nova versão.');
+       else void loadList();
+     }
      if(!x.automatic&&focus.owns())focusIn(ui('composer'));
    }catch(e){
      if(ticket!==mark)return;
@@ -198,16 +201,17 @@ export function composer({ui,api,scope,onChange,composerV2,draftRecovery}){
  ui('draft-sort').addEventListener('change',()=>void loadList());
  ui('draft-prev').addEventListener('click',()=>{if(page>0)void loadList(pages[page-1],page-1,ui('draft-prev'));});
  ui('draft-next').addEventListener('click',()=>{if(next)void loadList(next,page+1,ui('draft-next'));});
- function suspend(){scheduler.cancel();listAbort?.abort();if(pending?.automatic)controller?.abort();}
+ function suspend(){scheduler.cancel();resetList();if(pending?.automatic)controller?.abort();}
  function featureChanged(){
    resetList();scheduler.cancel();if(!draftRecovery()&&pending?.automatic)controller?.abort();
  }
  function sync(){
+   if(pending?.automatic&&pending.path.startsWith('draft-v2')&&!composerV2())controller?.abort();
    controls();ui('library').hidden=!draftRecovery();
    if(draftRecovery()&&scope()&&listScope!==scope()){
      listScope=scope();void loadList();
    }
    if(!scope()){scheduler.cancel();resetList();}else scheduler.schedule();
  }
- return {reset,attach,mayAttach,controls,sync,suspend,featureChanged,resetList,hasWork:()=>dirty||!!pending,isWaiting:()=>waiting};
+ return {reset,attach,mayAttach,controls,sync,suspend,featureChanged,resetList,hasWork:()=>dirty||!!pending,isWaiting:()=>waiting&&!pending?.automatic};
 }

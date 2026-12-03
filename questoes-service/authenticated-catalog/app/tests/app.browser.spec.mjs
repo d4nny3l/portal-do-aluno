@@ -224,7 +224,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
   const browser=await browsers[engine].launch();t.after(()=>browser.close());
   const stage=await startApp({enabled:true,optIn:true,composerV2:true,draftRecovery:true});t.after(()=>stage.close());
   for(const width of [1360,360]){
-   const {c,p,errors}=await opened(browser,stage,'teacher-b',width);
+   const {c,p,errors,requests}=await opened(browser,stage,'teacher-b',width);
    const field=await activate(p),library=p.getByRole('region',{name:'Minhas avaliações'});
    const title=p.getByLabel('Título do rascunho',{exact:true});
    const createTitle='Álgebra do Professor '+width;
@@ -295,13 +295,33 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    assert.equal(await record().then(x=>x.version),6);
    p.once('dialog',async d=>d.dismiss());await b(p,'Salvar rascunho').press('Enter');
    assert.equal(await record().then(x=>x.version),6);
-   const beforeScope=autos();p.once('dialog',async d=>d.accept());
-   await p.getByLabel('Instituição, turma e período',{exact:true}).selectOption({label:another});
-   await p.getByText('Nenhum rascunho encontrado.',{exact:true}).waitFor();
-   assert.equal(autos(),beforeScope);
+   p.once('dialog',async d=>d.accept());await b(p,'Recuperar versão salva').press('Enter');await draft(p,'Versão 6 reaberta.');
+   await p.getByLabel('Ordenar avaliações',{exact:true}).selectOption('title');
+   let sent,closeRace;
+   const sentSignal=new Promise(r=>{sent=r;}),keepOpen=new Promise(r=>{closeRace=r;});
+   stage.hold(async({u,result})=>{if(u.pathname.endsWith('/autosave')){assert.equal(result.status,200);sent();await keepOpen;}});
+   try{
+     await title.fill('Primeira edição já enviada');await sentSignal;
+     await title.fill('Edição não enviada no escopo antigo');
+     const beforeScope=autos(),beforeRequests=requests.length;p.once('dialog',async d=>d.accept());
+     await p.getByLabel('Instituição, turma e período',{exact:true}).selectOption({label:another});
+     await p.getByText('Nenhum rascunho encontrado.',{exact:true}).waitFor();
+     closeRace();
+     assert.equal(await p.getByLabel('Filtrar por título',{exact:true}).inputValue(),'');
+     assert.equal(await p.getByLabel('Ordenar avaliações',{exact:true}).inputValue(),'recent');
+     const scopeRequests=requests.slice(beforeRequests).map(raw=>new URL(raw)).filter(u=>u.pathname.endsWith('/drafts')&&u.searchParams.get('classId')==='turma-dois');
+     assert(scopeRequests.length>0);assert(scopeRequests.every(u=>!u.searchParams.has('q')&&u.searchParams.get('sort')==='recent'));
+     assert.equal(await p.locator('#qapp-code').textContent(),'');
+     assert.equal(autos(),beforeScope);assert.equal(await record().then(x=>x.title),'Primeira edição já enviada');
+   }finally{closeRace();stage.hold(null);}
    stage.recoveryEnable(false);
    await p.goto(stage.pageUrl);await activate(p);assert.equal(await library.count(),0);
    stage.recoveryEnable(true);
+   await library.waitFor();await p.getByLabel('Filtrar por título',{exact:true}).fill('Nunca enviar após sair');
+   const filterSent=p.waitForRequest(r=>new URL(r.url()).searchParams.get('q')==='Nunca enviar após sair');
+   await p.getByLabel('Ordenar avaliações',{exact:true}).selectOption('title');await filterSent;
+   await p.getByText('Nenhum rascunho encontrado.',{exact:true}).waitFor();
+   const beforeLogout=requests.length;
    await p.locator('#sair').click();await p.locator('#loginScreen').waitFor();
    assert.equal(await p.locator('#qapp-code').textContent(),'');assert.equal(await p.locator('#qapp-draft-list li').count(),0);
    assert.equal(await p.evaluate(()=>[...Object.values(localStorage),...Object.values(sessionStorage)].some(s=>/Álgebra do Professor|Minha edição em conflito/u.test(s))),false);
