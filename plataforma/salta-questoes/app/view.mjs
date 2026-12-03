@@ -32,7 +32,10 @@ export function spellStatus(n,text){
 }
 export function focusIn(n){
  n.focus({preventScroll:true});
- if(document.activeElement===n)n.scrollIntoView({block:'nearest',inline:'nearest'});
+ if(document.activeElement!==n)return;
+ const bar=document.querySelector('.teacher-shell-topbar')?.getBoundingClientRect(),r=n.getBoundingClientRect();
+ const safeTop=Math.max(12,bar&&bar.top<12&&bar.bottom>0?bar.bottom+12:12);
+ if(r.top<safeTop||r.bottom>innerHeight-12)window.scrollBy({top:r.top-safeTop,behavior:'instant'});
 }
 export function focusLease(trigger){
  if(!trigger||document.activeElement!==trigger)return {owns:()=>false,close(){}};

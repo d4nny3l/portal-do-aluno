@@ -94,9 +94,11 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
     await b(p,'Adicionar ao rascunho').press('Enter');await draft(p,'Alterações não salvas.');
     assert.match(await status.locator('use').getAttribute('href'),/#v2-clock$/u);
     const points=p.getByLabel('Pontos da questão 1',{exact:true});
-    assert(await points.evaluate(n=>{const r=n.getBoundingClientRect(),mast=document.querySelector('.teacher-shell-topbar').getBoundingClientRect();
+    const fieldId=await points.getAttribute('id');
+    await p.waitForFunction(id=>{
+      const n=document.getElementById(id),r=n?.getBoundingClientRect(),mast=document.querySelector('.teacher-shell-topbar').getBoundingClientRect();
       return n===document.activeElement&&r.top>=Math.max(0,mast.bottom-1)&&r.bottom<=innerHeight+1;
-    }));
+    },fieldId,{timeout:4000});
     await points.fill('2,375');
     let responses=0;
     stage.hold(async ({u,result})=>{
