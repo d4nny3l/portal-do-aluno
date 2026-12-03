@@ -303,13 +303,16 @@ for(const name of names)test('private authored form, exact attachment and pinned
   f.loseNextAuthorReceipt();
   await author.getByRole('button',{name:'Salvar questão autoral',exact:true}).click();
   await page.getByText('Não foi possível confirmar a autoria. A edição está mantida para tentar a mesma gravação.',{exact:true}).waitFor();
+  assert.equal(await page.locator(':focus').getAttribute('id'),'q3-author-retry');
   assert.equal(await author.getByLabel('Título da questão autoral').inputValue(),'Autoral original');
   await author.getByRole('button',{name:'Tentar a mesma autoria',exact:true}).click();
   await page.getByText('Autoria salva · revisão 1.',{exact:true}).waitFor();
   assert.equal(bodies.length,2);assert.deepEqual(bodies[0],bodies[1]);
+  assert.equal(await page.locator(':focus').getAttribute('id'),'q3-author-pick');
   await author.getByLabel('Posição no rascunho').fill('1');
   await author.getByRole('button',{name:'Anexar esta revisão',exact:true}).click();
   await page.getByText('Revisão 1 anexada ao rascunho.',{exact:true}).waitFor();
+  assert.equal(await page.locator(':focus').getAttribute('id'),'q3-author-pick');
   const slots=draft.getByRole('list',{name:'Ordem no rascunho'});
   await slots.getByText(/Autoral original · authored-/).waitFor();
   assert.match(await slots.getByRole('listitem').first().innerText(),/Autoral original.*revisão 1/s);
@@ -355,6 +358,26 @@ for(const name of names)test('private authored form, exact attachment and pinned
   await author.locator('#q3-author-status').evaluate(e=>{e.style.filter='grayscale(1)';});
   assert.match(await author.locator('#q3-author-status use').getAttribute('href'),/v2-check-circle$/);
   if(screenshots)await page.screenshot({path:join(screenshots,name+'-author-mobile.png'),fullPage:true,animations:'disabled'});
+  // Load a discursive record after an objective one, then change kind.
+  await author.getByLabel('Revisão autoral').selectOption({label:'Desconto discursivo · revisão 1'});
+  await author.getByRole('button',{name:'Abrir revisão',exact:true}).click();
+  await page.getByText('Revisão autoral 1 aberta.',{exact:true}).waitFor();
+  assert.equal(await author.getByLabel('Critérios (um por linha)').inputValue(),'Explica a porcentagem.');
+  await author.getByLabel('Tipo da questão autoral').selectOption('multiple_choice');
+  for(const n of [1,2]){
+    assert.equal(await author.getByLabel('Alternativa '+n,{exact:true}).inputValue(),'');
+    assert.equal(await author.getByRole('radio',{name:'Correta para alternativa '+n}).isChecked(),false);
+  }
+  assert.equal(await author.getByRole('radio').count(),2);
+  // Load a new objective record after a discursive one, with explicit discard.
+  await author.getByLabel('Revisão autoral').selectOption({label:'Autoral revisada · revisão 2'});
+  await author.getByRole('button',{name:'Descartar edição e abrir revisão',exact:true}).click();
+  await page.getByText('Revisão autoral 2 aberta.',{exact:true}).waitFor();
+  await author.getByLabel('Tipo da questão autoral').selectOption('discursive');
+  assert.equal(await author.getByLabel('Resposta esperada').inputValue(),'');
+  assert.equal(await author.getByLabel('Critérios (um por linha)').inputValue(),'');
+  assert.equal(await author.getByLabel('Espaço para resposta').inputValue(),'lines');
+  assert.equal(await author.getByLabel('Quantidade de linhas ou quadros').inputValue(),'4');
   assert.deepEqual(pageErrors,[]);
   assert.equal(requests.some(u=>!u.startsWith(f.origin+'/__q2/')),false);
  }finally{await browser?.close();await f.close();}

@@ -120,6 +120,9 @@ export function mountDraftAuthor({root,element,withIcon,request,attach,committed
  function fill(formState,entry){
    editing=entry;proposal=null;blocked=false;unavailable=false;dirty=false;form.hidden=false;
    heading.textContent='Questão autoral · revisão '+entry.revision;
+   // A different record owns both type buffers, including its inactive type.
+   choicesModel=[{id:'opt-1',label:''},{id:'opt-2',label:''}];serial=2;correct='';
+   expected.value='';criteria.value='';space.value='lines';amount.value='4';
    titleInput.value=formState.title;stem.value=formState.stem;math.value=formState.math;kind.value=formState.kind;
    if(formState.kind==='multiple_choice'){
      choicesModel=formState.options.map(x=>({...x}));correct=formState.correct;
@@ -195,6 +198,7 @@ export function mountDraftAuthor({root,element,withIcon,request,attach,committed
    author_rubric_required:'Informe a resposta esperada ou ao menos um critério.',
    author_space_invalid:'Confira a configuração do espaço de resposta.',
    author_math_invalid:'Use apenas uma expressão matemática simples, sem tags ou comandos.',
+   author_math_too_long:'A expressão com espaços tem mais de 160 caracteres. Encurte a expressão sem alterar seu significado.',
    author_markup_forbidden:'Use texto e o campo de matemática, sem HTML.',
    author_draft_changed:'O rascunho mudou. O texto está mantido; confirme o rascunho e tente de novo.',
    author_revision_conflict:'Esta questão ganhou outra revisão. O texto está mantido; abra uma revisão explícita para continuar.',
@@ -204,6 +208,7 @@ export function mountDraftAuthor({root,element,withIcon,request,attach,committed
  async function deliver(){
    if(!proposal||waiting||!draft)return;
    const p=proposal,mine=epoch;
+   let focusAfter=null;
    waiting=true;state();say('circle-help','Salvando revisão autoral…');
    try{
      const result=await request(p.route,p.body);
@@ -218,6 +223,7 @@ export function mountDraftAuthor({root,element,withIcon,request,attach,committed
      if(!items.some(x=>key(x)===key(entry)))items=[...items,entry];
      heading.textContent='Questão autoral · revisão '+entry.revision;
      refreshControls(key(entry));say('check-circle','Autoria salva · revisão '+entry.revision+'.');
+     focusAfter=pick;
      void refresh(draft.id,key(entry));
    }catch(e){
      if(!sameDraft(p.body.draftId)||mine!==epoch)return;
@@ -225,9 +231,16 @@ export function mountDraftAuthor({root,element,withIcon,request,attach,committed
        proposal=null;blocked=['author_revision_conflict','author_request_conflict'].includes(e.message);
        say('circle-x',errors[e.message]);
        if(blocked)void refresh(draft.id,editing?key(editing):'');
-     }else say('circle-x','Não foi possível confirmar a autoria. A edição está mantida para tentar a mesma gravação.');
+     }else{
+       say('circle-x','Não foi possível confirmar a autoria. A edição está mantida para tentar a mesma gravação.');
+       focusAfter=retryButton;
+     }
    }finally{
-     if(sameDraft(p.body.draftId)&&mine===epoch){waiting=false;state();}
+     if(sameDraft(p.body.draftId)&&mine===epoch){
+       waiting=false;state();
+       const active=document.activeElement;
+       if(focusAfter&&(active===document.body||mount.contains(active)))focusAfter.focus();
+     }
    }
  }
  function sendForm(){
@@ -259,11 +272,22 @@ export function mountDraftAuthor({root,element,withIcon,request,attach,committed
    const pos=position.valueAsNumber,draftId=draft.id;
    if(!Number.isInteger(pos)||pos<1||pos>draft.slots.length+1){say('circle-x','Informe uma posição válida no rascunho.');position.focus();return;}
    attaching=true;state();say('circle-help','Anexando a revisão escolhida…');
+   let confirmed=false;
    try{
      const r=await attach({sourceKind:'authored',id:x.id,revision:x.revision},pos);
-     if(sameDraft(draftId))say(r?.action==='add'?'check-circle':'circle-x',r?.action==='add'?
+     confirmed=r?.action==='add';
+     if(sameDraft(draftId))say(confirmed?'check-circle':'circle-x',confirmed?
        'Revisão '+x.revision+' anexada ao rascunho.':'Não houve confirmação do vínculo. Confira o estado do rascunho.');
-   }finally{if(sameDraft(draftId)){attaching=false;state();}}
+   }finally{
+     if(sameDraft(draftId)){
+       attaching=false;state();
+       const active=document.activeElement;
+       if(active===document.body||active===root.querySelector('#q3-title')||mount.contains(active)){
+         const retry=root.querySelector('#q3-retry');
+         (confirmed||!retry||retry.hidden?pick:retry).focus();
+       }
+     }
+   }
  });
  const cancelButton=button('cancel','Descartar edição local da autoria','x',()=>{
    reset(false);say('circle-help','Edição local descartada, sem apagar revisões gravadas.');

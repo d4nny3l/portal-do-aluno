@@ -147,3 +147,28 @@ test('typed visible author form accepts percent and rubric/space, refuses missin
    assert.deepEqual(read.form,{...disc,criteria:['Justificativa coerente.']});
  }finally{await f.close();}
 });
+
+test('author form normalizes at the editor bound and will not silently drop canonical emphasis',async()=>{
+ const f=await startFixture();
+ try{
+   const {post,cookie}=await session(f),d=(await (await post('draft-create',{requestId:'roundtrip-draft'})).json()).draft;
+   const math='1234'+'+x'.repeat(39), canonical='1234'+' + x'.repeat(39);
+   assert.equal(canonical.length,160);
+   const r=await post('author-create',questionRequest(d,{...choiceForm,math},'edge-expression'));
+   assert.equal(r.status,200);
+   const {receipt}=await r.json();
+   const loaded=await (await post('author-read',{draftId:d.id,id:receipt.id,revision:1})).json();
+   assert.equal(loaded.form.math,canonical);
+   const tooLong=await post('author-create',questionRequest(d,{...choiceForm,math:'12345'+'+x'.repeat(39)},'not-recorded'));
+   assert.equal(tooLong.status,400);assert.equal((await tooLong.json()).error,'author_math_too_long');
+   const now=await (await post('author-list',{draftId:d.id})).json();
+   assert.deepEqual(now.items.map(x=>x.id),[receipt.id]);
+   for(const part of ['stem','option','expected']){
+     const x=f.seedEmphasizedAuthor({cookie,draftId:d.id,draftRevision:d.revision,part});
+     const result=await post('author-read',{draftId:d.id,id:x.id,revision:1});
+     assert.equal(result.status,409);assert.equal((await result.json()).error,'author_form_unsupported');
+     const summary=await (await post('author-read',{draftId:d.id,id:x.id,revision:1,summary:true})).json();
+     assert.equal(summary.title,'Autoral formatada '+part);
+   }
+ }finally{await f.close();}
+});

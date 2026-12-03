@@ -91,7 +91,9 @@ function plainMath(raw){
    out.push(x);
  }
  if(wantValue||depth!==0)itemError('author_math_invalid');
- return out.join(' ').replace(/\s+%/g,'%');
+ const canonical=out.join(' ').replace(/\s+%/g,'%');
+ if(canonical.length>160)itemError('author_math_too_long');
+ return canonical;
 }
 function parseAuthorForm(form){
  const fields=['title','stem','math','kind'];
@@ -121,6 +123,8 @@ function parseAuthorForm(form){
  }
  return {title,content:{stem,response}};
 }
+const stable=(x)=>Array.isArray(x)?x.map(stable):x!==null&&typeof x==='object'?
+ Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
 function authorForm(q){
  const c=q.content, x=c.response;
  if(Object.keys(c).some(k=>!['stem','response'].includes(k))||q.resolution!==null||q.assets.length||c.stem.length>2||
@@ -133,7 +137,11 @@ function authorForm(q){
  }else if(x?.kind==='discursive'&&(x.expected===null||x.expected.length===1&&x.expected[0].kind==='text')){
    form={...base,expected:x.expected?.[0]?.value??'',criteria:x.criteria,space:x.space.kind,amount:x.space.amount};
  }else throw new RepositoryError('author_form_unsupported',409);
- try{parseAuthorForm(form);}catch{throw new RepositoryError('author_form_unsupported',409);}
+ try{
+   const exact=parseAuthorForm(form);
+   const original={title:q.title,content:q.content};
+   if(JSON.stringify(stable(exact))!==JSON.stringify(stable(original)))throw new Error('projection changes canonical data');
+ }catch{throw new RepositoryError('author_form_unsupported',409);}
  return form;
 }
 async function readJSON(req){
@@ -273,6 +281,17 @@ export async function startFixture({clock=Date.now}={}){
    failNextSearch(){failSearch=true;},
    loseNextDraftReceipt(){loseDraft=true;},
    loseNextAuthorReceipt(){loseAuthor=true;},
+   seedEmphasizedAuthor({cookie,draftId,draftRevision,part}){
+     // Local test harness only, never an HTTP route or an editor path.
+     const text={kind:'text',value:'Texto da amostra',emphasis:'strong'};
+     const content={stem:part==='stem'?[text]:textLine('Enunciado da amostra'),response:part==='expected'?
+       {kind:'discursive',expected:[text],criteria:[],space:{kind:'open',amount:null}}:
+       {kind:'multiple_choice',options:[
+         {id:'opt-1',body:part==='option'?[text]:textLine('Primeira')},{id:'opt-2',body:textLine('Segunda')}
+       ],correct:['opt-2']}};
+     return authored.create(tokenOf({headers:{cookie}}),{scope,draftId,expectedDraftRevision:draftRevision,requestId:'rich-'+part,
+       item:{title:'Autoral formatada '+part,content}});
+   },
    hold(id){return repo.suspend(owner,{requestId:'fixture-hold-'+id,id,revision:1,expectedEpoch:1,state:'held'});},
    close(){return new Promise((resolve,reject)=>server.close(err=>{db.close();if(err)reject(err);else resolve();}));}
  };
