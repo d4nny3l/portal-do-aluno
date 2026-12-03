@@ -1,0 +1,40 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SALTA · Montador de avaliação</title><link rel="stylesheet" href="/stage/assets/foundation.css">
+<link rel="stylesheet" href="/stage/assets/catalog-ui.css"><link rel="stylesheet" href="/stage/assets/composer.css"></head>
+<body class="salta6 professor-layout">
+<a class="stage-skip" href="#stage-main">Ir para o conteúdo</a>
+<header class="teacher-shell-topbar stage-top"><a href="/stage/" class="teacher-shell-brand stage-brand"><img src="/stage/assets/logo.svg" width="39" height="39" alt=""><span>SALTA <small>Área do professor</small></span></a>
+<nav aria-label="Navegação"><a id="stage-entry" href="/stage/questoes" hidden><svg aria-hidden="true"><use href="/stage/assets/icons.svg#v2-book-open"/></svg>Questões</a></nav>
+<button type="button" id="stage-logout" class="stage-secondary" hidden><svg aria-hidden="true"><use href="/stage/assets/icons.svg#v2-log-out"/></svg>Sair</button></header>
+<main id="stage-main">
+<div class="stage-heading"><p class="stage-tag">Homologação · dados sintéticos</p><h1>Montador de avaliação</h1></div>
+<p id="stage-status" class="stage-status" role="status"><svg aria-hidden="true"><use href="/stage/assets/icons.svg#v2-lock"/></svg><span>Verificando acesso…</span></p>
+<section id="composer" aria-label="Montador privado" hidden>
+<div class="stage-card">
+<label for="scope">Instituição, turma e período</label><select id="scope"><option value="">Selecione o escopo</option></select>
+<p id="composer-scope" class="stage-helper" hidden></p>
+<div class="composer-start">
+<form id="create"><label for="create-title">Título do novo rascunho</label><input id="create-title" maxlength="120" required><button class="stage-primary">Criar rascunho</button></form>
+<form id="reopen"><label for="draft-code">Código do rascunho</label><input id="draft-code" type="text" maxlength="36" required autocomplete="off" spellcheck="false"><button class="stage-secondary">Reabrir rascunho</button></form>
+</div>
+</div>
+<div class="stage-split">
+<section class="stage-card" aria-labelledby="catalog-heading"><h2 id="catalog-heading" tabindex="-1">Buscar questões</h2>
+<form id="lookup"><label for="lookup-text">Buscar por palavras</label><input id="lookup-text" type="search" maxlength="100"><button class="stage-primary"><svg aria-hidden="true"><use href="/stage/assets/icons.svg#v2-search"/></svg>Pesquisar</button></form>
+<p id="lookup-status" class="stage-helper" role="status"></p><ul id="picker"></ul>
+<nav id="chooser-pages" aria-label="Páginas do catálogo" hidden><button id="more" type="button" class="stage-secondary">Próxima página</button></nav></section>
+<section class="stage-card" aria-labelledby="draft-heading"><h2 id="draft-heading" tabindex="-1">Rascunho de avaliação</h2>
+<p id="draft-state" class="stage-status" role="status"><svg aria-hidden="true"><use href="/stage/assets/icons.svg#v2-clock"/></svg><span>Crie ou reabra um rascunho.</span></p>
+<div id="draft-body" hidden>
+<p class="stage-helper">Código para reabrir: <output id="draft-id"></output></p>
+<label for="draft-title">Título do rascunho</label><input id="draft-title" maxlength="120">
+<ol id="draft-slots"></ol>
+<div class="composer-actions">
+<button id="save" type="button" class="stage-primary">Salvar rascunho</button>
+<button id="recover" type="button" class="stage-secondary" hidden>Recuperar último salvo</button>
+</div>
+</div>
+</section>
+</div>
+</section>
+</main><script type="module" src="/stage/assets/composer-ui.mjs"></script></body></html>
