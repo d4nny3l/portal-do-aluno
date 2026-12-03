@@ -84,6 +84,6 @@ export async function eligibility(db,a,s,g,id,revision){
 
 export async function readReceipt(db,a,s,g,id,{migrated=false}={}){
  const typed=await hasMixed(db);
- return db.prepare(`SELECT id,version,request_id,fingerprint,${migrated?'lane':'1 AS lane'} FROM qcp_commits WHERE ${key} AND request_id=? AND ${authority}`)
+ return db.prepare(`SELECT id,version,request_id,fingerprint,${migrated?'lane':'1 AS lane'},${typed?'slot_schema':'1 AS slot_schema'} FROM qcp_commits WHERE ${key} AND request_id=? AND ${authority}`)
   .bind(...tuple(a,s),id,...proof(a,s,g)).first();
 }
