@@ -28,6 +28,14 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
     if(url.origin!==f.origin||route.request().method()!=='GET'||!paths.has(path))return route.abort();
     await route.fulfill({contentType:'text/javascript; charset=utf-8',body:await read(path),headers:{'Cache-Control':'no-store'}});
   });
+  // Pin the already-installed CI test face BEFORE any real A2 measurement. No font download or source bytes.
+  await page.route('**/__q4/a4-preview-ui.css',async route=>{
+    if(new URL(route.request().url()).origin!==f.origin)return route.abort();
+    const original=await route.fetch();
+    assert(original.ok());
+    await route.fulfill({response:original,body:(await original.text())+
+      '\n#preview :is(.q4-paper,.q4-measure){font-family:"Liberation Serif"}\n'});
+  });
   await page.goto(f.url);
   const no=await page.evaluate(async()=>{
     const m=await import('/__q4/a4-preview-ui.mjs');

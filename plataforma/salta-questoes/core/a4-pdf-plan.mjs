@@ -29,7 +29,7 @@ function readRuns(region,paper,scope,cache){
  for(let n=walker.nextNode();n;n=walker.nextNode()){
    const s=n.data;if(!s.trim())continue;
    const style=getComputedStyle(n.parentElement), weight=Number(style.fontWeight);
-   yes(style.fontSize==='12px'&&[400,700].includes(weight)&&style.fontFamily==='serif'&&glyphSafe.test(s),'Fonte ou glifo fora do ensaio PDF.');
+   yes(style.fontSize==='12px'&&[400,700].includes(weight)&&style.fontFamily.replace(/[\"']/g,'')==='Liberation Serif'&&glyphSafe.test(s),'Fonte ou glifo fora do ensaio PDF.');
    const delta=calibrate(scope,style,cache), range=document.createRange();
    let visible=[],first=-1,last=-1,y=0;
    function flush(){

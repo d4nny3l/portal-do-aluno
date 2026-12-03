@@ -51,6 +51,7 @@ jobs:
           mkdir -p "$qa" "$RUNNER_TEMP/salta-q4b1-proof"
           npm install --prefix "$qa" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.62.1
           test "$(node -p "require(process.argv[1]).version" "$qa/node_modules/playwright/package.json")" = 1.62.1
+          test "$(fc-match -f '%{family}' 'Liberation Serif')" = 'Liberation Serif'
           "$qa/node_modules/.bin/playwright" install --with-deps chromium webkit
           if ! command -v pdftocairo >/dev/null; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
           pdfinfo -v
