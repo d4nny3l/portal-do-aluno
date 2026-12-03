@@ -30,12 +30,12 @@ export async function readBody(request){
    return JSON.parse(raw+d.decode());
  }catch(e){if(e instanceof CatalogFault)throw e;deny(400,'invalid_editorial_command');}finally{r.releaseLock();}
 }
-export function prepareQuestion(input,id,revision){
+export function prepareQuestion(input,id,revision,{types=['multiple_choice','discursive'],project=null}={}){
  try{
    shape(input,['title','difficulty','content','resolution','sources','classifications','issues'],[],'questão.editor');
    const q=validateQuestion({...input,schema:'salta.questao.v1',id,revision,scope:'official',assessmentId:null,state:'draft',discipline:'matematica',assets:[]});
    shape(q.content,['stem','response'],[],'questão.conteúdo');
-   if(!['multiple_choice','discursive'].includes(q.content.response.kind)||q.sources.length!==1||q.classifications.length!==1)
+   if(!types.includes(q.content.response.kind)||q.sources.length!==1||q.classifications.length!==1)
      deny(400,'unsupported_editorial_shape');
    const origin=q.sources[0],c=q.classifications[0];
    if(origin.author===null||origin.institution===null||origin.adapted||!verifiedOrigin(origin.url)||
@@ -44,10 +44,11 @@ export function prepareQuestion(input,id,revision){
       !verifiedOrigin(c.curriculum[0].evidence))deny(400,'invalid_synthetic_provenance');
    const response=q.content.response,baserow={id,revision,title:q.title,stage:c.stage,topic:c.topic,difficulty:q.difficulty,bncc:c.curriculum[0].code};
    // Reuse the unchanged catalog's strict public adapter and reject what it can't faithfully represent.
-   const publicDoc=JSON.stringify({kind:response.kind,stem:q.content.stem,
-    choices:response.kind==='multiple_choice'?response.options.map(o=>({id:o.id,content:o.body})):[]});
+   const legacy=['multiple_choice','discursive'].includes(response.kind);
+   const publicDoc=JSON.stringify(legacy?{kind:response.kind,stem:q.content.stem,
+    choices:response.kind==='multiple_choice'?response.options.map(o=>({id:o.id,content:o.body})):[]}:project(q,baserow));
    if(typeof baserow.bncc!=='string'||!/^EF\d{2}MA\d{2}$/u.test(baserow.bncc))deny(400,'invalid_editorial_question');
-   detail({...baserow,public_doc:publicDoc});
+   if(legacy)detail({...baserow,public_doc:publicDoc});
    const projection=JSON.stringify({title:q.title,stage:c.stage,topic:c.topic,difficulty:q.difficulty,bncc:c.curriculum[0].code,publicDoc});
    if(projection.length>16000)deny(400,'unsupported_editorial_shape');
    const terms=JSON.stringify([...new Set(q.title.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().match(/[a-z0-9]{2,32}/gu)??[])].slice(0,64));
