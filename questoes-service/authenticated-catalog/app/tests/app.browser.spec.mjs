@@ -757,6 +757,10 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
      waterfront:all.map(p=>p.querySelector('.qapp-a4-watermark').textContent),w:size.width,h:size.height,
      first:one.querySelector('.card-header')?.parentElement.textContent,secondHeader:!!all[1].querySelector('.card-header'),
      rounded:parseFloat(style.borderTopLeftRadius),font:style.fontFamily,fontsize:style.fontSize,weight:getComputedStyle(marker).fontWeight,
+     headerText:[...one.querySelectorAll('svg.qapp-a4-header text')].map(n=>({
+       text:n.textContent,stroke:getComputedStyle(n).stroke,fill:getComputedStyle(n).fill,size:n.getBoundingClientRect().height
+      })),
+     headerShapes:[...one.querySelectorAll('svg.qapp-a4-header :is(rect,line)[stroke]')].map(n=>[n.getAttribute('stroke'),getComputedStyle(n).stroke]),
      option:marker.textContent,options:marker.parentElement.textContent,order:blocks.map(p=>p.dataset.slot),
      lines:blocks.filter(p=>p.querySelector('.qapp-a4-response')).map(p=>p.querySelectorAll('.qapp-a4-rule').length)};
    });
@@ -764,6 +768,23 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    assert(measured.waterfront.every(x=>x==='Prova técnica — fonte de ensaio; não imprimir'));
    assert(Math.abs(measured.w-210*96/25.4)<1&&Math.abs(measured.h-297*96/25.4)<1);
    assert.match(measured.first,/NOME:/u);assert.equal(measured.secondHeader,false);assert(measured.rounded>=5);
+   assert(measured.headerText.some(x=>x.text==='Avaliação técnica SALTA'));
+   assert(measured.headerText.some(x=>x.text==='NOME:'));
+   assert(measured.headerText.every(x=>x.stroke==='none'&&x.fill!=='none'&&x.size>=6),JSON.stringify(measured.headerText));
+   assert(measured.headerShapes.some(([attr,computed])=>attr!=='none'&&computed!=='none'),JSON.stringify(measured.headerShapes));
+   if(width===1360){
+    const actual=output.locator('svg.qapp-a4-header text').filter({hasText:/^Avaliação técnica SALTA$/u});
+    const bytes=await actual.screenshot();
+    const ink=await p.evaluate(async url=>{
+     const picture=new Image();picture.src=url;await picture.decode();
+     const c=document.createElement('canvas');c.width=picture.width;c.height=picture.height;
+     const ctx=c.getContext('2d');ctx.drawImage(picture,0,0);
+     const pixels=ctx.getImageData(0,0,c.width,c.height).data;let dark=0,total=0;const columns=new Set();
+     for(let i=0;i<pixels.length;i+=4){total++;if(pixels[i]<115&&pixels[i+1]<115&&pixels[i+2]<115){dark++;columns.add((i/4)%c.width);}}
+     return {part:dark/total,columns:columns.size,width:c.width,height:c.height};
+    },'data:image/png;base64,'+bytes.toString('base64'));
+    assert(ink.width>100&&ink.height>=8&&ink.part>.03&&ink.part<.66&&ink.columns<ink.width,JSON.stringify(ink));
+   }
    assert.equal(measured.fontsize,'12px');assert.match(measured.font,/Liberation Serif/u);assert.equal(measured.weight,'700');
    assert.equal(measured.option,'a)');assert.equal(measured.options,'a) Dois');assert.deepEqual(measured.lines,[30,30,30]);
    assert.deepEqual(measured.order,fixture.ordered.map(x=>x.slotId));
@@ -781,7 +802,17 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
     const folder=process.env.SALTA_QUESTOES_STAGE_CAPTURES;
     await capture(p,join(folder,engine+'-'+width+'-a4-tecnica.png'));
     await preview.getByRole('heading',{name:'Prévia A4 técnica · versão B',exact:true})
-      .evaluate(n=>{n.scrollIntoView({block:'start'});window.scrollBy(0,-85);});
+      .evaluate(n=>{n.scrollIntoView({block:'start',behavior:'instant'});window.scrollBy({top:-85,behavior:'instant'});});
+    await p.waitForFunction(()=>{
+      const node=document.querySelector('.qapp-a4-paper'),head=document.querySelector('#qapp-a4-heading');
+      const r=node?.getBoundingClientRect(),h=head?.getBoundingClientRect();
+      return !!r&&!!h&&h.top>=35&&h.top<250&&r.top>h.top&&r.top<Math.min(460,innerHeight/2);
+    },null,{timeout:6000});
+    if(width===360){
+      assert(await preview.getByText('Role a folha para o lado para ver a segunda coluna.',{exact:true}).evaluate(n=>{
+       const r=n.getBoundingClientRect();return r.top>=0&&r.bottom<innerHeight;
+      }));
+    }
     await p.screenshot({path:join(folder,engine+'-'+width+'-a4-tecnica-viewport.png')});
    }
    if(width===360){

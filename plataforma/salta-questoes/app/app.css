@@ -90,3 +90,6 @@
 #qapp-root[data-salta-questoes-app] .qapp-a4-output:not([data-ready="two-pass"]) .qapp-a4-paper{visibility:hidden;pointer-events:none}
 #qapp-root[data-salta-questoes-app] .qapp-a4{grid-template-columns:minmax(0,1fr);min-inline-size:0}
 #qapp-root[data-salta-questoes-app] .qapp-a4-output{min-inline-size:0}
+/* Card artwork has intrinsic SVG paint; it is not one of the app's line icons. */
+#qapp-root[data-salta-questoes-app] svg.qapp-a4-header{stroke:none;stroke-width:1;fill:#000;vertical-align:initial}
+#qapp-root[data-salta-questoes-app] svg.qapp-a4-header text{stroke:none}
