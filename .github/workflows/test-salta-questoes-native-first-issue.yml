@@ -1,0 +1,48 @@
+name: SALTA Questões native private synthetic first issue proof
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [feat/salta-questoes-private-a4-preview]
+
+permissions:
+  contents: read
+
+jobs:
+  first-native-proof:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/salta-questoes-native-first-issue' &&
+      github.event.pull_request.base.ref == 'feat/salta-questoes-private-a4-preview' &&
+      github.event.pull_request.base.sha == 'd99d3bd53e77854a0257ed88249c8fb8a3940f70'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exact checkout and protected source comparison
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git merge-base --is-ancestor d99d3bd53e77854a0257ed88249c8fb8a3940f70 HEAD
+          git diff --exit-code d99d3bd53e77854a0257ed88249c8fb8a3940f70 HEAD -- auth-worker stats-worker corretor plataforma assessments-service/gateway-lifecycle.mjs assessments-service/custody assessments-service/crypto.mjs assessments-service/definition.mjs
+          git worktree add --detach "$RUNNER_TEMP/salta-native-archive" d99d3bd53e77854a0257ed88249c8fb8a3940f70
+          test "$(git -C "$RUNNER_TEMP/salta-native-archive" rev-parse HEAD)" = 'd99d3bd53e77854a0257ed88249c8fb8a3940f70'
+          node --check assessments-service/worker.mjs
+          node --check assessments-service/native-persistence.mjs
+          node --check assessments-service/native-first-issue.mjs
+      - name: Install existing disposable runtime dependencies
+        run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+      - name: Isolated D1 Auth Custody gateway and separate private RPC
+        env:
+          SALTA_NATIVE_ARCHIVE: ${{ runner.temp }}/salta-native-archive
+        run: |
+          node --test plataforma/tests/salta-questoes-q4-c1-native-card.test.mjs plataforma/tests/multi-key-private.test.mjs assessments-service/tests/*.test.mjs assessments-service/tests/lifecycle-d1.integration.mjs questoes-service/tests/q4-native-library-draft.integration.mjs questoes-service/tests/q4-native-first-issue.integration.mjs
