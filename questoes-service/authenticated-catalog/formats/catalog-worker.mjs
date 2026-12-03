@@ -4,13 +4,15 @@ import {configuredCursorSecret,cursorContext,cursorRead,cursorWrite,parseSearch,
 import {searchV2,pinnedV2} from './queries-v2.mjs';
 import {detailV2} from './projection.mjs';
 import {stimulusSchema,materializeStimuli} from './stimulus-read.mjs';
+import {mediaEnabled,requestedAsset,verifyMedia} from './media/reader.mjs';
 import {requireFamilyGuard} from './readiness.mjs';
 const capability='salta-questions-read-only-catalog-v2-formats';
 const prefix='/questoes/v2';
 const routes=new Map([
  [prefix+'/session',[]],[prefix+'/grants',[]],
  [prefix+'/catalog/search',[...scopeNames,'q','id','stage','topic','difficulty','bncc','limit','cursor']],
- [prefix+'/catalog/item',[...scopeNames,'id','revision']]
+ [prefix+'/catalog/item',[...scopeNames,'id','revision']],
+ [prefix+'/catalog/media',[...scopeNames,'id','revision','sourceKind','sourceId','sourceRevision','assetId']]
 ]);
 const headers=Object.freeze({'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private',
  'Vary':'Origin, Cookie','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"});
@@ -52,7 +54,7 @@ async function handle(request,env){
      json({grants:list.map(metadataScope)});
  }
  const scope=scopeFrom(p), grant=await authorizedScope(db,actor,scope);
- const adopted=await stimulusSchema(db);
+ const adopted=await stimulusSchema(db), media=await mediaEnabled(env);
  // Verify live Auth before final D1 authority/generation check. These are
  // point-in-time reads, not a distributed transaction with logout.
  const stillAuthorized=async()=>{
@@ -62,15 +64,18 @@ async function handle(request,env){
  };
  if(url.pathname.endsWith('/catalog/search')){
    const q=parseSearch(p), sig='v2:'+(await cursorContext(actor,scope,grant,q,cookie)), secret=env.QUESTOES_CURSOR_SIGNING_SECRET;
-   const last=await cursorRead(secret,q.cursor,sig), result=await searchV2(db,actor,scope,grant,q,last,adopted);
+   const last=await cursorRead(secret,q.cursor,sig), result=await searchV2(db,actor,scope,grant,q,last,adopted,media);
    const next=result.more?await cursorWrite(secret,result.items.at(-1).id,sig):null;
    await stillAuthorized();return json({scope,items:result.items,cursor:next});
  }
- const item=await pinnedV2(db,actor,scope,grant,parseRef(p),adopted);
+ const asset=url.pathname.endsWith('/catalog/media')?requestedAsset(p):null;
+ const item=await pinnedV2(db,actor,scope,grant,parseRef(p),adopted,media);
  const projected=item?await materializeStimuli(db,scope,detailV2(item),adopted):null;
+ if(!projected){await stillAuthorized();deny(404,'item_not_found');}
+ const verified=await verifyMedia(env,scope,projected,media,asset);
  await stillAuthorized();
- if(!projected)deny(404,'item_not_found');
- return json({scope,item:projected});
+ if(asset)return new Response(verified,{headers:{...headers,'Content-Type':'image/png','Cross-Origin-Resource-Policy':'same-origin'}});
+ return json({scope,item:verified});
 }
 export default {async fetch(request,env){
  try{return await handle(request,env);}catch(error){
