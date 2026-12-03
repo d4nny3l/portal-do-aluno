@@ -1,6 +1,7 @@
 import {markup,link,spellStatus,focusIn} from './view.mjs';
 import {catalog} from './catalog.mjs';
 import {composer} from './composer.mjs';
+import {references} from './references.mjs';
 const apiRoot='/salta-questoes/api/';
 const fields=['institutionId','classId','periodId'];
 const valid=x=>x&&fields.every(k=>typeof x[k]==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u.test(x[k]));
@@ -10,17 +11,17 @@ function start(){
  const grid=tools?.querySelector('.modules-grid');
  if(!host||!shell||!grid||host.closest('#appShell')!==shell)return;
  const ui=markup(host);
- let active=false,scopes=[],selection=null,proof=null,entry=null,stamp=0,checking=false,terminated=false,paused=false,extended=false,recovery=false;
+ let active=false,scopes=[],selection=null,proof=null,entry=null,stamp=0,checking=false,terminated=false,paused=false,extended=false,recovery=false,referenceFlag=false;
  const composerV2=()=>extended;
  const draftRecovery=()=>recovery;
  const scope=()=>active&&!paused?selection:null;
  const state=text=>spellStatus(ui('status'),text);
  function wipe(){
-   stamp++;selection=null;scopes=[];proof=null;paused=false;extended=false;recovery=false;host.removeAttribute('data-suspended');ui('scope').replaceChildren();ui('selected').textContent='';
-   listing.reset();draft.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;entry?.remove();entry=null;
+   stamp++;selection=null;scopes=[];proof=null;paused=false;extended=false;recovery=false;referenceFlag=false;host.removeAttribute('data-suspended');ui('scope').replaceChildren();ui('selected').textContent='';
+   listing.reset();draft.reset();refs.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;entry?.remove();entry=null;
  }
  function deactivate(restore=false){
-   stamp++;listing.reset();draft.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;
+   stamp++;listing.reset();draft.reset();refs.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;
    selection=null;ui('scope').value='';ui('selected').textContent='';
    if(location.hash==='#questoes')history.replaceState(null,'','#inicio');
    if(restore)entry?.focus();
@@ -28,7 +29,7 @@ function start(){
  function activate(){
    if(!proof||terminated||shell.hidden)return;
    active=true;tools.hidden=true;host.hidden=false;history.replaceState(null,'','#questoes');focusIn(ui('heading'));
-   state(recovery?'Acesso confirmado. Salvamento automático após edição válida.':'Acesso confirmado. Salvamento manual do rascunho.');draft.sync();
+   state(recovery?'Acesso confirmado. Salvamento automático após edição válida.':'Acesso confirmado. Salvamento manual do rascunho.');draft.sync();refs.sync();
  }
  async function call(path,{params,body,signal,binary=false}={}){
    if(path!=='capability'&&(!active||paused||!proof))throw Error('app_paused');
@@ -46,9 +47,10 @@ function start(){
    }
    return data;
  }
- const listing=catalog({ui,api:call,scope,attach:(q,mode)=>draft.attach(q,mode),mayAttach:()=>draft.mayAttach(),composerV2});
+ const listing=catalog({ui,api:call,scope,attach:(q,mode)=>draft.attach(q,mode),mayAttach:()=>draft.mayAttach(),composerV2,onDetail:value=>refs.detail(value)});
  const draft=composer({ui,api:call,scope,onChange:()=>listing.update(),composerV2,draftRecovery});
- draft.reset();
+ const refs=references({ui,api:call,scope,enabled:()=>referenceFlag,open:(pin,trigger)=>listing.openReference(pin,trigger)});
+ draft.reset();refs.reset();
  async function refresh(){
    if(checking||terminated||shell.hidden||document.hidden)return;
    checking=true;const t=stamp;
@@ -62,6 +64,8 @@ function start(){
      if(extended!==nextV2){extended=nextV2;listing.clearDetail();draft.resetList();}
      const nextRecovery=r.draftRecovery===true;
      if(nextRecovery!==recovery){recovery=nextRecovery;draft.featureChanged();}
+     const nextReferences=r.teacherReferences===true;
+     if(referenceFlag!==nextReferences){referenceFlag=nextReferences;refs.reset();}
      if(!entry)entry=link(grid,activate);
      if(JSON.stringify(scopes)!==JSON.stringify(r.scopes)){
        scopes=r.scopes;ui('scope').replaceChildren(new Option('Selecione o escopo',''),...scopes.map((x,i)=>new Option(label(x),String(i))));
@@ -69,32 +73,32 @@ function start(){
      }
      paused=false;host.removeAttribute('data-suspended');
      ui('scope').disabled=false;
-     if(active){state(recovery?'Acesso confirmado. Salvamento automático após edição válida.':'Acesso confirmado. Salvamento manual do rascunho.');draft.sync();await listing.verify();}
+     if(active){state(recovery?'Acesso confirmado. Salvamento automático após edição válida.':'Acesso confirmado. Salvamento manual do rascunho.');draft.sync();refs.sync();await listing.verify();}
      else if(location.hash==='#questoes')activate();
    }catch(e){
      if(t!==stamp||terminated||shell.hidden)return;
      if([401,403].includes(e.status)||e.message==='app_disabled'){wipe();return;}
      if(active&&proof){
         paused=true;host.setAttribute('data-suspended','');ui('scope').disabled=true;listing.reset();
-        state('Acesso não confirmado. O rascunho fica nesta aba até a conexão voltar.');draft.suspend();draft.sync();
+        state('Acesso não confirmado. O rascunho fica nesta aba até a conexão voltar.');draft.suspend();refs.suspend();draft.sync();refs.sync();
      }else wipe();
    }finally{checking=false;}
  }
  ui('scope').addEventListener('change',()=>{
-   if(draft.isWaiting()||(draft.hasWork()&&!confirm('Mudar de escopo e descartar as alterações não confirmadas?'))){
+   if(draft.isWaiting()||((draft.hasWork()||refs.hasWork())&&!confirm('Mudar de escopo e descartar as alterações não confirmadas?'))){
      ui('scope').value=selection?String(scopes.findIndex(x=>label(x)===label(selection))):'';return;
    }
    stamp++;selection=ui('scope').value===''?null:scopes[Number(ui('scope').value)];
    ui('selected').textContent=selection?'Escopo em uso: '+label(selection):'';
    listing.reset(selection?'Escopo selecionado. Pesquise para consultar as questões.':undefined);
-   draft.reset();draft.sync();
+   draft.reset();refs.reset();draft.sync();refs.sync();
  });
- ui('exit').addEventListener('click',()=>{if(!draft.isWaiting()&&(!draft.hasWork()||confirm('Descartar as alterações não confirmadas?')))deactivate(true);});
+ ui('exit').addEventListener('click',()=>{if(!draft.isWaiting()&&(!(draft.hasWork()||refs.hasWork())||confirm('Descartar as alterações não confirmadas?')))deactivate(true);});
  document.getElementById('sair')?.addEventListener('click',()=>{terminated=true;wipe();},{capture:true});
  new MutationObserver(()=>{if(shell.hidden){if(proof||active)wipe();}else void refresh();}).observe(shell,{attributes:true,attributeFilter:['hidden']});
- window.addEventListener('beforeunload',e=>{if(draft.hasWork()){e.preventDefault();e.returnValue='';}});
+ window.addEventListener('beforeunload',e=>{if(draft.hasWork()||refs.hasWork()){e.preventDefault();e.returnValue='';}});
  window.addEventListener('focus',()=>void refresh());
- document.addEventListener('visibilitychange',()=>{if(document.hidden){listing.clearDetail();draft.suspend();}else void refresh();});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){listing.clearDetail();draft.suspend();refs.suspend();}else void refresh();});
  window.addEventListener('pagehide',()=>wipe());
  window.addEventListener('pageshow',e=>{if(e.persisted)void refresh();});
  void refresh();setInterval(()=>{if(document.visibilityState==='visible')void refresh();},3000);
