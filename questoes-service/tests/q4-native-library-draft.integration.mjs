@@ -9,13 +9,14 @@ import {migration,secret,seed,scope,definition} from '../../assessments-service/
 import {createPrivateAssessmentClient} from '../../corretor/v2/assessments/private-client.mjs';
 import {ASSESSMENT_LIFECYCLE_VERSION as version} from '../../corretor/v2/assessments/lifecycle.mjs';
 import {EDITOR_SNAPSHOT_CAPABILITY} from '../../corretor/v2/assessments/editor-snapshot.mjs';
+import {LIMITERS,PORTAL_ORIGIN as origin} from '../../assessments-service/gateway-lifecycle.mjs';
 import {MULTI_KEY_CAPABILITY} from '../../assessments-service/definition.mjs';
 import {syntheticNativeExample} from '../../plataforma/tests/salta-questoes-q4-c1-native-card.test.mjs';
 
 const require=createRequire(new URL('../../assessments-lab/package.json',import.meta.url));
 const {Miniflare,convertV4MiniflareOptions}=require('miniflare'),{build}=require('esbuild');
 const path=s=>fileURLToPath(new URL(s,import.meta.url));
-const local='http://localhost', origin='https://salta-q4-c1.invalid', database='q4-c1-synthetic-private-only';
+const local='https://q4-c1-workerd.invalid', database='q4-c1-synthetic-private-only';
 const bundle=async(entry,external=[])=>(await build({entryPoints:[path(entry)],bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',external})).outputFiles[0].text;
 const n=async(db,sql)=>Number(await db.prepare(sql).first('n'));
 
@@ -23,7 +24,14 @@ test('real local Auth/D1/Custody + unchanged client: new V4 draft, receipt+GET r
  const state=await mkdtemp(join(tmpdir(),'salta-q4-c1-synthetic-'));let mf;
  t.after(async()=>{await mf?.dispose();await rm(state,{recursive:true,force:true});});
  const [library,custody]=await Promise.all([bundle('../../assessments-service/worker.mjs'),bundle('../../assessments-service/custody/worker.mjs',['cloudflare:workers'])]);
+ const gateway=(await build({stdin:{resolveDir:path('../../assessments-service/'),sourcefile:'q4-c1-gateway.mjs',contents:
+   "import {createStatsGateway} from './gateway-lifecycle.mjs';export default createStatsGateway({fetch:()=>new Response('Non-library route blocked', {status:404})});"},
+   bundle:true,write:false,format:'esm',platform:'browser',target:'es2022'})).outputFiles[0].text;
+ const ratelimits=Object.fromEntries(LIMITERS.map((name,i)=>[name,{namespace_id:String(995101+i),simple:{limit:120,period:60}}]));
  const options=convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[
+  {name:'gateway',script:gateway,modules:true,compatibilityDate:'2026-10-01',
+   bindings:{PRIVATE_GATEWAY_ENABLED:'true',PRIVATE_LIFECYCLE_ENABLED:'true'},ratelimits,
+   serviceBindings:{AUTH:'auth',PRIVATE_ASSESSMENTS:'library'}},
   {name:'library',script:library,modules:true,compatibilityDate:'2026-10-01',bindings:{ENABLE_ASSESSMENTS:'true',
    ENABLE_ASSESSMENT_LIFECYCLE:'true',ASSESSMENT_RETENTION_POLICY:version,PORTAL_ORIGIN:origin,
    ASSESSMENT_KEYRING:JSON.stringify({1:secret()}),ASSESSMENT_ACTIVE_KEY_VERSION:'1'},
@@ -66,7 +74,7 @@ test('real local Auth/D1/Custody + unchanged client: new V4 draft, receipt+GET r
      assert.equal(d.status,'draft');assert.equal(d.expectedRevision,0);
      put.push({path:u.pathname,body:opts.body});
     }
-    const headers=new Headers(opts.headers);headers.set('Origin',origin);
+    const headers=new Headers(opts.headers);headers.set('Origin',origin);headers.set('CF-Connecting-IP','192.0.2.177');
     if(session)headers.set('Cookie','__Host-salta_session='+session);
     const r=await mf.dispatchFetch(local+u.pathname+u.search,{method,headers,body:opts.body}).catch(err=>{
      console.error('Local dispatch failed for '+method+' '+u.pathname+': '+err.message);throw err;
