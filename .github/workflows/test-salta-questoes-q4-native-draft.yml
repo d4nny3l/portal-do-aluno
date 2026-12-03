@@ -1,0 +1,46 @@
+name: SALTA Questões Q4-C1 native synthetic draft proof
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [feat/salta-questoes-q4-b1-pdf-proof]
+    paths:
+      - '.github/workflows/test-salta-questoes-q4-native-draft.yml'
+      - 'docs/questoes/q4-handoff-corretor-local.md'
+      - 'plataforma/salta-questoes/core/native-card-handoff.mjs'
+      - 'plataforma/tests/salta-questoes-q4-c1-native-card.test.mjs'
+      - 'questoes-service/tests/q4-native-library-draft.integration.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  native-draft-proof:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/salta-questoes-q4-c1-native-draft' &&
+      github.event.pull_request.base.ref == 'feat/salta-questoes-q4-b1-pdf-proof' &&
+      github.event.pull_request.base.sha == '3441f7d1bc73048b5fba22f754d287b3c178f21a'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exact candidate, print-to-native ordinal proof, private V4 validation
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git merge-base --is-ancestor 3441f7d1bc73048b5fba22f754d287b3c178f21a HEAD
+          node --test plataforma/tests/salta-questoes-q4-c1-native-card.test.mjs plataforma/tests/salta-questoes-q4-a1-layout.test.mjs plataforma/tests/multi-key-private.test.mjs
+      - name: Install existing isolated native test dependencies
+        run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+      - name: Workerd D1 and Auth/Custody with synthetic-only grants and exact saved receipt
+        run: node --test questoes-service/tests/q4-native-library-draft.integration.mjs assessments-service/tests/lifecycle-d1.integration.mjs
