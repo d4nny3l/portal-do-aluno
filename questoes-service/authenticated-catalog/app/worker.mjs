@@ -1,6 +1,7 @@
 import {CatalogFault,authenticate,cookieFrom,authorizedGrants,scopeNames,scopeFrom,authorizedScope,deny} from '../authority.mjs';
 import v2 from '../formats/catalog-worker.mjs';
 import v1 from '../worker.mjs';
+import versions,{enabled as versionsOn} from '../versions/worker.mjs';
 import history,{enabled as historyOn} from '../history/worker.mjs';
 import composer from '../composer/worker.mjs';
 import {hasLanes} from '../composer/eligibility-v2.mjs';
@@ -12,6 +13,8 @@ import {enabled as referencesOn} from '../references/journal.mjs';
 
 const prefix='/salta-questoes/api/';
 const sc=scopeNames, entry=new Map([
+ ['versions/context',['GET',[...sc,'id','version'],versions,'/questoes/v1/versions/context']],
+ ['versions/preview',['POST',[...sc,'id','version'],versions,'/questoes/v1/versions/preview']],
  ['history/list',['GET',[...sc,'id','before'],history,'/questoes/v1/history/list']],
  ['history/version',['GET',[...sc,'id','version'],history,'/questoes/v1/history/version']],
  ['history/clone',['POST',sc,history,'/questoes/v1/history/clone']],
@@ -70,7 +73,7 @@ async function handle(req,env){
  if(actor.role!=='teacher')deny(403,'teacher_required');
  const records=await authorizedGrants(db,actor);if(!records.length)deny(403,'scope_denied');
  if(!service)return json({enabled:true,contract:'salta-questions-app-v1',scopes:records.map(g=>Object.fromEntries(sc.map(k=>[k,g[k]]))),
-  draftHistory:await historyOn(env,db),privateAuthoring:await authoringOn(env,db),autoAssembly:assemblyOn(env),teacherReferences:await referencesOn(env,db),draftRecovery:await recoveryOn(env,db),composerV2:env.QUESTOES_COMPOSER_V2_ENABLED==='true'&&await hasLanes(db),continuity:await continuity(env,cookie,actor,records)});
+  versionPreview:await versionsOn(env,db),draftHistory:await historyOn(env,db),privateAuthoring:await authoringOn(env,db),autoAssembly:assemblyOn(env),teacherReferences:await referencesOn(env,db),draftRecovery:await recoveryOn(env,db),composerV2:env.QUESTOES_COMPOSER_V2_ENABLED==='true'&&await hasLanes(db),continuity:await continuity(env,cookie,actor,records)});
  if(req.headers.get('X-Salta-Continuity')!==await continuity(env,cookie,actor,records))deny(403,'session_changed');
  await authorizedScope(db,actor,scopeFrom(u.searchParams));
  const content=req.headers.get('Content-Type');

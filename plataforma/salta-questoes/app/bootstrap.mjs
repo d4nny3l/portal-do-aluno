@@ -3,6 +3,7 @@ import {catalog} from './catalog.mjs';
 import {composer} from './composer.mjs';
 import {references} from './references.mjs';
 import {authoring} from './authoring.mjs';
+import {versions} from './versions.mjs';
 import {draftHistory} from './history.mjs';
 import {autoAssembly} from './assembly.mjs';
 const apiRoot='/salta-questoes/api/';
@@ -14,17 +15,17 @@ function start(){
  const grid=tools?.querySelector('.modules-grid');
  if(!host||!shell||!grid||host.closest('#appShell')!==shell)return;
  const ui=markup(host);
- let active=false,scopes=[],selection=null,proof=null,entry=null,stamp=0,checking=false,terminated=false,paused=false,extended=false,recovery=false,referenceFlag=false,autoFlag=false,authorFlag=false,historyFlag=false;
+ let active=false,scopes=[],selection=null,proof=null,entry=null,stamp=0,checking=false,terminated=false,paused=false,extended=false,recovery=false,referenceFlag=false,autoFlag=false,authorFlag=false,historyFlag=false,versionsFlag=false;
  const composerV2=()=>extended;
  const draftRecovery=()=>recovery;
  const scope=()=>active&&!paused?selection:null;
  const state=text=>spellStatus(ui('status'),text);
  function wipe(){
-   stamp++;selection=null;scopes=[];proof=null;paused=false;extended=false;recovery=false;referenceFlag=false;autoFlag=false;authorFlag=false;historyFlag=false;host.removeAttribute('data-suspended');ui('scope').replaceChildren();ui('selected').textContent='';
-   listing.reset();draft.reset();refs.reset();assembly?.reset();author?.reset();timeline?.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;entry?.remove();entry=null;
+   stamp++;selection=null;scopes=[];proof=null;paused=false;extended=false;recovery=false;referenceFlag=false;autoFlag=false;authorFlag=false;historyFlag=false;versionsFlag=false;host.removeAttribute('data-suspended');ui('scope').replaceChildren();ui('selected').textContent='';
+   listing.reset();draft.reset();refs.reset();assembly?.reset();author?.reset();timeline?.reset();preview?.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;entry?.remove();entry=null;
  }
  function deactivate(restore=false){
-   stamp++;listing.reset();draft.reset();refs.reset();assembly?.reset();author?.reset();timeline?.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;
+   stamp++;listing.reset();draft.reset();refs.reset();assembly?.reset();author?.reset();timeline?.reset();preview?.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;
    selection=null;ui('scope').value='';ui('selected').textContent='';
    if(location.hash==='#questoes')history.replaceState(null,'','#inicio');
    if(restore)entry?.focus();
@@ -32,7 +33,7 @@ function start(){
  function activate(){
    if(!proof||terminated||shell.hidden)return;
    active=true;tools.hidden=true;host.hidden=false;history.replaceState(null,'','#questoes');focusIn(ui('heading'));
-   state(recovery?'Acesso confirmado. Salvamento automático após edição válida.':'Acesso confirmado. Salvamento manual do rascunho.');draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();
+   state(recovery?'Acesso confirmado. Salvamento automático após edição válida.':'Acesso confirmado. Salvamento manual do rascunho.');draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();preview?.sync();
  }
  async function call(path,{params,body,signal,binary=false}={}){
    if(path!=='capability'&&(!active||paused||!proof))throw Error('app_paused');
@@ -51,14 +52,15 @@ function start(){
    return data;
  }
  const listing=catalog({ui,api:call,scope,attach:(q,mode)=>draft.attach(q,mode),mayAttach:()=>draft.mayAttach(),composerV2,onDetail:value=>refs.detail(value)});
- let assembly,author,timeline;
- const draft=composer({ui,api:call,scope,onChange:()=>{listing.update();assembly?.sync(composerV2());author?.sync();timeline?.sync();},composerV2,draftRecovery,privateAuthoring:()=>authorFlag,canLeaveAuthor:()=>!timeline?.hasWork()&&(author?.canLeave()??true)});
+ let assembly,author,timeline,preview;
+ const draft=composer({ui,api:call,scope,onChange:()=>{listing.update();assembly?.sync(composerV2());author?.sync();timeline?.sync();preview?.sync();},composerV2,draftRecovery,privateAuthoring:()=>authorFlag,canLeaveAuthor:()=>!timeline?.hasWork()&&(author?.canLeave()??true)});
  const refs=references({ui,api:call,scope,enabled:()=>referenceFlag,open:(pin,trigger)=>listing.openReference(pin,trigger)});
  assembly=autoAssembly({ui,api:call,scope,enabled:()=>autoFlag&&draft.authorHeader()?.slotSchema!==2,draft});
  author=authoring({ui,api:call,scope,enabled:()=>authorFlag,draft});
  timeline=draftHistory({ui,api:call,scope,enabled:()=>historyFlag,draft,canClone:()=>!author.hasWork()&&!assembly.hasWork()});
+ preview=versions({ui,api:call,scope,enabled:()=>versionsFlag,draft});
  const hasWork=()=>draft.hasWork()||refs.hasWork()||assembly.hasWork()||author.hasWork()||timeline.hasWork();
- draft.reset();refs.reset();assembly.reset();author.reset();timeline.reset();
+ draft.reset();refs.reset();assembly.reset();author.reset();timeline.reset();preview.reset();
  async function refresh(){
    if(checking||terminated||shell.hidden||document.hidden)return;
    checking=true;const t=stamp;
@@ -68,10 +70,12 @@ function start(){
        typeof r.continuity!=='string'||!/^[a-f0-9]{64}$/u.test(r.continuity)){wipe();return;}
      if(proof&&proof!==r.continuity){wipe();}
      proof=r.continuity;
+     const nextVersions=r.versionPreview===true;
+     if(versionsFlag!==nextVersions){versionsFlag=nextVersions;preview.reset();}
      const nextHistory=r.draftHistory===true;
-     if(historyFlag!==nextHistory){historyFlag=nextHistory;timeline.reset();}
+     if(historyFlag!==nextHistory){historyFlag=nextHistory;timeline.reset();preview.reset();}
      const nextV2=r.composerV2===true;
-     if(extended!==nextV2){extended=nextV2;listing.clearDetail();draft.resetList();timeline.reset();}
+     if(extended!==nextV2){extended=nextV2;listing.clearDetail();draft.resetList();timeline.reset();preview.reset();}
      const nextRecovery=r.draftRecovery===true;
      if(nextRecovery!==recovery){recovery=nextRecovery;draft.featureChanged();}
      const nextReferences=r.teacherReferences===true;
@@ -79,7 +83,7 @@ function start(){
      const nextAuto=r.autoAssembly===true;
      if(autoFlag!==nextAuto){autoFlag=nextAuto;assembly.reset();}
      const nextAuthor=r.privateAuthoring===true;
-     if(authorFlag!==nextAuthor){authorFlag=nextAuthor;author.reset();timeline.reset();timeline.reset();if(!authorFlag)draft.featureAuthoringOff();}
+     if(authorFlag!==nextAuthor){authorFlag=nextAuthor;author.reset();timeline.reset();preview.reset();if(!authorFlag)draft.featureAuthoringOff();}
      if(!entry)entry=link(grid,activate);
      if(JSON.stringify(scopes)!==JSON.stringify(r.scopes)){
        scopes=r.scopes;ui('scope').replaceChildren(new Option('Selecione o escopo',''),...scopes.map((x,i)=>new Option(label(x),String(i))));
@@ -87,14 +91,14 @@ function start(){
      }
      paused=false;host.removeAttribute('data-suspended');
      ui('scope').disabled=false;
-     if(active){state(recovery?'Acesso confirmado. Salvamento automático após edição válida.':'Acesso confirmado. Salvamento manual do rascunho.');draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();await listing.verify();}
+     if(active){state(recovery?'Acesso confirmado. Salvamento automático após edição válida.':'Acesso confirmado. Salvamento manual do rascunho.');draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();preview?.sync();await listing.verify();}
      else if(location.hash==='#questoes')activate();
    }catch(e){
      if(t!==stamp||terminated||shell.hidden)return;
      if([401,403].includes(e.status)||e.message==='app_disabled'){wipe();return;}
      if(active&&proof){
         paused=true;host.setAttribute('data-suspended','');ui('scope').disabled=true;listing.reset();
-        state('Acesso não confirmado. O rascunho fica nesta aba até a conexão voltar.');draft.suspend();refs.suspend();assembly.suspend();author.suspend();timeline.suspend();draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();
+        state('Acesso não confirmado. O rascunho fica nesta aba até a conexão voltar.');draft.suspend();refs.suspend();assembly.suspend();author.suspend();timeline.suspend();preview.reset();draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();preview?.sync();
      }else wipe();
    }finally{checking=false;}
  }
@@ -105,14 +109,14 @@ function start(){
    stamp++;selection=ui('scope').value===''?null:scopes[Number(ui('scope').value)];
    ui('selected').textContent=selection?'Escopo em uso: '+label(selection):'';
    listing.reset(selection?'Escopo selecionado. Pesquise para consultar as questões.':undefined);
-   draft.reset();refs.reset();assembly.reset();author.reset();timeline.reset();draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();
+   draft.reset();refs.reset();assembly.reset();author.reset();timeline.reset();preview.reset();draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();preview?.sync();
  });
  ui('exit').addEventListener('click',()=>{if(!draft.isWaiting()&&(!hasWork()||confirm('Descartar as alterações não confirmadas?')))deactivate(true);});
  document.getElementById('sair')?.addEventListener('click',()=>{terminated=true;wipe();},{capture:true});
  new MutationObserver(()=>{if(shell.hidden){if(proof||active)wipe();}else void refresh();}).observe(shell,{attributes:true,attributeFilter:['hidden']});
  window.addEventListener('beforeunload',e=>{if(hasWork()){e.preventDefault();e.returnValue='';}});
  window.addEventListener('focus',()=>void refresh());
- document.addEventListener('visibilitychange',()=>{if(document.hidden){listing.clearDetail();draft.suspend();refs.suspend();timeline.suspend();}else void refresh();});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){listing.clearDetail();draft.suspend();refs.suspend();timeline.suspend();preview.reset();}else void refresh();});
  window.addEventListener('pagehide',()=>wipe());
  window.addEventListener('pageshow',e=>{if(e.persisted)void refresh();});
  void refresh();setInterval(()=>{if(document.visibilityState==='visible')void refresh();},3000);
