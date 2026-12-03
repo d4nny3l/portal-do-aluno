@@ -32,7 +32,7 @@ function marker(i){
  return label+')';
 }
 const responses=q=>q.content.children?q.content.children.map(x=>[x.id,x.response]):[[null,q.content.response]];
-function validateRows(s){
+function validateRows(s,allowAuthored){
  need(s.schema===SNAPSHOT&&validId(s.assessmentId)&&positive(s.revision)&&validId(s.headerRevision),'version_snapshot_invalid');
  list(s.items,'versions.items',1,MAX_SLOTS);list(s.stimuli,'versions.stimuli',0,512);
  const stimuli=new Map();
@@ -44,8 +44,11 @@ function validateRows(s){
    shape(entry,['slotId','position','pointsMilli','discursive','requiresManual','question'],[],'versions.item');
    need(validId(entry.slotId)&&!slots.has(entry.slotId)&&entry.position===i+1&&positive(entry.pointsMilli),'version_snapshot_invalid');
    const q=validateQuestion(entry.question);
-   need(q.scope==='official'&&q.state==='published'&&!qids.has(q.id),'version_snapshot_invalid');
-   qids.add(q.id);slots.add(entry.slotId);
+   const official=q.scope==='official'&&q.state==='published';
+   const authored=allowAuthored&&q.scope==='assessment'&&q.state==='draft'&&q.assessmentId===s.assessmentId;
+   const sourceKind=official?'official':'authored', refKey=sourceKind+'|'+q.id;
+   need((official||authored)&&!qids.has(refKey),'version_snapshot_invalid');
+   qids.add(refKey);slots.add(entry.slotId);
    const rs=responses(q);
    const ds=rs.map(([,r])=>discursive.has(r.kind)), only=ds.every(Boolean);
    const needsManual=rs.some(([,r])=>!objectiveCandidate.has(r.kind));
@@ -56,7 +59,7 @@ function validateRows(s){
    const refs=[...new Set(stimulusRefs(q).map(pin))];
    need(refs.every(r=>stimuli.has(r)),'version_stimulus_missing');
    total+=entry.pointsMilli;need(Number.isSafeInteger(total),'version_snapshot_invalid');
-   return {...entry,question:q,refs,rs};
+   return {...entry,question:q,refs,rs,sourceKind};
  });
  need(total===s.totalPointsMilli&&manual===s.requiresManual&&['shared','individual'].includes(s.scoring),'version_snapshot_invalid');
  if(s.scoring==='shared')need(rows.every(r=>r.pointsMilli===rows[0].pointsMilli),'version_snapshot_invalid');
@@ -120,10 +123,11 @@ function logicalProfile(r){
  if(r.kind==='right_wrong'||r.kind==='true_false')return {format:r.kind,bubbles:2};
  return {format:r.kind,bubbles:null};
 }
-function view(ordered,key,permuteOptions,locks){
+function view(ordered,key,permuteOptions,locks,includeSource=false){
  return ordered.map((r,i)=>({
   slotId:r.slotId,id:r.question.id,revision:r.question.revision,position:i+1,
   pointsMilli:r.pointsMilli,discursive:r.discursive,requiresManual:r.requiresManual,
+  ...(includeSource?{sourceKind:r.sourceKind}:{}),
   stimulusRefs:r.refs,
   responses:r.rs.map(([childId,x])=>({childId,kind:x.kind,
     options:arrangeOptions(x,r.slotId,childId,key,permuteOptions,locks).map((id,j)=>({id,marker:marker(j)}))}))
@@ -164,12 +168,12 @@ function correction(views,rows){
 }
 export function simulateVersions(input){
  try{
-  shape(input,['snapshot','seed','modes'],['fixedSlots','optionLocks','includeKeys'],'versions');
-  const {snapshot,seed,modes,fixedSlots=[],optionLocks=[],includeKeys=false}=input;
+  shape(input,['snapshot','seed','modes'],['fixedSlots','optionLocks','includeKeys','allowAuthored'],'versions');
+  const {snapshot,seed,modes,fixedSlots=[],optionLocks=[],includeKeys=false,allowAuthored=false}=input;
   shape(snapshot,['schema','assessmentId','revision','headerRevision','scoring','totalPointsMilli','requiresManual','items','stimuli'],[],'versions.snapshot');
-  need(typeof seed==='string'&&seed.trim().length>0&&seed.length<=128&&!/[\x00-\x1f\x7f]/u.test(seed)&&typeof includeKeys==='boolean');
+  need(typeof seed==='string'&&seed.trim().length>0&&seed.length<=128&&!/[\x00-\x1f\x7f]/u.test(seed)&&typeof includeKeys==='boolean'&&typeof allowAuthored==='boolean');
   shape(modes,LETTERS,[],'versions.modes');need(LETTERS.every(l=>MODES.includes(modes[l])));
-  const rows=validateRows(snapshot),{locked,byResponse}=locksFor(rows,fixedSlots,optionLocks);
+  const rows=validateRows(snapshot,allowAuthored),{locked,byResponse}=locksFor(rows,fixedSlots,optionLocks);
   const blocks=blocksFor(rows,locked),baseline=signature(view(rows,'base',false,byResponse));
   const used=new Set(),warnings=[],versionRows=[],profiles=[];
   for(const letter of LETTERS){
@@ -177,7 +181,7 @@ export function simulateVersions(input){
     let first=null, selected=null;
     for(let attempt=0;attempt<(q||a?MAX_ATTEMPTS:1);attempt++){
       const key=JSON.stringify(['salta-q3-v1',seed,letter,attempt]);
-      const ordered=arrange(blocks,key,q), shown=view(ordered,key,a,byResponse), sig=signature(shown);
+      const ordered=arrange(blocks,key,q), shown=view(ordered,key,a,byResponse,allowAuthored), sig=signature(shown);
       const result={ordered,shown,sig};
       first??=result;
       if((!q&&!a||sig!==baseline)&&!used.has(sig)){selected=result;break;}

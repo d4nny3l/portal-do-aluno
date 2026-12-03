@@ -3,6 +3,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {ContractError,freeze,shape,list,validId} from '../plataforma/salta-questoes/core/contract.mjs';
 import {createLocalCatalog} from './catalog.mjs';
 import {RepositoryError} from './repository.mjs';
+import {createMixedLayout} from './mixed-draft-layout.mjs';
 
 const dims=['institutionId','classId','periodId'];
 const MAX_SLOTS=24,MAX_VERSION=500,MAX_POINTS=1000000;
@@ -22,15 +23,19 @@ const scopeOf=s=>{
  req(dims.every(k=>validId(s[k])));
  return freeze(Object.fromEntries(dims.map(k=>[k,s[k]])));
 };
-function command(raw){
+function command(raw,mixedMode){
  shape(raw,['type'],['refs','slotId','position','title','mode','pointsMilli'],'draft.command');
  req(typeof raw.type==='string');
  switch(raw.type){
   case 'add':
-   shape(raw,['type','refs'],[],'draft.add');
+   shape(raw,['type','refs'],mixedMode?['position']:[],'draft.add');
+   if(Object.hasOwn(raw,'position'))req(positive(raw.position)&&raw.position<=MAX_SLOTS);
    list(raw.refs,'draft.refs',1,15);
-   for(const r of raw.refs){shape(r,['id','revision'],[],'draft.ref');req(validId(r.id)&&positive(r.revision));}
-   req(new Set(raw.refs.map(r=>r.id)).size===raw.refs.length,'draft_question_duplicate',409);
+   for(const r of raw.refs){
+     shape(r,['id','revision'],mixedMode?['sourceKind']:[],'draft.ref');
+     req(validId(r.id)&&positive(r.revision)&&(!Object.hasOwn(r,'sourceKind')||['official','authored'].includes(r.sourceKind)));
+   }
+   req(new Set(raw.refs.map(r=>(r.sourceKind??'official')+'|'+r.id)).size===raw.refs.length,'draft_question_duplicate',409);
    break;
   case 'remove':
    shape(raw,['type','slotId'],[],'draft.remove');req(validId(raw.slotId));break;
@@ -49,10 +54,11 @@ function command(raw){
  }
  return freeze(structuredClone(raw));
 }
-export function createDraftRepository({db,resolvePrincipal,owner,cursorKey,clock=Date.now}={}){
+export function createDraftRepository({db,resolvePrincipal,owner,cursorKey,clock=Date.now,mixedMode=false,allowManagedHeader=false}={}){
  req(db&&typeof db.prepare==='function'&&typeof db.exec==='function'&&typeof resolvePrincipal==='function'&&typeof clock==='function','draft_adapters_required',503);
  const catalog=createLocalCatalog({db,resolvePrincipal,owner,cursorKey,clock,mediaMode:true});
  const issuer=owner.issuer;
+ const mixed=createMixedLayout(db,{enabled:mixedMode===true});
  const now=()=>{const t=clock();req(positive(t),'draft_clock_invalid',503);return t;};
  function actor(credential,scope){
    const a=resolvePrincipal(credential),t=now();
@@ -87,12 +93,13 @@ export function createDraftRepository({db,resolvePrincipal,owner,cursorKey,clock
    const slots=all(`SELECT slot_id AS slotId,question_id AS id,question_revision AS revision,
      publication_epoch AS publicationEpoch,points_milli AS pointsMilli FROM q3_slots WHERE draft_id=? AND version=? ORDER BY position`,id,rev);
    return {cursor:r.cursor_revision,prev:r.previous_content,redo:JSON.parse(r.redo),
-     title:r.title, mode:r.scoring,shared:r.shared_milli,slots:slots.map(s=>({...s}))};
+     title:r.title, mode:r.scoring,shared:r.shared_milli,slots:mixed.load(id,rev,slots.map(s=>({...s})))};
  }
  function persist(id,rev,s){
    run('INSERT INTO q3_versions VALUES(?,?,?,?,?,?,?,?,?)',id,rev,rev===1?null:rev-1,s.cursor,s.prev,JSON.stringify(s.redo),s.title,s.mode,s.shared);
-   s.slots.forEach((f,i)=>run('INSERT INTO q3_slots VALUES(?,?,?,?,?,?,?,?)',id,rev,i+1,
+   s.slots.filter(f=>f.sourceKind!=='authored').forEach((f,i)=>run('INSERT INTO q3_slots VALUES(?,?,?,?,?,?,?,?)',id,rev,i+1,
      f.slotId,f.id,f.revision,f.publicationEpoch,f.pointsMilli));
+   mixed.persist(id,rev,s.slots);
  }
  function confirmed(row,replayed){
    const {requestId,action,id,revision,at}=row;
@@ -104,6 +111,7 @@ export function createDraftRepository({db,resolvePrincipal,owner,cursorKey,clock
      verify(credential,scope,initial);
      const prev=receipt(initial,scope,requestId);
      if(prev){
+       mixed.guard(prev.id);
        req(prev.commandSha===digest,'draft_request_conflict',409);
        verify(credential,scope,initial);
        return confirmed(prev,true);
@@ -136,10 +144,11 @@ export function createDraftRepository({db,resolvePrincipal,owner,cursorKey,clock
     const x=checked(()=>{
       shape(input,['scope','requestId','id','expectedRevision','command'],[],'draft.apply');
       req(validId(input.requestId)&&validId(input.id)&&positive(input.expectedRevision)&&input.expectedRevision<=MAX_VERSION);
-      return {scope:scopeOf(input.scope),requestId:input.requestId,id:input.id,expectedRevision:input.expectedRevision,command:command(input.command)};
+      return {scope:scopeOf(input.scope),requestId:input.requestId,id:input.id,expectedRevision:input.expectedRevision,command:command(input.command,mixedMode===true)};
     });
     return write(credential,x.scope,x.requestId,x.command.type,{id:x.id,expectedRevision:x.expectedRevision,command:x.command},a=>{
       const got=owned(x.id,a,x.scope);req(got,'draft_absent',404);
+      mixed.guard(x.id);
       req(got.head===x.expectedRevision,'draft_revision_conflict',409);
       req(got.head<MAX_VERSION,'draft_capacity',409);
       const rev=got.head+1,c=x.command,before=version(x.id,got.head);
@@ -154,16 +163,27 @@ export function createDraftRepository({db,resolvePrincipal,owner,cursorKey,clock
         state={...before,cursor:rev,prev:before.cursor,redo:[]};const pos=state.slots.findIndex(f=>f.slotId===c.slotId);
         if(c.type==='add'){
           req(state.slots.length+c.refs.length<=MAX_SLOTS,'draft_capacity',409);
-          const used=new Set(state.slots.map(s=>s.id));
+          const at=c.position??state.slots.length+1;
+          req(at<=state.slots.length+1);
+          const used=new Set(state.slots.map(s=>(s.sourceKind??'official')+'|'+s.id)), added=[];
           for(const r of c.refs){
-            req(!used.has(r.id),'draft_question_duplicate',409);
-            const p=currentPublication(r.id);
-            req(p?.revision===r.revision,'draft_catalog_changed',409);
-            const q=catalog.getQuestion(credential,{scope:x.scope,id:r.id,showAnswers:false});
-            req(q?.revision===r.revision,'draft_catalog_changed',409);
-            const slot={slotId:'slot-'+randomUUID(),id:r.id,revision:r.revision,publicationEpoch:p.epoch,pointsMilli:state.shared};
-            state.slots.push(slot);verifyRefs.push(slot);used.add(r.id);
+            const kind=r.sourceKind??'official', key=kind+'|'+r.id;
+            req(!used.has(key),'draft_question_duplicate',409);
+            const slot={slotId:'slot-'+randomUUID(),id:r.id,revision:r.revision,pointsMilli:state.shared};
+            if(kind==='authored'){
+              mixed.authorizedLocalRef(x.id,r.id,r.revision);
+              slot.sourceKind='authored';
+            }else{
+              const p=currentPublication(r.id);
+              req(p?.revision===r.revision,'draft_catalog_changed',409);
+              const q=catalog.getQuestion(credential,{scope:x.scope,id:r.id,showAnswers:false});
+              req(q?.revision===r.revision,'draft_catalog_changed',409);
+              slot.publicationEpoch=p.epoch;
+              verifyRefs.push(slot);
+            }
+            added.push(slot);used.add(key);
           }
+          state.slots.splice(at-1,0,...added);
         }else if(c.type==='remove'){
           req(pos>=0,'draft_slot_absent',404);state.slots.splice(pos,1);
         }else if(c.type==='move'){
@@ -188,12 +208,26 @@ export function createDraftRepository({db,resolvePrincipal,owner,cursorKey,clock
       return {id:x.id,revision:rev,verifyRefs};
     });
   },
+  getDraftHeader(credential,input){
+    const {scope,id}=checked(()=>{
+      shape(input,['scope','id'],[],'draft.header');req(validId(input.id));return {scope:scopeOf(input.scope),id:input.id};
+    });
+    const a=actor(credential,scope);
+    req(owned(id,a,scope),'draft_absent',404);
+    verify(credential,scope,a);
+    if(allowManagedHeader!==true)mixed.guard(id);
+    const current=owned(id,a,scope);
+    req(current,'draft_absent',404);
+    // This explicit authority read does not resolve or project any slots, titles or scores.
+    return freeze({id,revision:current.head});
+  },
   getDraft(credential,input){
     const {scope,id}=checked(()=>{
       shape(input,['scope','id'],[],'draft.get');req(validId(input.id));return {scope:scopeOf(input.scope),id:input.id};
     });
     const a=actor(credential,scope),got=owned(id,a,scope);
     req(got,'draft_absent',404);
+    mixed.guard(id);
     const r=version(id,got.head);
     verify(credential,scope,a);
     // Single final SQLite statement sees head and referenced publication states
@@ -205,7 +239,11 @@ export function createDraftRepository({db,resolvePrincipal,owner,cursorKey,clock
        LEFT JOIN q1_review_state e ON e.question_id=p.question_id AND e.revision=p.revision
        WHERE d.id=? AND d.head=? ORDER BY s.position`,id,got.head);
     req(checkedRefs.length>0,'draft_revision_conflict',409);
-    const slots=r.slots.map(({publicationEpoch,...s},i)=>({...s,position:i+1,available:checkedRefs[i]?.enabled===1}));
+    const confirmed=new Map(checkedRefs.map(x=>[x.slotId,x.enabled===1]));
+    const slots=r.slots.map(({publicationEpoch,sourceKind='official',...s},i)=>({
+      ...s,position:i+1,available:sourceKind==='authored'||confirmed.get(s.slotId)===true,
+      ...(mixedMode===true?{sourceKind}:{})
+    }));
     return freeze({id,revision:got.head,title:r.title,scoring:r.mode==='shared'?{mode:r.mode,pointsMilli:r.shared}:{mode:r.mode},
       slots,totalPointsMilli:slots.reduce((sum,s)=>sum+s.pointsMilli,0),canUndo:r.prev!==null,canRedo:r.redo.length>0});
   },
@@ -215,7 +253,7 @@ export function createDraftRepository({db,resolvePrincipal,owner,cursorKey,clock
       return {scope:scopeOf(input.scope),requestId:input.requestId};
     });
     const a=actor(credential,scope);verify(credential,scope,a);
-    const r=receipt(a,scope,requestId);return r?confirmed(r,true):null;
+    const r=receipt(a,scope,requestId);if(r)mixed.guard(r.id);return r?confirmed(r,true):null;
   },
   listDrafts(credential,input){
     const scope=checked(()=>{
@@ -223,7 +261,9 @@ export function createDraftRepository({db,resolvePrincipal,owner,cursorKey,clock
     });
     const a=actor(credential,scope);verify(credential,scope,a);
     // No titles/body: resolve exact head with getDraft when the teacher resumes.
-    return freeze(all('SELECT id,head AS revision FROM q3_drafts WHERE '+actorWhere+' ORDER BY id LIMIT 100',...identity(a,scope)).map(r=>({...r})));
+    const rows=all('SELECT id,head AS revision FROM q3_drafts WHERE '+actorWhere+' ORDER BY id LIMIT 100',...identity(a,scope));
+    for(const r of rows)mixed.guard(r.id);
+    return freeze(rows.map(r=>({...r})));
   }
  });
 }

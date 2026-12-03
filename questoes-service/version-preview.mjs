@@ -6,6 +6,7 @@ import {simulateVersions,VersionPlanError} from '../plataforma/salta-questoes/co
 import {createDraftRepository} from './draft-repository.mjs';
 import {createLocalCatalog} from './catalog.mjs';
 import {RepositoryError} from './repository.mjs';
+import {createMixedLayout} from './mixed-draft-layout.mjs';
 
 const scopeKeys=['institutionId','classId','periodId'];
 const MAX_BODY=512*1024, MAX_TOTAL=16*1024*1024, MAX_REFS=512;
@@ -34,11 +35,12 @@ function normalize(input){
    return freeze(structuredClone({scope,id,expectedRevision,seed,modes,includeKeys,fixedSlots,optionLocks}));
  }catch(e){if(e instanceof ContractError)throw new RepositoryError('version_input_invalid',400);throw e;}
 }
-export function createLocalVersionPreview({db,resolvePrincipal,owner,cursorKey,clock=Date.now}={}){
+export function createLocalVersionPreview({db,resolvePrincipal,owner,cursorKey,clock=Date.now,mixedMode=false}={}){
  req(db&&typeof db.prepare==='function'&&typeof resolvePrincipal==='function'&&typeof clock==='function','version_adapters_required',503);
- const options={db,resolvePrincipal,owner,cursorKey,clock,mediaMode:true};
+ const options={db,resolvePrincipal,owner,cursorKey,clock,mediaMode:true,mixedMode};
  const drafts=createDraftRepository(options),catalog=createLocalCatalog(options);
  const trustIssuer=owner.issuer;
+ const mixed=createMixedLayout(db,{enabled:mixedMode===true});
  function authority(credential,scope){
    const a=resolvePrincipal(credential),now=clock();
    req(positive(now),'version_clock_invalid',503);
@@ -78,7 +80,8 @@ export function createLocalVersionPreview({db,resolvePrincipal,owner,cursorKey,c
      req(draft.revision===x.expectedRevision,'version_draft_changed',409);
      req(draft.slots.length>0,'version_empty_draft',409);
      req(draft.slots.every(s=>s.available),'version_draft_changed',409);
-     witness(x,a,draft.slots.length);
+     const officialCount=draft.slots.filter(s=>s.sourceKind!=='authored').length;
+     witness(x,a,officialCount);
      let budget=0;
      const stims=new Map(),publication=[];
      const verified=(r,test)=>{
@@ -92,6 +95,12 @@ export function createLocalVersionPreview({db,resolvePrincipal,owner,cursorKey,c
      // teacher-facing projection is not a canonical snapshot and is never used
      // as a substitute for the verified immutable body/rights/stimulus records.
      const items=draft.slots.map(s=>{
+       if(s.sourceKind==='authored'){
+         const question=mixed.authorizedLocalRef(draft.id,s.id,s.revision);
+         budget+=Buffer.byteLength(JSON.stringify(question));
+         req(budget<=MAX_TOTAL,'version_capacity',503);
+         return {slotId:s.slotId,question,...(draft.scoring.mode==='individual'?{pointsMilli:s.pointsMilli}:{})};
+       }
        const permission=catalog.getQuestion(credential,{scope:x.scope,id:s.id,showAnswers:x.includeKeys});
        req(permission?.revision===s.revision,'version_draft_changed',409);
        if(x.includeKeys)req(Object.hasOwn(permission,'resolution'),'version_keys_denied',403);
@@ -118,7 +127,7 @@ export function createLocalVersionPreview({db,resolvePrincipal,owner,cursorKey,c
          headerRevision:'synthetic-no-print-v1',items,scoring:draft.scoring,stimuli:[...stims.values()],publications:publication
        });
        result=simulateVersions({snapshot,seed:x.seed,modes:x.modes,
-         fixedSlots:x.fixedSlots??[],optionLocks:x.optionLocks??[],includeKeys:x.includeKeys});
+         fixedSlots:x.fixedSlots??[],optionLocks:x.optionLocks??[],includeKeys:x.includeKeys,allowAuthored:mixedMode===true});
      }catch(e){
        if(e instanceof VersionPlanError)throw new RepositoryError(e.code,e.code==='version_input_invalid'?400:409);
        if(e instanceof ContractError)throw new RepositoryError('version_snapshot_blocked',409);
@@ -126,7 +135,7 @@ export function createLocalVersionPreview({db,resolvePrincipal,owner,cursorKey,c
      }
      const final=authority(credential,x.scope);
      req(Object.keys(a).every(k=>a[k]===final[k]),'actor_changed',403);
-     witness(x,a,draft.slots.length);
+     witness(x,a,officialCount);
      return result;
    }
  });
