@@ -1,3 +1,4 @@
+import {mountLogicalVersions} from './version-preview-ui.mjs';
 import {mountDraftAuthor} from './draft-author-ui.mjs';
 // Local-only mounted view; loading this module on a deployed origin changes nothing.
 if(location.hostname==='127.0.0.1'&&location.protocol==='http:'&&location.pathname==='/__q2/catalogo'){
@@ -218,7 +219,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
  let tag='',draft=null,pending=null,waiting=false,ended=false,ready=false,resumeId=null,conflict=false;
  const dirty=new Map();
  const debounceMs=450;
- let timer=null,serial=0,deferred=null,toShared=false,authorUI=null;
+ let timer=null,serial=0,deferred=null,toShared=false,authorUI=null,versionUI=null;
  const status=(icon,text)=>withIcon($('status'),icon,text);
  const parseScore=raw=>{
    const value=raw.trim();
@@ -265,6 +266,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
    $('add-note').hidden=!draft||!blocked||ended;
    $('add-note').textContent=blocked?'Confira ou remova as revisões indisponíveis antes de adicionar.':'';
    authorUI?.update(ended?null:draft);
+   versionUI?.update(ended?null:draft,committed());
  }
  function field(label,id,controlNode,action,slot=''){
    const field=element('div');field.className='q3-field';
@@ -275,6 +277,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
  const fieldKey=(action,slot='')=>action+'|'+slot;
  const buffered=(action,slot,otherwise)=>dirty.get(fieldKey(action,slot))?.raw??otherwise;
  function announce(){
+   versionUI?.update(ended?null:draft,committed());
    const invalid=[...dirty.values()].find(x=>x.error);
    if(conflict)return;
    if(!waiting&&pending){status('circle-x','Não foi possível confirmar a gravação. A edição local foi mantida.');return;}
@@ -333,6 +336,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
      if(draft.scoring.mode==='individual'){
        if(mode.value==='shared'){
          toShared=true;
+         versionUI?.update(draft,false);
          if(!newShared){
            newShared=scoringField('Pontos compartilhados para aplicar','q3-explicit-shared','shared-points',null);
            modeField.after(newShared);
@@ -343,6 +347,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
          toShared=false;dirty.delete(fieldKey('shared-points'));
          newShared.remove();newShared=null;
          if(deferred&&!pending)pump();else if(dirty.size||pending)announce();else status('circle-help','Modo individual mantido.');
+         versionUI?.update(draft,committed());
        }
      }else if(mode.value==='individual'){
        void write({type:'scoring',mode:'individual'},{action:'mode'});
@@ -466,6 +471,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
      return begin(edit.command,edit.focus,edit);
    }
    if(deferred&&!toShared){const job=deferred;deferred=null;return begin(job.command,job.focus);}
+   versionUI?.update(draft,committed());
    if(!toShared)status('check-circle','Nenhuma alteração pendente.');
  }
  function write(command,focus){
@@ -505,6 +511,7 @@ function localDraftUI({element,root,request,withIcon,selection,consume,verifySel
  authorUI=mountDraftAuthor({root,element,withIcon,request,committed,
    attach(ref,position){return committed()?write({type:'add',refs:[ref],position},{}):undefined;}
  });
+ versionUI=mountLogicalVersions({root,element,withIcon,request});
  return {
    sync:lock,
    boot(t){

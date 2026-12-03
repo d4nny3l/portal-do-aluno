@@ -56,3 +56,14 @@
 .q3-author-option { display: grid; gap: .2rem; padding-block: .45rem; border-block-end: 1px solid var(--s6-line); margin-block-end: .4rem; }
 .q3-author-option button { justify-self: start; }
 .q3-author textarea { resize: vertical; }
+
+/* Logical-only version panel; inherit the approved SALTA controls and state colors. */
+.q3-versions { border-top: 1px solid var(--s6-line); margin-block-start: 1rem; padding-block-start: 1rem; min-width: 0; container-type: inline-size; }
+.q3-versions :is(input,select) { width: 100%; min-width: 0; min-height: 44px; }
+.q3-version-modes { display: grid; grid-template-columns: minmax(0,1fr); gap: .35rem .55rem; }
+.q3-version-choice-text { margin: 0; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+@container (min-width: 36rem) { .q3-version-modes { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+.q3-versions [aria-pressed=true] { border-width: 2px !important; font-weight: 750; text-decoration: underline; text-underline-offset: .15em; }
+.q3-version-result { margin-block: .8rem; padding: .7rem; border: 1px solid var(--s6-line); border-radius: var(--s6-control); }
+.q3-version-result ol { padding-inline-start: 1.2rem; }
+.q3-version-result li { overflow-wrap: anywhere; }
