@@ -1,0 +1,74 @@
+name: SALTA Questões Q4-B1 synthetic PDF engineering proof
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [feat/salta-questoes-q4-a2-preview]
+    paths:
+      - '.github/workflows/test-salta-questoes-q4-pdf.yml'
+      - 'docs/questoes/q4-pdf-prova-tecnica.md'
+      - 'plataforma/salta-questoes/a4-pdf-proof.mjs'
+      - 'plataforma/salta-questoes/a4-preview-ui.mjs'
+      - 'plataforma/salta-questoes/core/a4-pdf-plan.mjs'
+      - 'questoes-service/tests/q4-a4-pdf-*'
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-proof:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'feat/salta-questoes-q4-b1-pdf-proof' &&
+      github.event.pull_request.base.ref == 'feat/salta-questoes-q4-a2-preview' &&
+      github.event.pull_request.base.sha == 'b76cbdf7b7349790149898170801b17b4132c253'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate exact code and original native vendor pins
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          git merge-base --is-ancestor b76cbdf7b7349790149898170801b17b4132c253 HEAD
+          test "$(git hash-object plataforma/vendor/pdf/jspdf.umd.min.js)" = "0e600d49d2b2bf81dd97c1509e22d108c2ddd3b4"
+          test "$(git hash-object plataforma/vendor/pdf/svg2pdf.umd.min.js)" = "14cc33e1641818d84ebae6202ca4ba48aee68dfc"
+          node --check plataforma/salta-questoes/core/a4-pdf-plan.mjs
+          node --check plataforma/salta-questoes/a4-pdf-proof.mjs
+          node --test plataforma/tests/salta-questoes-q4-a1-header.test.mjs plataforma/tests/salta-questoes-q4-a1-layout.test.mjs questoes-service/tests/q4-a4-loopback.test.mjs
+      - name: Prepare pinned browser QA and independent PDF tools on runner
+        run: |
+          qa="$RUNNER_TEMP/salta-q4b1-browser"
+          mkdir -p "$qa" "$RUNNER_TEMP/salta-q4b1-proof"
+          npm install --prefix "$qa" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          test "$(node -p "require(process.argv[1]).version" "$qa/node_modules/playwright/package.json")" = 1.62.1
+          "$qa/node_modules/.bin/playwright" install --with-deps chromium webkit
+          if ! command -v pdftocairo >/dev/null; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
+          pdfinfo -v
+      - name: Verify A4 UI remains unchanged and generate synthetic PDF in Chromium and WebKit
+        env:
+          NODE_PATH: ${{ runner.temp }}/salta-q4b1-browser/node_modules
+          SALTA_BROWSERS: chromium,webkit
+          SALTA_Q4_PDF_PROOFS: ${{ runner.temp }}/salta-q4b1-proof
+        run: |
+          node --test questoes-service/tests/q4-a4-browser.spec.mjs
+          node --test questoes-service/tests/q4-a4-pdf-browser.spec.mjs
+          node --test questoes-service/tests/q4-a4-pdf-poppler.test.mjs
+      - name: Attach only marked synthetic PDFs and independent raster pages
+        uses: actions/upload-artifact@v4
+        with:
+          name: salta-q4b1-technical-only-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/salta-q4b1-proof/*-amostra-sintetica.pdf
+            ${{ runner.temp }}/salta-q4b1-proof/*-raster-*.png
+          if-no-files-found: error
+          retention-days: 5

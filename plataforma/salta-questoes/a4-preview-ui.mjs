@@ -11,7 +11,13 @@ function syncScrollCue(){
 if(typeof ResizeObserver==='function')new ResizeObserver(syncScrollCue).observe(target);
 const mm=n=>n/1000+'mm', turn=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 const attr=(o,required)=>required.every(k=>Object.hasOwn(o,k));
-let inFlight=false,fx;
+let inFlight=false,fx,completedSynthetic=null;
+// Readback only for exact synthetic engineering proof. No export action or real-data hook.
+export function readSyntheticPDFSource(){
+ if(inFlight||!completedSynthetic||target.dataset.fontMode!=='synthetic'||target.dataset.verified!=='two-pass')
+   throw Error('Prova PDF exige medição sintética concluída.');
+ return Object.freeze({root:target,plan:completedSynthetic,header:Object.freeze({...fx.header})});
+}
 async function verifyVerdanas(forceMissing){
  if(forceMissing||typeof FontFace!=='function'||!document.fonts)return false;
  const faces=[
@@ -68,6 +74,7 @@ function makeItem(record){
  }
  return item;
 }
+function deepFreeze(v){if(v&&typeof v==='object'&&!Object.isFrozen(v)){Object.values(v).forEach(deepFreeze);Object.freeze(v);}return v;}
 const box=el=>el.getBoundingClientRect();
 function pxToUm(px,perMm){return Math.ceil(px/perMm*1000);}
 function readyMetric(host,record,perMm){
@@ -116,6 +123,7 @@ function verifySecondPass(views,gathered,perMm){
 async function measure(mode){
  if(inFlight)return;
  const restoreFocus=document.activeElement===button;
+ completedSynthetic=null;
  inFlight=true;button.disabled=true;target.replaceChildren();target.removeAttribute('data-verified');target.removeAttribute('data-font-mode');syncScrollCue();output.textContent='Medindo conteúdo…';
  target.classList.toggle('local-face',mode==='local-verdana');
  try{
@@ -138,6 +146,7 @@ async function measure(mode){
    }
    target.replaceChildren(...views.map(v=>v.paper));await turn();
    verifySecondPass(views,new Map(rows.map(r=>[r.slotId,r])),perMm);
+   if(mode==='synthetic')completedSynthetic=deepFreeze(structuredClone(plan));
    target.dataset.verified='two-pass';target.dataset.fontMode=mode;syncScrollCue();
    const sheets=plan.pageCount===1?'1 página':plan.pageCount+' páginas';
    output.textContent=mode==='synthetic'?'Medição sintética concluída: '+sheets+'. Não é Verdana nem prova de impressão.':
