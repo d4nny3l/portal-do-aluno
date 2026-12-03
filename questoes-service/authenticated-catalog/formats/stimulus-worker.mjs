@@ -3,6 +3,7 @@ import {CatalogFault,deny,cookieFrom,authenticate,scopeNames,scopeFrom,scopeValu
 import {digest,uuid,readBody} from '../editor/contract.mjs';
 import {prepareStimulus} from './stimulus-contract.mjs';
 import {stimulusSchema} from './stimulus-read.mjs';
+import {mediaEnabled} from './media/reader.mjs';
 
 const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{
  'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin, Cookie','X-Content-Type-Options':'nosniff',
@@ -57,10 +58,13 @@ async function route(request,env){
  const changes=op==='create'||op==='revise';
  let payload;
  if(changes){
-   const revision=(latest?.revision??0)+1, s=prepareStimulus(c.stimulus,c.id,revision);
+   const requestedMedia=Object.hasOwn(c.stimulus??{},'assets');
+   if(requestedMedia&&!await mediaEnabled(env))deny(503,'media_disabled');
+   const revision=(latest?.revision??0)+1, s=prepareStimulus(c.stimulus,c.id,revision,{allowMedia:requestedMedia});
    payload={revision,affected:revision,action:'draft',canonical:JSON.stringify(s.canonical),publicBody:s.publicBody,digest:await digest(s.canonical),approval:null};
  }else{
    const {revision,canonical,digest,public_body:publicBody}=latest;
+   if(op==='publish'&&JSON.parse(canonical).assets.length&&!await mediaEnabled(env))deny(503,'media_disabled');
    if(op==='publish'&&(latest.action!=='draft'||!stimulusReady(JSON.parse(canonical))))deny(409,'stimulus_publication_blocked');
    const active=op==='withdraw'?await db.prepare("SELECT revision FROM qst_current WHERE "+keyed+" AND stimulus_id=?").bind(...key,c.id).first():null;
    if(op==='withdraw'&&!active)deny(409,'stimulus_not_active');

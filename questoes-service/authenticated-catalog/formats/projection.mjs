@@ -5,8 +5,9 @@ import {RESPONSE_PRIMITIVES,publicPrimitive,preparePrimitive} from './response-p
 
 export const LEGACY=['multiple_choice','discursive'];
 export const EXTENDED=['right_wrong','true_false','short_text','numeric','text_production',...RESPONSE_PRIMITIVES];
+import {MEDIA_KIND,inventory,mediaNodes} from './media/projection.mjs';
 const schema='salta.questao.publica.v2';
-export const PUBLISHED_KINDS=Object.freeze([...EXTENDED,STRUCTURED_KIND]);
+export const PUBLISHED_KINDS=Object.freeze([...EXTENDED,STRUCTURED_KIND,MEDIA_KIND]);
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
 const text=(v,max)=>typeof v==='string'&&v.length>0&&v.trim().length>0&&v.length<=max&&!/[\p{Cc}\p{Cf}\p{Cs}]/u.test(v);
 const fail=()=>deny(503,'catalog_record_invalid');
@@ -39,6 +40,10 @@ export function detailV2(r){
  let doc;try{doc=JSON.parse(r.public_doc);}catch{return fail();}
  if(!Object.hasOwn(doc??{},'schema')&&LEGACY.includes(doc?.kind))return detail(r);
  if(!exact(doc,['schema','kind','stem','presentation'])||doc.schema!==schema||!PUBLISHED_KINDS.includes(doc.kind))return fail();
+ if(doc.kind===MEDIA_KIND){
+   const checked=checkMediaShape(doc.presentation);
+   return {...summary(r),kind:doc.kind,stem:mediaNodes(doc.stem,stem,{stored:true}),presentation:checked};
+ }
  const presentation=doc.kind===STRUCTURED_KIND?decodeStructured(doc.presentation,{nodes:stem,response:decodeResponse}):safeShape(doc.presentation,doc.kind);
  return {...summary(r),kind:doc.kind,stem:stem(doc.stem),presentation};
 }
@@ -68,7 +73,24 @@ function encodeResponse(r){
  if(r.kind==='text_production')return safeShape({space:{kind:r.space.kind,amount:r.space.amount}},r.kind);
  return safeShape({},r.kind);
 }
+function checkMediaShape(p){
+ if(Array.isArray(p?.wrappers)&&p.wrappers.length===0){
+   if(!exact(p,['form','wrappers','response'])||p.form!=='root_response'||!exact(p.response,['kind','presentation']))return fail();
+   return {form:'root_response',wrappers:[],response:{kind:p.response.kind,presentation:decodeResponse(p.response.kind,p.response.presentation)}};
+ }
+ return decodeStructured(p,{nodes:stem,response:decodeResponse});
+}
 export function projectV2(q,row){
+ if(q.assets.length){
+   inventory(q,'question');
+   const c=q.content;
+   const wrapped=['interpretation','children','stimulus'].some(k=>Object.hasOwn(c,k));
+   const presentation=wrapped?encodeStructured(c,{nodes:stem,response:encodeResponse,decodeResponse}):
+     {form:'root_response',wrappers:[],response:{kind:c.response.kind,presentation:encodeResponse(c.response)}};
+   const doc={schema,kind:MEDIA_KIND,stem:mediaNodes(c.stem,stem),presentation};
+   detailV2({...row,public_doc:JSON.stringify(doc)});
+   return doc;
+ }
  if(Object.hasOwn(q.content,'children')||Object.hasOwn(q.content,'interpretation')||Object.hasOwn(q.content,'stimulus')){
    const doc={schema,kind:STRUCTURED_KIND,stem:stem(q.content.stem),
      presentation:encodeStructured(q.content,{nodes:stem,response:encodeResponse,decodeResponse})};

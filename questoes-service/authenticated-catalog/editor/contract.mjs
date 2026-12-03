@@ -32,8 +32,8 @@ export async function readBody(request){
 }
 export function prepareQuestion(input,id,revision,{types=['multiple_choice','discursive'],project=null}={}){
  try{
-   shape(input,['title','difficulty','content','resolution','sources','classifications','issues'],[],'questão.editor');
-   const q=validateQuestion({...input,schema:'salta.questao.v1',id,revision,scope:'official',assessmentId:null,state:'draft',discipline:'matematica',assets:[]});
+   shape(input,['title','difficulty','content','resolution','sources','classifications','issues'],typeof project==='function'?['assets']:[],'questão.editor');
+   const q=validateQuestion({...input,schema:'salta.questao.v1',id,revision,scope:'official',assessmentId:null,state:'draft',discipline:'matematica',assets:input.assets??[]});
    const root=q.content, grouped=Object.hasOwn(root,'children');
    const structured=typeof project==='function'&&(grouped||Object.hasOwn(root,'interpretation')||Object.hasOwn(root,'stimulus'));
    if(structured){
@@ -50,7 +50,7 @@ export function prepareQuestion(input,id,revision,{types=['multiple_choice','dis
       !verifiedOrigin(c.curriculum[0].evidence))deny(400,'invalid_synthetic_provenance');
    const response=q.content.response,baserow={id,revision,title:q.title,stage:c.stage,topic:c.topic,difficulty:q.difficulty,bncc:c.curriculum[0].code};
    // Reuse the unchanged catalog's strict public adapter and reject what it can't faithfully represent.
-   const legacy=!structured&&['multiple_choice','discursive'].includes(response.kind);
+   const legacy=!structured&&!q.assets.length&&['multiple_choice','discursive'].includes(response.kind);
    const publicDoc=JSON.stringify(legacy?{kind:response.kind,stem:q.content.stem,
     choices:response.kind==='multiple_choice'?response.options.map(o=>({id:o.id,content:o.body})):[]}:project(q,baserow));
    if(typeof baserow.bncc!=='string'||!/^EF\d{2}MA\d{2}$/u.test(baserow.bncc))deny(400,'invalid_editorial_question');
