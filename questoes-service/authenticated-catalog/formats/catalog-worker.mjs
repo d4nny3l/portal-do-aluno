@@ -1,6 +1,7 @@
 import {CatalogFault,deny,cookieFrom,authenticate,scopeNames,scopeFrom,assertSameActor,authorizedScope,authorizedGrants} from '../authority.mjs';
-import {configuredCursorSecret,cursorContext,cursorRead,cursorWrite,parseSearch,parseRef,search,pinned} from '../queries.mjs';
+import {configuredCursorSecret,cursorContext,cursorRead,cursorWrite,parseSearch,parseRef} from '../queries.mjs';
 
+import {searchV2,pinnedV2} from './queries-v2.mjs';
 import {detailV2} from './projection.mjs';
 import {requireFamilyGuard} from './readiness.mjs';
 const capability='salta-questions-read-only-catalog-v2-formats';
@@ -59,11 +60,11 @@ async function handle(request,env){
  };
  if(url.pathname.endsWith('/catalog/search')){
    const q=parseSearch(p), sig='v2:'+(await cursorContext(actor,scope,grant,q,cookie)), secret=env.QUESTOES_CURSOR_SIGNING_SECRET;
-   const last=await cursorRead(secret,q.cursor,sig), result=await search(db,actor,scope,grant,q,last,true);
+   const last=await cursorRead(secret,q.cursor,sig), result=await searchV2(db,actor,scope,grant,q,last);
    const next=result.more?await cursorWrite(secret,result.items.at(-1).id,sig):null;
    await stillAuthorized();return json({scope,items:result.items,cursor:next});
  }
- const item=await pinned(db,actor,scope,grant,parseRef(p),true), projected=item?detailV2(item):null;
+ const item=await pinnedV2(db,actor,scope,grant,parseRef(p)), projected=item?detailV2(item):null;
  await stillAuthorized();
  if(!projected)deny(404,'item_not_found');
  return json({scope,item:projected});

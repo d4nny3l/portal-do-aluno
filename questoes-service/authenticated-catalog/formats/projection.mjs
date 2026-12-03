@@ -1,8 +1,9 @@
 import {detail,summary} from '../queries.mjs';
 import {deny} from '../authority.mjs';
+import {RESPONSE_PRIMITIVES,publicPrimitive,preparePrimitive} from './response-primitives.mjs';
 
 export const LEGACY=['multiple_choice','discursive'];
-export const EXTENDED=['right_wrong','true_false','short_text','numeric','text_production'];
+export const EXTENDED=['right_wrong','true_false','short_text','numeric','text_production',...RESPONSE_PRIMITIVES];
 const schema='salta.questao.publica.v2';
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
 const text=(v,max)=>typeof v==='string'&&v.length>0&&v.trim().length>0&&v.length<=max&&!/[\p{Cc}\p{Cf}\p{Cs}]/u.test(v);
@@ -16,6 +17,7 @@ function stem(nodes){
  });
 }
 function safeShape(p,kind){
+ if(RESPONSE_PRIMITIVES.includes(kind))return publicPrimitive(kind,p,stem);
  if(kind==='numeric'){
    if(!exact(p,['unit'])||(p.unit!==null&&!text(p.unit,80)))fail();
    return p.unit===null?{}:{unit:p.unit};
@@ -40,7 +42,7 @@ export function detailV2(r){
 export function projectV2(q,row){
  const r=q.content.response,kind=r.kind;
  if(!EXTENDED.includes(kind))fail();
- const presentation=kind==='numeric'?{unit:r.unit}:kind==='text_production'?{space:{kind:r.space.kind,amount:r.space.amount}}:{};
+ const presentation=RESPONSE_PRIMITIVES.includes(kind)?preparePrimitive(r,stem):kind==='numeric'?{unit:r.unit}:kind==='text_production'?{space:{kind:r.space.kind,amount:r.space.amount}}:{};
  const doc={schema,kind,stem:stem(q.content.stem),presentation};
  detailV2({...row,public_doc:JSON.stringify(doc)});
  return doc;
