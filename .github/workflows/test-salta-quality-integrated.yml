@@ -42,4 +42,6 @@ jobs:
       - name: Instalar as dependências do laboratório
         run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
       - name: Rodar as regressões e integrações sintéticas
+        env:
+          SALTA_QUALITY_BASE: ${{ github.event.pull_request.base.sha }}
         run: node scripts/quality/run.mjs integrada

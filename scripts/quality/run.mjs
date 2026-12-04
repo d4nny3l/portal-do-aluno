@@ -21,12 +21,19 @@ const evidenceRefs = {
   pilot: '7080d2de0b5a01bbe417b71732221a869e7a4d42'
 };
 const labels = ['tests','pass','fail','cancelled','skipped','todo'];
+const isTestFile = file => /(?:\.test\.[cm]?js|\.integration\.mjs)$/.test(file);
+const existingOmrTodo = 'folha muito pequena/distante — aprimorar com fotos reais rotuladas sem fabricar bolhas';
+
+export function assertRegressionsRetained(deletedPaths) {
+  const deleted = deletedPaths.filter(isTestFile);
+  if (deleted.length) throw Error('Arquivos de regressão removidos: '+deleted.join(', '));
+}
 
 export function classify(paths) {
   const groups = new Map([...prefixes.map(([name])=>name),runtime,historical].map(name=>[name,[]]));
   const unknown = [];
   for (const file of [...new Set(paths)].sort()) {
-    if (!/(?:\.test\.[cm]?js|\.integration\.mjs)$/.test(file)) continue;
+    if (!isTestFile(file)) continue;
     const row = prefixes.find(([,start])=>start.some(prefix=>file.startsWith(prefix)));
     if (!row) { unknown.push(file); continue; }
     const group = file==='assessments-service/tests/build.test.mjs' ? historical
@@ -37,15 +44,19 @@ export function classify(paths) {
   return groups;
 }
 
-export function report(result) {
+export function report(result, group) {
   const counts = {};
   for (const label of labels) {
     const hits = [...(result.stdout??'').matchAll(new RegExp('^# '+label+' ([0-9]+)\\s*$','gm'))];
-    if (hits.length!==1) return {ok:false,counts:null};
+    if (hits.length!==1) return {ok:false,counts:null,allowed:false};
     counts[label]=Number(hits[0][1]);
   }
-  return {counts,ok:!result.error&&!result.signal&&result.status===0
-    &&counts.pass>0&&counts.fail===0&&counts.cancelled===0
+  const directives = [...result.stdout.matchAll(/^[ \t]*(?:not )?ok \d+ - (.*?) # (TODO|SKIP)(?:[ \t].*)?$/gmi)];
+  const allowed = counts.skipped===0 && directives.length===counts.todo
+    && (counts.todo===0 || (group==='laboratorios-omr' && counts.todo<=2
+        && directives.every(([,title,type])=>type==='TODO' && title===existingOmrTodo)));
+  return {counts,allowed,ok:!result.error&&!result.signal&&result.status===0
+    &&counts.pass>0&&counts.fail===0&&counts.cancelled===0&&allowed
     &&counts.tests===counts.pass+counts.skipped+counts.todo};
 }
 
@@ -67,6 +78,14 @@ function main(args) {
     if (profile==='inventario') for (const file of files) console.log('  '+file);
   }
   if (profile==='inventario') return;
+  const base = process.env.SALTA_QUALITY_BASE;
+  if (base) {
+    if (!/^[a-f0-9]{40}$/.test(base)) throw Error('SALTA_QUALITY_BASE exige SHA Git completo.');
+    git(['merge-base','--is-ancestor',base,'HEAD']);
+    assertRegressionsRetained(git(['diff','--cached','--no-renames','--diff-filter=D','--name-only','-z',base])
+      .split('\0').filter(Boolean));
+    console.log('Arquivos de regressão preservados em relação à base '+base);
+  }
   if (process.versions.node.split('.')[0]!=='24') throw Error('Use Node.js 24, como os workflows da SALTA.');
   if (git(['rev-parse','--is-shallow-repository']).trim()!=='false') {
     throw Error('Os testes de linhagem requerem o histórico completo do Git.');
@@ -107,12 +126,13 @@ function main(args) {
       const result=spawnSync(process.execPath,['--test','--test-reporter=tap','--test-concurrency=1',
         '--test-timeout=120000',...files],{cwd:root,env,encoding:'utf8',
         maxBuffer:20*1024*1024,timeout:name===runtime?600_000:180_000});
-      const {ok,counts}=report(result);
+      const {ok,counts,allowed}=report(result,name);
       if (counts) for (const label of labels) total[label]+=counts[label];
       console.log((ok?'PASSOU ':'FALHOU ')+name+': '+(counts?JSON.stringify(counts):'execução incompleta'));
       if (counts?.skipped||counts?.todo) {
         for (const line of result.stdout.split('\n')) if (/^\s*(?:not )?ok .*# (?:TODO|SKIP)/i.test(line)) console.log(line.trim());
       }
+      if (counts && !allowed) console.error("Omissão de testes não aprovada em "+name);
       if (!ok) {
         failures.push(name);
         if (result.error) console.error(result.error.message);
