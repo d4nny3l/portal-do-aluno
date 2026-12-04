@@ -1,0 +1,107 @@
+// Laboratório descartável de #165. Usa node:sqlite local, não D1, Worker ou rotas.
+// IDs de sessão são fixtures opacas recebidas de uma camada de autenticação simulada.
+export const esquemaDeFixture = `
+  CREATE TABLE sessao (
+    token TEXT PRIMARY KEY, aluno TEXT NOT NULL, expira INTEGER NOT NULL,
+    revogada INTEGER NOT NULL CHECK(revogada IN (0,1))
+  ) STRICT;
+  CREATE TABLE escopo (
+    token TEXT NOT NULL, instituicao TEXT NOT NULL, professor TEXT NOT NULL,
+    PRIMARY KEY(token,instituicao,professor)
+  ) STRICT;
+  CREATE TABLE aviso (
+    id INTEGER PRIMARY KEY, instituicao TEXT NOT NULL, professor TEXT NOT NULL,
+    leitura TEXT NOT NULL, conteudo TEXT NOT NULL,
+    prioridade TEXT NOT NULL CHECK(prioridade IN ('urgente','importante','normal')),
+    estado TEXT NOT NULL, publicado INTEGER NOT NULL, vence INTEGER
+  ) STRICT;
+  CREATE TABLE destino (
+    id INTEGER NOT NULL, aluno TEXT NOT NULL, PRIMARY KEY(id,aluno)
+  ) STRICT;
+  CREATE TABLE recibo (
+    instituicao TEXT NOT NULL, professor TEXT NOT NULL, aluno TEXT NOT NULL,
+    id INTEGER NOT NULL, leitura TEXT NOT NULL, conteudo TEXT NOT NULL,
+    confirmado INTEGER NOT NULL, PRIMARY KEY(instituicao,professor,aluno,id,leitura)
+  ) STRICT;
+`;
+
+const visiveis = `
+  SELECT a.*, s.aluno, r.conteudo AS recebido, r.confirmado FROM sessao s
+  JOIN escopo e ON e.token=s.token
+  JOIN aviso a ON a.instituicao=e.instituicao AND a.professor=e.professor
+  JOIN destino d ON d.id=a.id AND d.aluno=s.aluno
+  LEFT JOIN recibo r ON r.instituicao=a.instituicao AND r.professor=a.professor
+    AND r.aluno=s.aluno AND r.id=a.id AND r.leitura=a.leitura
+  WHERE s.token=? AND s.revogada=0 AND s.expira>?
+    AND a.estado='publicada' AND a.publicado<=? AND (a.vence IS NULL OR a.vence>?)
+`;
+const sessaoValida = "SELECT 1 FROM sessao WHERE token=? AND revogada=0 AND expira>?";
+const indisponivel = () => ({ok:false, erro:'indisponivel'});
+const desatualizado = () => ({ok:false, erro:'versao-desatualizada'});
+const inteiro = n => Number.isSafeInteger(n) && n >= 0;
+const texto = s => typeof s === 'string' && s.length > 0 && s.length <= 120 && s.trim() === s;
+const campos = ['id','versaoDeLeitura','versaoDoConteudo'];
+const pedidoValido = p => p && typeof p === 'object' && Object.keys(p).length === campos.length
+  && campos.every(c => Object.hasOwn(p,c)) && inteiro(p.id) && p.id > 0
+  && texto(p.versaoDeLeitura) && texto(p.versaoDoConteudo);
+
+export function criarLeiturasSqliteDeFixture({db, agora}) {
+  const sessao = db.prepare(sessaoValida);
+  const listar = db.prepare(`${visiveis} ORDER BY a.id`);
+  const obter = db.prepare(`${visiveis} AND a.id=?`);
+  const inserir = db.prepare(`
+    INSERT INTO recibo(instituicao,professor,aluno,id,leitura,conteudo,confirmado)
+    VALUES(?,?,?,?,?,?,?)
+  `);
+  const recibo = (a, versaoDoConteudo, confirmadoEm) => ({
+    ok:true, marked:1, id:a.id, versaoDeLeitura:a.leitura, versaoDoConteudo, confirmadoEm,
+  });
+  function transacao(modo, executar) {
+    db.exec(modo === 'escrita' ? 'BEGIN IMMEDIATE' : 'BEGIN');
+    try {
+      const resultado = executar();
+      db.exec('COMMIT');
+      return resultado;
+    } catch (erro) {
+      db.exec('ROLLBACK');
+      throw erro;
+    }
+  }
+  function acesso(token) {
+    function consultar(id) {
+      if (!texto(token)) return indisponivel();
+      return transacao('leitura', () => {
+        const t = agora();
+        if (!inteiro(t) || !sessao.get(token,t)) return indisponivel();
+        const linhas = id === undefined ? listar.all(token,t,t,t) : [obter.get(token,t,t,t,id)];
+        if (!linhas.every(Boolean)) return indisponivel();
+        const avisos = linhas.map(a => ({
+          id:a.id, versaoDeLeitura:a.leitura, versaoDoConteudo:a.conteudo,
+          prioridade:a.prioridade, lido:a.confirmado !== null,
+        }));
+        return id === undefined ? {ok:true, avisos} : {ok:true, aviso:avisos[0]};
+      });
+    }
+    return {
+      listar: () => consultar(),
+      abrir: id => inteiro(id) && id > 0 ? consultar(id) : indisponivel(),
+      confirmar(pedido) {
+        if (!texto(token) || !pedidoValido(pedido)) return indisponivel();
+        return transacao('escrita', () => {
+          const t = agora();
+          if (!inteiro(t)) return indisponivel();
+          const a = obter.get(token,t,t,t,pedido.id);
+          if (!a) return indisponivel();
+          if (a.leitura !== pedido.versaoDeLeitura) return desatualizado();
+          // Retry legítimo após edição preserva os bytes do recibo original.
+          if (a.recebido === pedido.versaoDoConteudo) return recibo(a,a.recebido,a.confirmado);
+          if (a.conteudo !== pedido.versaoDoConteudo) return desatualizado();
+          if (a.recebido !== null) return recibo(a,a.recebido,a.confirmado);
+          inserir.run(a.instituicao,a.professor,a.aluno,a.id,a.leitura,a.conteudo,t);
+          return recibo(a,a.conteudo,t);
+        });
+      },
+    };
+  }
+  return Object.freeze({vincularAcessoDeFixture:acesso});
+}
