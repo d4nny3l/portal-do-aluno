@@ -1,0 +1,47 @@
+/* Recorte D36: somente dentro do painel dedicado, com tokens do Diário Ateliê. */
+@media screen {
+  .d36-previa {
+    box-sizing: border-box;
+    min-inline-size: 0;
+    padding: clamp(12px, 3vw, 22px);
+    border: 1px solid var(--diario-line, #BBC7D2);
+    border-radius: 14px;
+    background: #FFFFFF;
+    color: var(--diario-ink, #17324D);
+    font-family: SaltaInter, Arial, sans-serif;
+    overflow-wrap: anywhere;
+  }
+  .d36-previa h2 { margin: 0; font-size: 19px; }
+  .d36-previa h3 { font-size: 16px; }
+  .d36-previa p { color: var(--diario-muted, #516579); margin: .45rem 0; }
+  .d36-previa label, .d36-previa strong { display: block; font-weight: 700; }
+  .d36-previa textarea {
+    box-sizing: border-box;
+    inline-size: 100%;
+    padding: 12px;
+    border: 1px solid var(--diario-muted, #516579);
+    border-radius: 11px;
+    color: inherit;
+    background: #FFFFFF;
+    font: inherit;
+    resize: vertical;
+  }
+  .d36-previa-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: .5rem; }
+  .d36-previa button {
+    min-block-size: 44px;
+    padding: .5rem .8rem;
+    border: 1px solid var(--diario-primary, #166AA6);
+    border-radius: 11px;
+    background: var(--diario-primary, #166AA6);
+    color: #FFFFFF;
+    font: inherit;
+    font-weight: 700;
+  }
+  .d36-previa button[type="button"] { background: #FFFFFF; color: var(--diario-primary, #166AA6); }
+  .d36-previa :is(button, textarea):focus-visible {
+    outline: 3px solid var(--diario-primary, #166AA6);
+    outline-offset: 2px;
+  }
+  .d36-previa :is(ol, ul) { padding-inline-start: 1.5rem; }
+  .d36-previa li { margin-block: .35em; }
+}
