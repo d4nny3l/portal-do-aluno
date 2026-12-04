@@ -1,0 +1,45 @@
+name: SALTA Quality integrada
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+  schedule:
+    - cron: '17 6 * * *' # 03h17 de Brasília, UTC-3
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regressao-integrada:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Conferir a árvore que será testada
+        env:
+          EVENT_SHA: ${{ github.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EVENT_SHA"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$(git rev-parse HEAD^1)" = "$PR_BASE"
+            test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+          fi
+          git log -1 --format='Testando %H, árvore %T'
+      - name: Recuperar referências auditadas que podem faltar no checkout
+        run: git fetch --no-tags origin 7309f448a48d5e522232080b613b157d3caa1503 7080d2de0b5a01bbe417b71732221a869e7a4d42
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Instalar as dependências do laboratório
+        run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+      - name: Rodar as regressões e integrações sintéticas
+        run: node scripts/quality/run.mjs integrada
