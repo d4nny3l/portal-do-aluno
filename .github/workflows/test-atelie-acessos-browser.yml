@@ -1,0 +1,34 @@
+name: SALTA Ateliê — Acessos dos alunos (dados fictícios)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'plataforma/estatistica-acessos.html'
+      - 'plataforma/salta-visual/**'
+      - 'plataforma/professor-theme.css'
+      - 'plataforma/admin-shell.mjs'
+      - 'plataforma/tests/atelie-relatorios-acessos.test.mjs'
+      - 'scripts/verify-atelie-acessos-browser.mjs'
+      - '.github/workflows/test-atelie-acessos-browser.yml'
+permissions:
+  contents: read
+jobs:
+  report-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Guardar o escopo visual
+        run: node --test plataforma/tests/atelie-relatorios-acessos.test.mjs
+      - name: Instalar Chromium e WebKit para o ensaio
+        run: |
+          npm install --prefix "$RUNNER_TEMP/atelie-acessos" --no-save --ignore-scripts --no-audit --no-fund playwright@1.65.1
+          node "$RUNNER_TEMP/atelie-acessos/node_modules/playwright/cli.js" install --with-deps chromium webkit
+      - name: Verificar interação e largura com respostas locais
+        run: |
+          SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/atelie-acessos/node_modules/playwright/index.mjs" node scripts/verify-atelie-acessos-browser.mjs

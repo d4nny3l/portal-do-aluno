@@ -1,0 +1,56 @@
+/* Ateliê 15.14 B: existing access report only. Legacy print styles stay intact. */
+@media screen {
+  .salta6.salta-report-accesses .wrap{width:min(1056px,100%);margin-inline:auto}
+  .salta6.salta-report-accesses .top{justify-content:flex-start;flex-wrap:wrap;gap:4px 20px;margin-bottom:12px}
+  .salta6.salta-report-accesses .back{display:inline-flex;align-items:center;min-height:44px;color:var(--s6-blue);font-weight:650;border-radius:var(--s6-control);text-decoration:underline;text-underline-offset:3px}
+  .salta6.salta-report-accesses main header{padding:8px 0 4px}
+  .salta6.salta-report-accesses .eyebrow{color:var(--s6-blue);font-size:.75rem;letter-spacing:.06em}
+  .salta6.salta-report-accesses h1{font-size:clamp(28px,4vw,44px);line-height:1.15;letter-spacing:-.035em;margin:0 0 8px}
+  .salta6.salta-report-accesses :is(.lead,.metric span,.status,.footnote,.empty){color:var(--s6-muted)}
+  .salta6.salta-report-accesses .summary{gap:14px;margin:24px 0 12px}
+  .salta6.salta-report-accesses :is(.metric,.panel){background:var(--s6-white);border:1px solid var(--s6-line);border-radius:var(--s6-radius);box-shadow:var(--s6-shadow)}
+  .salta6.salta-report-accesses .metric{min-width:0;padding:16px 18px}
+  .salta6.salta-report-accesses .metric strong{margin-top:4px;line-height:1.2;letter-spacing:-.035em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  .salta6.salta-report-accesses .status{min-height:0;margin:12px 2px}
+  .salta6.salta-report-accesses .status:empty{display:none}
+  .salta6.salta-report-accesses .panel{overflow:visible}
+  .salta6.salta-report-accesses .toolbar{flex-wrap:wrap;gap:12px;padding:clamp(12px,2vw,20px);border-color:var(--s6-line)}
+  .salta6.salta-report-accesses .toolbar h2{font-size:clamp(1.06rem,1.45vw,1.3rem)}
+  .salta6.salta-report-accesses .filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:12px;min-width:min(100%,490px)}
+  .salta6.salta-report-accesses .filters label{min-width:0;color:var(--s6-muted);font-size:.8125rem}
+  .salta6.salta-report-accesses .filters :is(select,button){min-width:0;min-height:44px;max-width:100%;font-size:.875rem;font-family:inherit;border-radius:var(--s6-control)}
+  .salta6.salta-report-accesses .filters select{width:100%;border-color:var(--s6-muted);color:var(--s6-navy);text-overflow:ellipsis}
+  .salta6.salta-report-accesses .filters select:disabled{background:var(--s6-bg);color:var(--s6-muted);opacity:1}
+  .salta6.salta-report-accesses .filters #clearHistory{background:#fff;color:#912d25;border:1px solid #912d25;font-weight:700;white-space:normal}
+  .salta6.salta-report-accesses .filters #clearHistory:hover:not(:disabled){background:#fff0ef;color:#912d25;text-decoration:underline;text-underline-offset:3px}
+  .salta6.salta-report-accesses :is(.back,.filters select,.filters button):focus-visible{outline:3px solid var(--s6-blue);outline-offset:3px;box-shadow:none}
+  .salta6.salta-report-accesses .table-wrap{overflow:visible;background:transparent}
+  .salta6.salta-report-accesses table{min-width:0;table-layout:fixed}
+  .salta6.salta-report-accesses :is(th,td){padding:12px clamp(8px,2vw,20px);overflow-wrap:anywhere;border-color:var(--s6-line)}
+  .salta6.salta-report-accesses thead th{background:var(--s6-soft);color:var(--s6-navy);text-transform:none;letter-spacing:0;font-size:.875rem}
+  .salta6.salta-report-accesses :is(th,td):first-child{width:40%}
+  .salta6.salta-report-accesses .footnote{padding:14px clamp(12px,2vw,20px)}
+
+  @media(min-width:761px) and (max-width:880px){
+    .salta6.salta-report-accesses .filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .salta6.salta-report-accesses #clearHistory{grid-column:1/-1;justify-self:start}
+  }
+  @media(max-width:760px){
+    .salta6.salta-report-accesses .top{flex-direction:row}
+    .salta6.salta-report-accesses .summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+  }
+  @media(max-width:560px){
+    .salta6.salta-report-accesses .summary{grid-template-columns:1fr;gap:10px}
+    .salta6.salta-report-accesses .filters{grid-template-columns:minmax(0,1fr)}
+    .salta6.salta-report-accesses .metric{display:flex;justify-content:space-between;align-items:center;gap:12px}
+    .salta6.salta-report-accesses .metric strong{flex:none;max-width:45%;margin:0}
+    .salta6.salta-report-accesses :is(th,td){font-size:.8125rem;padding-inline:6px}
+    .salta6.salta-report-accesses :is(th,td):first-child{width:38%}
+    .salta6.salta-report-accesses :is(th,td):last-child{width:35%}
+  }
+  @media(forced-colors:active){
+    .salta6.salta-report-accesses :is(.metric,.panel,.toolbar,th,td){border-color:CanvasText}
+    .salta6.salta-report-accesses .filters #clearHistory{border-color:ButtonText;color:ButtonText}
+    .salta6.salta-report-accesses :is(.back,.filters select,.filters button):focus-visible{outline-color:Highlight}
+  }
+}
