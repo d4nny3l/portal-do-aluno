@@ -43,7 +43,7 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
   {...native,name:'issuer-local',script:issuer,bindings:fixtureBindings},
   {...native,name:'issuer-off',script:issuer,bindings:{...fixtureBindings,AVS_SYNTHETIC_ISSUE:'false'}},
   {name:'rpc-harness',modules:true,compatibilityDate:'2026-10-01',
-   script:`export default {fetch(r,e){const u=new URL(r.url),h=new Headers(r.headers),privateRequest=new Request('https://synthetic-issue-private.invalid/',{method:r.method,headers:h,body:r.method==='POST'?r.body:undefined});const binding=u.pathname==='/off'?e.OFF:e.ISSUER;return r.method==='POST'?binding.issue(privateRequest):binding.inspect(privateRequest,u.searchParams.get('id'),1)}}`,
+   script:`export default {fetch(r,e){const u=new URL(r.url),h=new Headers(r.headers),privateRequest=new Request('${origin}/',{method:r.method,headers:h,body:r.method==='POST'?r.body:undefined});const binding=u.pathname==='/off'?e.OFF:e.ISSUER;return r.method==='POST'?binding.issue(privateRequest):binding.inspect(privateRequest,u.searchParams.get('id'),1)}}`,
    serviceBindings:{ISSUER:{name:'issuer-local',entrypoint:'SyntheticIssuer'},OFF:{name:'issuer-off',entrypoint:'SyntheticIssuer'}}},
   {name:'custody',script:custody,modules:true,compatibilityDate:'2026-10-01',bindings:{CUSTODY_DATABASE_ID:database,CUSTODY_CUSTODIAN:'synthetic-only'},
    d1Databases:{PRIMARY_ASSESSMENTS_DB:database},durableObjects:{JOURNAL:{className:'CustodyLedger',useSQLite:true}}},

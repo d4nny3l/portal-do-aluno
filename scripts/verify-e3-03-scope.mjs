@@ -67,6 +67,7 @@ const archivedGuard='8093476274a100213cfe38038c5d2bb0bfe214f8';
 const q2aBranch='feat/salta-questoes-native-first-issue',q2aBase='feat/salta-questoes-private-a4-preview',q2aBaseSha='d99d3bd53e77854a0257ed88249c8fb8a3940f70';
 const q2aPaths=Object.freeze({
  'assessments-service/build.mjs':'M',
+ 'assessments-service/gateway-lifecycle.mjs':'M',
  'assessments-service/dependencies.json':'M',
  'assessments-service/migrations/0003_synthetic_native_first_issue.sql':'A',
  'assessments-service/native-first-issue.mjs':'A',
@@ -75,6 +76,7 @@ const q2aPaths=Object.freeze({
  'assessments-service/worker.mjs':'M'
 });
 const q2aPins=Object.freeze({
+ 'assessments-service/gateway-lifecycle.mjs':'bc4d208c54b6443f4523cc782456dc89a532c879',
   'assessments-service/build.mjs':'e652ca841c809df450733145683f418724f35a2f',
  'assessments-service/dependencies.json':'984729ea61967391e6117afed73cd9fa31ef683a',
  'assessments-service/migrations/0003_synthetic_native_first_issue.sql':'01cef44d78247cbd708c2d4aa055a9918d69517b',
