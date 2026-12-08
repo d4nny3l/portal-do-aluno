@@ -93,8 +93,8 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
  assert.deepEqual(await expect(common(pathOf(stockID)),200),oldDetail);
  const make=objective([5,5,5,5]),sourceId=id(),source={...stock,requestId:id(),status:'draft',definition:make.source};
  await expect(common(pathOf(sourceId),'PUT',source,teacher,oldWorker),201);
- const exactSource=await expect(common(pathOf(sourceId)),200);
- const op=()=>operation({sourceId,source:exactSource.record.definition,issued:make.issued,scope,key:provision});
+ const exactSource=await expect(common(pathOf(sourceId)),200),storedSource=JSON.parse(exactSource[0]).record.definition;
+ const op=()=>operation({sourceId,source:storedSource,issued:make.issued,scope,key:provision});
  await expect(pending(await op()),503);
  const ddl=readFileSync(path('../../assessments-service/migrations/0003_synthetic_native_first_issue.sql'),'utf8');
  await db.batch(ddl.split(/^-- avs:stmt\s*$/mu).slice(1).map(x=>db.prepare(x.trim())));
@@ -109,7 +109,7 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
  await expect(common(pathOf(good.id),'PUT',{...good.command,syntheticFirstIssue:good.permit}),400);
  assert.match(good.permit,/^[0-9a-f]{64}$/u);const forgedPermit=(good.permit[0]==='0'?'1':'0')+good.permit.slice(1);
  await expect(pending({...good,permit:forgedPermit}),403);
- const expired=await operation({sourceId,source:exactSource.record.definition,issued:make.issued,scope,key:provision,expires:Date.now()-2000});
+ const expired=await operation({sourceId,source:storedSource,issued:make.issued,scope,key:provision,expires:Date.now()-2000});
  await expect(pending(expired),409);
  assert.throws(()=>objective([4,4,4,0]),/manual_or_unsupported_response/u);
  await db.exec("CREATE TRIGGER qa_force_seal_failure BEFORE INSERT ON avs_native_seals BEGIN SELECT RAISE(ABORT,'qa forced synthetic seal failure'); END;");
