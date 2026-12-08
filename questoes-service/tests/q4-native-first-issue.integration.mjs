@@ -107,7 +107,8 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
  await expect(pending(good,teacher,true),503);await expect(pending(good,other),403);await expect(pending(good,null),401);
  await expect(common('synthetic-issue','POST',good),404);
  await expect(common(pathOf(good.id),'PUT',{...good.command,syntheticFirstIssue:good.permit}),400);
- await expect(pending({...good,permit:'0'.repeat(64)}),403);
+ assert.match(good.permit,/^[0-9a-f]{64}$/u);const forgedPermit=(good.permit[0]==='0'?'1':'0')+good.permit.slice(1);
+ await expect(pending({...good,permit:forgedPermit}),403);
  const expired=await operation({sourceId,source:make.source,issued:make.issued,scope,key:provision,expires:Date.now()-2000});
  await expect(pending(expired),409);
  assert.throws(()=>objective([4,4,4,0]),/manual_or_unsupported_response/u);
