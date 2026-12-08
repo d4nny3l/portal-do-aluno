@@ -435,6 +435,8 @@ function renderStudentAnnouncements(items,code){
    try{
     const response=await fetch(COMMS_API_URL+'/comms/student/read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({codigo:code,announcement_ids:[item.id]}),cache:'no-store'});
     const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Não foi possível atualizar a leitura.');
+    if(data?.ok!==true||data.marked!==1)throw new Error('A leitura não foi confirmada. Tente novamente.');
+    document.getElementById('noticeStatus').textContent='';
     item.is_read=1;item.read_at=new Date().toISOString();renderStudentAnnouncements(items,code);
    }catch(e){button.disabled=false;button.textContent='Tentar novamente';document.getElementById('noticeStatus').textContent=e.message;}
   });
