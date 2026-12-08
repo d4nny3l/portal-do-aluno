@@ -83,7 +83,8 @@ async function privateRequest(request,env,url){
  if(env.PRIVATE_GATEWAY_ENABLED!=='true')fail(503,'private_gateway_disabled');
  if(url.protocol!=='https:'||request.headers.get('Origin')!==PORTAL_ORIGIN)fail(403,'origin_denied');
  const methods=allowed(url);
- if(!env.PRIVATE_ASSESSMENTS?.fetch||!env.AUTH?.fetch||LIMITERS.some(name=>typeof env[name]?.limit!=='function'))fail(503,'private_binding_missing');
+ if(!env.PRIVATE_ASSESSMENTS?.fetch||!env.AUTH?.fetch||!env.PRIVATE_ASSESSMENTS_ORIGIN||LIMITERS.some(name=>typeof env[name]?.limit!=='function'))fail(503,'private_binding_missing');
+ let privateOrigin;try{const configured=new URL(env.PRIVATE_ASSESSMENTS_ORIGIN);if(configured.protocol!=='https:'||configured.origin!==env.PRIVATE_ASSESSMENTS_ORIGIN)fail(503,'private_origin_invalid');privateOrigin=configured.origin}catch(error){if(error instanceof GatewayError)throw error;fail(503,'private_origin_invalid')}
  if(request.method==='OPTIONS'){
   const method=request.headers.get('Access-Control-Request-Method');
   const names=(request.headers.get('Access-Control-Request-Headers')||'').split(',').map(v=>v.trim().toLowerCase()).filter(Boolean);
@@ -99,10 +100,10 @@ async function privateRequest(request,env,url){
  const mutation=['POST','PUT'].includes(request.method);
  if(mutation)await limit(env.PRIVATE_WRITE_LIMITER,'private:write:'+subject);
  if(url.pathname.endsWith('/print'))await limit(env.PRIVATE_PRINT_LIMITER,'private:print:'+subject);
- const h=new Headers({Origin:PRIVATE_ASSESSMENTS_ORIGIN,Cookie:cookie,Accept:'application/json'});
+ const h=new Headers({Origin:privateOrigin,Cookie:cookie,Accept:'application/json'});
  if(env.PRIVATE_LIFECYCLE_ENABLED==='true')h.set(LIFECYCLE_HEADER,ASSESSMENT_LIFECYCLE_VERSION);
  let body;if(mutation){body=await boundedBody(request);h.set('Content-Type','application/json')}
- const upstream=new Request(PRIVATE_ASSESSMENTS_ORIGIN+url.pathname+url.search,{method:request.method,headers:h,...(body?{body}:{}),redirect:'manual',signal:AbortSignal.timeout(10000)});
+ const upstream=new Request(privateOrigin+url.pathname+url.search,{method:request.method,headers:h,...(body?{body}:{}),redirect:'manual',signal:AbortSignal.timeout(10000)});
  let response;try{response=await env.PRIVATE_ASSESSMENTS.fetch(upstream)}catch{fail(503,'private_backend_unavailable')}
  if(response.status>=300&&response.status<400||response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json')fail(503,'invalid_backend_response');
  // Allowlist response headers: private API can neither issue cookies nor relax CORS.

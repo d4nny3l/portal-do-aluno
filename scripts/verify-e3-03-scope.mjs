@@ -77,10 +77,10 @@ const q2aPaths=Object.freeze({
  'assessments-service/worker.mjs':'M'
 });
 const q2aPins=Object.freeze({
- 'assessments-service/tests/lifecycle-gateway.test.mjs':'a1adbe2da2abdb2539683d475be16077c07afe6a',
- 'assessments-service/gateway-lifecycle.mjs':'cd52bf388e809ef0b199749904a2242f41da0394',
+ 'assessments-service/tests/lifecycle-gateway.test.mjs':'449939fa71586296028335664f866e08fd83ee95',
+ 'assessments-service/gateway-lifecycle.mjs':'88c727438bc3d4cda7e3f2910a2098e852da8b0f',
   'assessments-service/build.mjs':'e652ca841c809df450733145683f418724f35a2f',
- 'assessments-service/dependencies.json':'362a52d5a1a6373035e088a79c8b04bd016c2697',
+ 'assessments-service/dependencies.json':'919651d08082ea867e8e55e6e83448fa8443ddea',
  'assessments-service/migrations/0003_synthetic_native_first_issue.sql':'01cef44d78247cbd708c2d4aa055a9918d69517b',
  'assessments-service/native-first-issue.mjs':'7f6b65246c4941726d190cb4685fd72feba4fc3a',
  'assessments-service/native-persistence.mjs':'303c422917ba82306dab397d56e9d138a2483ac1',
