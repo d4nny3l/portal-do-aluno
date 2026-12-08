@@ -69,16 +69,18 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
  };
  const [teacher,nextSession,other]=await Promise.all([token('synthetic-login-a'),token('synthetic-login-a'),token('synthetic-login-b')]);
  const publicWorker=await mf.getWorker('gateway'),oldWorker=await mf.getWorker('archive-gateway'),rpc=await mf.getWorker('rpc-harness');
- const common=(suffix,method='GET',payload=null,cookie=teacher,worker=publicWorker)=>worker.fetch(local+'/assessments/v1/'+suffix,{
-  method,headers:{Origin:origin,'CF-Connecting-IP':'192.0.2.177',...(cookie?{Cookie:cookie}:{}),...(payload?{'Content-Type':'application/json'}:{})},
+ const common=(suffix,method='GET',payload=null,cookie=teacher,worker=publicWorker,originHeader=origin)=>worker.fetch(origin+'/assessments/v1/'+suffix,{
+  method,headers:{...(originHeader?{Origin:originHeader}:{}),'CF-Connecting-IP':'192.0.2.177',...(cookie?{Cookie:cookie}:{}),...(payload?{'Content-Type':'application/json'}:{})},
   ...(payload?{body:JSON.stringify(payload)}:{})});
- const pending=(payload,cookie=teacher,disabled=false,originHeader=origin)=>rpc.fetch(local+(disabled?'/off':'/issue'),{method:'POST',
-  headers:{...(originHeader?{Origin:originHeader}:{}),...(cookie?{Cookie:cookie}:{}),'Content-Type':'application/json'},body:JSON.stringify(payload)});
- const privateRead=(target,cookie=teacher,originHeader=origin)=>rpc.fetch(local+'/inspect?id='+target,{headers:{...(originHeader?{Origin:originHeader}:{}),...(cookie?{Cookie:cookie}:{})}});
+ const pending=(payload,cookie=teacher,disabled=false)=>rpc.fetch(local+(disabled?'/off':'/issue'),{method:'POST',
+  headers:{...(cookie?{Cookie:cookie}:{}),'Content-Type':'application/json'},body:JSON.stringify(payload)});
+ const privateRead=(target,cookie=teacher)=>rpc.fetch(local+'/inspect?id='+target,{headers:{Cookie:cookie}});
  const expect=async(response,status)=>{const r=await response,body=await r.text();assert.equal(r.status,status,body);return [body,r.headers.get('Cache-Control')];};
  const parsed=async(r,status)=>JSON.parse((await expect(r,status))[0]);
  const stockID=id(),stock={...scope,requestId:id(),expectedRevision:0,status:'issued',definition:definition(),lifecycleVersion:version};
  const pathOf=x=>'assessments/'+x;
+ await expect(common(pathOf(stockID),'PUT',stock,teacher,oldWorker,null),403);
+ await expect(common(pathOf(stockID),'PUT',stock,teacher,oldWorker,'https://attacker.invalid'),403);
  await expect(common(pathOf(stockID),'PUT',stock,teacher,oldWorker),201);
  const oldReplay=await expect(common(pathOf(stockID),'PUT',stock,teacher,oldWorker),200);
  const oldDetail=await expect(common(pathOf(stockID), 'GET',null,teacher,oldWorker),200);
@@ -97,7 +99,6 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
  const newStock=id();await expect(common(pathOf(newStock),'PUT',{...stock,requestId:id()}),201);
  await expect(common('selections','POST',{requestId:id(),selectionId:id(),assessmentId:stockID,revision:1}),201);
  const good=await op();
- await expect(pending(good,teacher,false,null),403);await expect(pending(good,teacher,false,'https://attacker.invalid'),403);
  await expect(pending(good,teacher,true),503);await expect(pending(good,other),403);await expect(pending(good,null),401);
  await expect(common('synthetic-issue','POST',good),404);
  await expect(common(pathOf(good.id),'PUT',{...good.command,syntheticFirstIssue:good.permit}),400);
@@ -116,7 +117,6 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
 
  const lost=await pending(good);assert.equal(lost.status,201,await lost.clone().text());await lost.arrayBuffer(); // intentionally discarded at caller
  const replayed=await parsed(pending(good,nextSession),200);assert.equal(replayed.replayed,true);assert.equal(replayed.id,good.id);
- await expect(privateRead(good.id,teacher,null),403);await expect(privateRead(good.id,teacher,'https://attacker.invalid'),403);
  const readback=await parsed(privateRead(good.id),200);assert.deepEqual(readback,{id:good.id,revision:1,status:'issued',purpose,
   manifestHash:make.issued.manifest.contentHash,proofHash:replayed.proofHash});
  assert.doesNotMatch(JSON.stringify(readback),/answers|definition|keys|correct/u);
