@@ -1,0 +1,32 @@
+name: SALTA Diário D36 — prévia e jurisdição sintéticas
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'plataforma/diario-v2/**'
+      - 'plataforma/tests/diario-v2-conciliacao.test.mjs'
+      - 'plataforma/tests/diario-v2-previa.test.mjs'
+      - 'scripts/diario-v2/**'
+      - '.github/workflows/test-diario-d36-previsao.yml'
+permissions:
+  contents: read
+jobs:
+  diario-d36:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # pull_request checks the PR combined with the current base, not head alone.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Prévia, escopo da lista e gravação em SQLite descartável
+        run: |
+          node --test \
+            plataforma/tests/diario-v2-conciliacao.test.mjs \
+            plataforma/tests/diario-v2-previa.test.mjs \
+            scripts/diario-v2/roster-leitura-sintetica.test.mjs \
+            scripts/diario-v2/confirmacao-sintetica.test.mjs \
+            scripts/diario-v2/confirmacao-sqlite-sintetica.test.mjs
