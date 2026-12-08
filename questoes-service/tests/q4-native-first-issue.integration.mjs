@@ -10,8 +10,6 @@ import {migration,secret,seed,scope,definition} from '../../assessments-service/
 import {ASSESSMENT_LIFECYCLE_VERSION as version} from '../../corretor/v2/assessments/lifecycle.mjs';
 import {LIMITERS,PORTAL_ORIGIN as origin} from '../../assessments-service/gateway-lifecycle.mjs';
 import {objective,operation} from './fixtures/q4-native-issued-fixture.mjs';
-import {createCardManifest} from '../../corretor/v2/omr/render.mjs';
-import {importCardManifest} from '../../corretor/v2/omr/manifest.mjs';
 import {validateDefinition} from '../../assessments-service/definition.mjs';
 
 const require=createRequire(new URL('../../assessments-lab/package.json',import.meta.url));
@@ -98,9 +96,12 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
  await expect(common(pathOf(sourceId),'PUT',source,teacher,oldWorker),201);
  const exactSource=await expect(common(pathOf(sourceId)),200),storedSource=JSON.parse(exactSource[0]).record.definition;
  const issuedFromStored=structuredClone(storedSource),issueDate='2026-01-16';
- const {template}=importCardManifest(storedSource.manifest);
- issuedFromStored.date=issueDate;issuedFromStored.manifest=createCardManifest(template,{...storedSource.manifest.header,date:issueDate});
+ issuedFromStored.date=issueDate;issuedFromStored.manifest.header.date=issueDate;
  issuedFromStored.editorSnapshot.header.date=issueDate;issuedFromStored.editorSnapshot.fields.assessmentDate=issueDate;
+ const withoutIdentity=structuredClone(issuedFromStored.manifest);delete withoutIdentity.identityCode.student;
+ withoutIdentity.identityCode.columns.forEach(column=>column.printedDigit='');withoutIdentity.identityBubbles.forEach(bubble=>bubble.filled=false);
+ let manifestHash=0xcbf29ce484222325n;for(const character of JSON.stringify(withoutIdentity)){manifestHash^=BigInt(character.charCodeAt(0));manifestHash=BigInt.asUintN(64,manifestHash*0x100000001b3n)}
+ issuedFromStored.manifest.contentHash=manifestHash.toString(16).padStart(16,'0');
  const issued=validateDefinition(issuedFromStored).definition;
  const undated=x=>{const copy=structuredClone(x);delete copy.date;delete copy.manifest.contentHash;delete copy.manifest.header.date;delete copy.editorSnapshot.header.date;delete copy.editorSnapshot.fields.assessmentDate;return copy};
  assert.deepEqual(undated(issued),undated(storedSource));
