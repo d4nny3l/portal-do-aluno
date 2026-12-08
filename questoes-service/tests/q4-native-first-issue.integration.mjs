@@ -33,7 +33,7 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
   ENABLE_ASSESSMENTS:'true',ENABLE_ASSESSMENT_LIFECYCLE:'true',ASSESSMENT_RETENTION_POLICY:version,PORTAL_ORIGIN:origin,
   ASSESSMENT_KEYRING:JSON.stringify({1:secret()}),ASSESSMENT_ACTIVE_KEY_VERSION:'1'},
  d1Databases:{ASSESSMENTS_DB:database},serviceBindings:{AUTH:'auth',ASSESSMENT_CUSTODY:{name:'custody',entrypoint:'CustodyWriter'}}};
- const gateway=name=>({name,script:gw,modules:true,compatibilityDate:'2026-10-01',
+ const gateway=name=>({name,script:gw,modules:true,compatibilityDate:'2026-10-01',routes:['d4nny3l.github.io/*'],
   bindings:{PRIVATE_GATEWAY_ENABLED:'true',PRIVATE_LIFECYCLE_ENABLED:'true',PRIVATE_ASSESSMENTS_ORIGIN:name==='gateway'?'https://gateway':'https://archive-gateway'},ratelimits,
   serviceBindings:{AUTH:'auth-proxy',PRIVATE_ASSESSMENTS:name==='gateway'?'library':'archive-library'}});
  const authProxy=`export default {fetch(r,e){const u=new URL(r.url);if(u.origin!=='https://salta-auth'||u.pathname!=='/session'||r.headers.has('Origin'))return new Response('Invalid internal auth binding request',{status:403});return e.AUTH.fetch(r)}}`;
@@ -41,8 +41,8 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
   AVS_SYNTHETIC_SCOPE:Object.values(scope).join('/'),AVS_SYNTHETIC_ACTOR:'synthetic-teacher-a',AVS_SYNTHETIC_KEY:provision};
  const options=convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[
   gateway('gateway'),gateway('archive-gateway'),
-  {...native,name:'library',script:library,bindings:{...native.bindings,PORTAL_ORIGIN:'https://gateway'}},
-  {...native,name:'archive-library',script:archived,bindings:{...native.bindings,PORTAL_ORIGIN:'https://archive-gateway'}},
+  {...native,name:'library',script:library,routes:['d4nny3l.github.io/*'],bindings:{...native.bindings,PORTAL_ORIGIN:'https://gateway'}},
+  {...native,name:'archive-library',script:archived,routes:['d4nny3l.github.io/*'],bindings:{...native.bindings,PORTAL_ORIGIN:'https://archive-gateway'}},
   {...native,name:'issuer-local',script:issuer,bindings:fixtureBindings},
   {...native,name:'issuer-off',script:issuer,bindings:{...fixtureBindings,AVS_SYNTHETIC_ISSUE:'false'}},
   {name:'rpc-harness',modules:true,compatibilityDate:'2026-10-01',
