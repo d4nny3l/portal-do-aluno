@@ -68,6 +68,7 @@ const q2aBranch='feat/salta-questoes-native-first-issue',q2aBase='feat/salta-que
 const q2aPaths=Object.freeze({
  'assessments-service/build.mjs':'M',
  'assessments-service/gateway-lifecycle.mjs':'M',
+ 'assessments-service/tests/lifecycle-gateway.test.mjs':'M',
  'assessments-service/dependencies.json':'M',
  'assessments-service/migrations/0003_synthetic_native_first_issue.sql':'A',
  'assessments-service/native-first-issue.mjs':'A',
@@ -76,7 +77,8 @@ const q2aPaths=Object.freeze({
  'assessments-service/worker.mjs':'M'
 });
 const q2aPins=Object.freeze({
- 'assessments-service/gateway-lifecycle.mjs':'0ee7319b5ad448550edb5e0de279b40bdda1f615',
+ 'assessments-service/tests/lifecycle-gateway.test.mjs':'a1adbe2da2abdb2539683d475be16077c07afe6a',
+ 'assessments-service/gateway-lifecycle.mjs':'cd52bf388e809ef0b199749904a2242f41da0394',
   'assessments-service/build.mjs':'e652ca841c809df450733145683f418724f35a2f',
  'assessments-service/dependencies.json':'362a52d5a1a6373035e088a79c8b04bd016c2697',
  'assessments-service/migrations/0003_synthetic_native_first_issue.sql':'01cef44d78247cbd708c2d4aa055a9918d69517b',

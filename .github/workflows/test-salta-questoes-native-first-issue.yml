@@ -7,6 +7,7 @@ on:
     paths:
       - 'assessments-service/worker.mjs'
       - 'assessments-service/gateway-lifecycle.mjs'
+      - 'assessments-service/tests/lifecycle-gateway.test.mjs'
       - 'assessments-service/build.mjs'
       - 'assessments-service/dependencies.json'
       - 'assessments-service/tests/build.test.mjs'
@@ -47,7 +48,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$PR_HEAD"
           git merge-base --is-ancestor d99d3bd53e77854a0257ed88249c8fb8a3940f70 HEAD
           git diff --exit-code d99d3bd53e77854a0257ed88249c8fb8a3940f70 HEAD -- auth-worker stats-worker corretor plataforma assessments-service/custody assessments-service/crypto.mjs assessments-service/definition.mjs
-          test "$(git rev-parse HEAD:assessments-service/gateway-lifecycle.mjs)" = '0ee7319b5ad448550edb5e0de279b40bdda1f615'
+          test "$(git rev-parse HEAD:assessments-service/gateway-lifecycle.mjs)" = 'cd52bf388e809ef0b199749904a2242f41da0394'
           git worktree add --detach "$RUNNER_TEMP/salta-native-archive" d99d3bd53e77854a0257ed88249c8fb8a3940f70
           test "$(git -C "$RUNNER_TEMP/salta-native-archive" rev-parse HEAD)" = 'd99d3bd53e77854a0257ed88249c8fb8a3940f70'
           node --check assessments-service/worker.mjs

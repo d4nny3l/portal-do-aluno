@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {migration,secret,seed,scope,definition} from '../../assessments-service/tests/helpers.mjs';
 import {ASSESSMENT_LIFECYCLE_VERSION as version} from '../../corretor/v2/assessments/lifecycle.mjs';
-import {LIMITERS,PORTAL_ORIGIN as origin} from '../../assessments-service/gateway-lifecycle.mjs';
+import {LIMITERS,PORTAL_ORIGIN as origin,PRIVATE_ASSESSMENTS_ORIGIN as privateOrigin} from '../../assessments-service/gateway-lifecycle.mjs';
 import {objective,operation} from './fixtures/q4-native-issued-fixture.mjs';
 
 const require=createRequire(new URL('../../assessments-lab/package.json',import.meta.url));
@@ -30,7 +30,7 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
  bundle:true,write:false,format:'esm',platform:'browser',target:'es2022'})).outputFiles[0].text;
  const ratelimits=Object.fromEntries(LIMITERS.map((k,i)=>[k,{namespace_id:String(987150+i),simple:{limit:120,period:60}}]));
  const provision=secret()+secret(),native={modules:true,compatibilityDate:'2026-10-01',bindings:{
-  ENABLE_ASSESSMENTS:'true',ENABLE_ASSESSMENT_LIFECYCLE:'true',ASSESSMENT_RETENTION_POLICY:version,PORTAL_ORIGIN:origin,
+  ENABLE_ASSESSMENTS:'true',ENABLE_ASSESSMENT_LIFECYCLE:'true',ASSESSMENT_RETENTION_POLICY:version,PORTAL_ORIGIN:privateOrigin,
   ASSESSMENT_KEYRING:JSON.stringify({1:secret()}),ASSESSMENT_ACTIVE_KEY_VERSION:'1'},
  d1Databases:{ASSESSMENTS_DB:database},serviceBindings:{AUTH:'auth',ASSESSMENT_CUSTODY:{name:'custody',entrypoint:'CustodyWriter'}}};
  const gateway=name=>({name,script:gw,modules:true,compatibilityDate:'2026-10-01',
@@ -70,7 +70,7 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
   return '__Host-salta_session='+value;
  };
  const [teacher,nextSession,other]=await Promise.all([token('synthetic-login-a'),token('synthetic-login-a'),token('synthetic-login-b')]);
- const publicWorker=await mf.getWorker('gateway'),oldWorker=await mf.getWorker('archive-gateway'),rpc=await mf.getWorker('rpc-harness');
+ const publicWorker=await mf.getWorker('gateway'),oldWorker=await mf.getWorker('archive-gateway'),rpc=await mf.getWorker('rpc-harness'),libraryWorker=await mf.getWorker('library');
  const common=(suffix,method='GET',payload=null,cookie=teacher,worker=publicWorker,originHeader=origin)=>worker.fetch(origin+'/assessments/v1/'+suffix,{
   method,headers:{...(originHeader?{Origin:originHeader}:{}),'CF-Connecting-IP':'192.0.2.177',...(cookie?{Cookie:cookie}:{}),...(payload?{'Content-Type':'application/json'}:{})},
   ...(payload?{body:JSON.stringify(payload)}:{})});
@@ -83,6 +83,7 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
  const pathOf=x=>'assessments/'+x;
  await expect(common(pathOf(stockID),'PUT',stock,teacher,oldWorker,null),403);
  await expect(common(pathOf(stockID),'PUT',stock,teacher,oldWorker,'https://attacker.invalid'),403);
+ await expect(libraryWorker.fetch(origin+'/assessments/v1/'+stockID,{method:'GET',headers:{Origin:origin,Cookie:teacher}}),403);
  await expect(common(pathOf(stockID),'PUT',stock,teacher,oldWorker),201);
  const oldReplay=await expect(common(pathOf(stockID),'PUT',stock,teacher,oldWorker),200);
  const oldDetail=await expect(common(pathOf(stockID), 'GET',null,teacher,oldWorker),200);

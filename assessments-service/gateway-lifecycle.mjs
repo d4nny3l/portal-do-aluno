@@ -2,6 +2,7 @@
 import {ASSESSMENT_LIFECYCLE_VERSION,LIFECYCLE_HEADER} from '../corretor/v2/assessments/lifecycle.mjs';
 const PREFIX='/assessments/v1';
 export const PORTAL_ORIGIN='https://d4nny3l.github.io';
+export const PRIVATE_ASSESSMENTS_ORIGIN='https://private-assessments';
 export const LIMITERS=['PRIVATE_IP_LIMITER','PRIVATE_ACCOUNT_LIMITER','PRIVATE_WRITE_LIMITER','PRIVATE_PRINT_LIMITER'];
 const UUID='[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}';
 const revision='[1-9][0-9]{0,14}';
@@ -98,10 +99,10 @@ async function privateRequest(request,env,url){
  const mutation=['POST','PUT'].includes(request.method);
  if(mutation)await limit(env.PRIVATE_WRITE_LIMITER,'private:write:'+subject);
  if(url.pathname.endsWith('/print'))await limit(env.PRIVATE_PRINT_LIMITER,'private:print:'+subject);
- const h=new Headers({Origin:PORTAL_ORIGIN,Cookie:cookie,Accept:'application/json'});
+ const h=new Headers({Origin:PRIVATE_ASSESSMENTS_ORIGIN,Cookie:cookie,Accept:'application/json'});
  if(env.PRIVATE_LIFECYCLE_ENABLED==='true')h.set(LIFECYCLE_HEADER,ASSESSMENT_LIFECYCLE_VERSION);
  let body;if(mutation){body=await boundedBody(request);h.set('Content-Type','application/json')}
- const upstream=new Request(PORTAL_ORIGIN+url.pathname+url.search,{method:request.method,headers:h,...(body?{body}:{}),redirect:'manual',signal:AbortSignal.timeout(10000)});
+ const upstream=new Request(PRIVATE_ASSESSMENTS_ORIGIN+url.pathname+url.search,{method:request.method,headers:h,...(body?{body}:{}),redirect:'manual',signal:AbortSignal.timeout(10000)});
  let response;try{response=await env.PRIVATE_ASSESSMENTS.fetch(upstream)}catch{fail(503,'private_backend_unavailable')}
  if(response.status>=300&&response.status<400||response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json')fail(503,'invalid_backend_response');
  // Allowlist response headers: private API can neither issue cookies nor relax CORS.
