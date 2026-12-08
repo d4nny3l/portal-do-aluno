@@ -10,6 +10,9 @@ import {migration,secret,seed,scope,definition} from '../../assessments-service/
 import {ASSESSMENT_LIFECYCLE_VERSION as version} from '../../corretor/v2/assessments/lifecycle.mjs';
 import {LIMITERS,PORTAL_ORIGIN as origin} from '../../assessments-service/gateway-lifecycle.mjs';
 import {objective,operation} from './fixtures/q4-native-issued-fixture.mjs';
+import {createCardManifest} from '../../corretor/v2/omr/render.mjs';
+import {importCardManifest} from '../../corretor/v2/omr/manifest.mjs';
+import {validateDefinition} from '../../assessments-service/definition.mjs';
 
 const require=createRequire(new URL('../../assessments-lab/package.json',import.meta.url));
 const {Miniflare,convertV4MiniflareOptions}=require('miniflare'),{build}=require('esbuild');
@@ -94,7 +97,14 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
  const make=objective([5,5,5,5]),sourceId=id(),source={...stock,requestId:id(),status:'draft',definition:make.source};
  await expect(common(pathOf(sourceId),'PUT',source,teacher,oldWorker),201);
  const exactSource=await expect(common(pathOf(sourceId)),200),storedSource=JSON.parse(exactSource[0]).record.definition;
- const op=()=>operation({sourceId,source:storedSource,issued:make.issued,scope,key:provision});
+ const issuedFromStored=structuredClone(storedSource),issueDate='2026-01-16';
+ const {template}=importCardManifest(storedSource.manifest);
+ issuedFromStored.date=issueDate;issuedFromStored.manifest=createCardManifest(template,{...storedSource.manifest.header,date:issueDate});
+ issuedFromStored.editorSnapshot.header.date=issueDate;issuedFromStored.editorSnapshot.fields.assessmentDate=issueDate;
+ const issued=validateDefinition(issuedFromStored).definition;
+ const undated=x=>{const copy=structuredClone(x);delete copy.date;delete copy.manifest.contentHash;delete copy.manifest.header.date;delete copy.editorSnapshot.header.date;delete copy.editorSnapshot.fields.assessmentDate;return copy};
+ assert.deepEqual(undated(issued),undated(storedSource));
+ const op=()=>operation({sourceId,source:storedSource,issued,scope,key:provision});
  await expect(pending(await op()),503);
  const ddl=readFileSync(path('../../assessments-service/migrations/0003_synthetic_native_first_issue.sql'),'utf8');
  await db.batch(ddl.split(/^-- avs:stmt\s*$/mu).slice(1).map(x=>db.prepare(x.trim())));
@@ -109,7 +119,7 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
  await expect(common(pathOf(good.id),'PUT',{...good.command,syntheticFirstIssue:good.permit}),400);
  assert.match(good.permit,/^[0-9a-f]{64}$/u);const forgedPermit=(good.permit[0]==='0'?'1':'0')+good.permit.slice(1);
  await expect(pending({...good,permit:forgedPermit}),403);
- const expired=await operation({sourceId,source:storedSource,issued:make.issued,scope,key:provision,expires:Date.now()-2000});
+ const expired=await operation({sourceId,source:storedSource,issued,scope,key:provision,expires:Date.now()-2000});
  await expect(pending(expired),409);
  assert.throws(()=>objective([4,4,4,0]),/manual_or_unsupported_response/u);
  await db.exec("CREATE TRIGGER qa_force_seal_failure BEFORE INSERT ON avs_native_seals BEGIN SELECT RAISE(ABORT,'qa forced synthetic seal failure'); END;");
