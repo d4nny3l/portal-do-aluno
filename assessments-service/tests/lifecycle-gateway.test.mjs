@@ -1,12 +1,12 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createStatsGateway,LIMITERS,PORTAL_ORIGIN} from '../gateway-lifecycle.mjs';
+import {createStatsGateway,LIMITERS,PORTAL_ORIGIN,PRIVATE_ASSESSMENTS_ORIGIN} from '../gateway-lifecycle.mjs';
 import {harness,packet} from './helpers.mjs';
 import {ASSESSMENT_LIFECYCLE_VERSION as version} from '../../corretor/v2/assessments/lifecycle.mjs';
 test('gateway preserves legacy routes; stamps only server-controlled capability; CORS, Auth, rate limits and errors stay closed',async t=>{
  const h=await harness({lifecycle:true});t.after(h.close);let calls=0,legacy=0;const headers=[];
  const gateway=createStatsGateway({fetch:()=>{legacy++;return new Response('legacy preserved')}});
  const env={PRIVATE_GATEWAY_ENABLED:'true',PRIVATE_LIFECYCLE_ENABLED:'true',AUTH:h.env.AUTH,
- PRIVATE_ASSESSMENTS:{fetch:request=>{calls++;headers.push(request.headers.get('X-Salta-Assessment-Lifecycle'));return import('../worker.mjs').then(m=>m.default.fetch(request,h.env))}},
+ PRIVATE_ASSESSMENTS:{fetch:request=>{calls++;headers.push(request.headers.get('X-Salta-Assessment-Lifecycle'));return import('../worker.mjs').then(m=>m.default.fetch(request,{...h.env,PORTAL_ORIGIN:PRIVATE_ASSESSMENTS_ORIGIN}))}},
  ...Object.fromEntries(LIMITERS.map(k=>[k,{limit:async()=>({success:true})}]))};
  const call=(path,method='GET',data,overrides={})=>gateway.fetch(new Request('https://stats'+path,{method,headers:{Origin:PORTAL_ORIGIN,Cookie:h.tokens.a,'CF-Connecting-IP':'192.0.2.1',...(data?{'Content-Type':'application/json'}:{}),...overrides},...(data?{body:JSON.stringify(data)}:{})}),env);
  assert.equal(await (await call('/existing-stats')).text(),'legacy preserved');assert.equal(legacy,1);
