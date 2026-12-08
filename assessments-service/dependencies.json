@@ -2,7 +2,7 @@
   "schemaVersion": "salta-backend-source-matrix-v2",
   "main": "719c9f286e269f2b21b4c63f5b395fbc7b88542c",
   "backendSource": "719c9f286e269f2b21b4c63f5b395fbc7b88542c",
-  "expectedBundleSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "expectedBundleSha256": "4f41d9891de5148466984fd6219f61f49d1e8a27db8a0d804af8640d92fd3c4a",
   "inputs": [
     {
       "path": "assessments-lab/crypto/crypto-format.js",
