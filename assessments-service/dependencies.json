@@ -2,7 +2,7 @@
   "schemaVersion": "salta-backend-source-matrix-v2",
   "main": "719c9f286e269f2b21b4c63f5b395fbc7b88542c",
   "backendSource": "719c9f286e269f2b21b4c63f5b395fbc7b88542c",
-  "expectedBundleSha256": "bfc2c307440738ed0b8c3596809b5d6d6842b8d28b0392b12d41372b1b11666e",
+  "expectedBundleSha256": "ba79497e6f0a152545953d5c0ea357cfa23c7b3e2f5cd4f1e02ed3964132c95a",
   "inputs": [
     {
       "path": "assessments-lab/crypto/crypto-format.js",
@@ -68,12 +68,21 @@
       "comparison": "modified"
     },
     {
+      "path": "assessments-service/native-persistence.mjs",
+      "origin": null,
+      "originBlob": null,
+      "mainBlob": null,
+      "candidateBlob": "303c422917ba82306dab397d56e9d138a2483ac1",
+      "sha256": "b078357bbe95da2683431407f70a880a0739a050ea5dd565e46d73177fa585a5",
+      "comparison": "new"
+    },
+    {
       "path": "assessments-service/worker.mjs",
       "origin": "719c9f286e269f2b21b4c63f5b395fbc7b88542c",
       "originBlob": "413ea85f92d07c980f52990035856d39e7dd8273",
       "mainBlob": "413ea85f92d07c980f52990035856d39e7dd8273",
-      "candidateBlob": "60b038c66caa5860844886c2fe7d13032b749b00",
-      "sha256": "819715924a1d3abed6c5447b311e53b0e381553a8a52937cd240194da236fa22",
+      "candidateBlob": "782a4a2d9a924fc27af4981c79b9cb8eeb0ed40f",
+      "sha256": "ff13bd4602aad4b24df5875e22c880d1c376a15f9e48725a0264fba4460e0beb",
       "comparison": "modified"
     },
     {
@@ -185,6 +194,7 @@
       "comparison": "identical"
     }
   ],
-  "stage": "cor-e3-03",
-  "integrationBase": "aa1c8faeef8003272b399679524f1ed1efd1c674"
+  "stage": "q2a-e3-03",
+  "integrationBase": "aa1c8faeef8003272b399679524f1ed1efd1c674",
+  "successorBase": "ee047bfe506ce3830199574765b743400b47e245"
 }

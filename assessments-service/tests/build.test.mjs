@@ -7,10 +7,10 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {buildBackend,verifyDependencies,matrix,sha256,ROOT} from '../build.mjs';
 import {assertScope,assertMatrixUpdate,verifyScope,SCOPE_BASE} from '../integrity.mjs';
-test('#81 runtime graph pins all 20 inputs, 16 unchanged main dependencies, v4 contract evolution and the candidate bundle',async()=>{
+test('#81/Q2-A runtime graph pins all 21 inputs, 16 unchanged main dependencies, v4 contract evolution and the candidate bundle',async()=>{
  const dir=await mkdtemp(path.join(tmpdir(),'salta-minimal-build-'));try{
-  verifyScope();assert.equal(verifyDependencies().inputs.length,20);assert.equal(matrix.inputs.filter(x=>x.comparison==='identical').length,16);
-  assert.equal(matrix.inputs.filter(x=>x.path.startsWith('assessments-service/')).length,4);
+  verifyScope();assert.equal(verifyDependencies().inputs.length,21);assert.equal(matrix.inputs.filter(x=>x.comparison==='identical').length,16);
+  assert.equal(matrix.inputs.filter(x=>x.path.startsWith('assessments-service/')).length,5);
   const b=await buildBackend(dir);assert.equal(sha256(b.code),matrix.expectedBundleSha256);
   const repeated=await buildBackend(path.join(dir,'repeat'));assert.equal(repeated.code,b.code);assert.equal(repeated.manifest.artifactSha256,b.manifest.artifactSha256);
   assert.equal(b.manifest.deploymentPerformed,false);assert.equal(b.manifest.secretsIncluded,false);
@@ -46,12 +46,22 @@ test('independent custody artifact and private/operator configurations are pinne
  }finally{await rm(dir,{recursive:true,force:true})}
 });
 test('E3-03 exact matrix permits only worker/definition evolution and rejects unrelated pins or scopes',async()=>{
- const {verifyE303Matrix,assertE303Context,E303_BASE}=await import('../../scripts/verify-e3-03-scope.mjs');
- assert.equal(verifyE303Matrix(matrix),true);
+ const {verifyE303Matrix,verifyQ2AMatrix,assertE303Context,E303_BASE}=await import('../../scripts/verify-e3-03-scope.mjs');
+ const verifyCandidateMatrix=matrix.stage==='q2a-e3-03'?verifyQ2AMatrix:verifyE303Matrix;
+ assert.equal(verifyCandidateMatrix(matrix),true);
  for(const change of [m=>m.main='0'.repeat(40),m=>m.inputs.pop(),m=>m.inputs.find(x=>x.path==='assessments-service/definition.mjs').sha256='0'.repeat(64),m=>m.inputs.find(x=>x.path==='assessments-service/custody-client.mjs').candidateBlob='0'.repeat(40),m=>m.inputs.find(x=>x.path==='assessments-service/worker.mjs').mainBlob='0'.repeat(40)]){
-  const changed=structuredClone(matrix);change(changed);assert.throws(()=>verifyE303Matrix(changed));
+  const changed=structuredClone(matrix);change(changed);assert.throws(()=>verifyCandidateMatrix(changed));
  }
  const head=execFileSync('git',['rev-parse','HEAD'],{cwd:ROOT,encoding:'utf8'}).trim(),repo={full_name:'d4nny3l/portal-do-aluno'};
  const event={repository:repo,pull_request:{number:180,head:{ref:'codex/cor-e3-03',sha:head,repo},base:{ref:'main',sha:E303_BASE,repo}}};assert.doesNotThrow(()=>assertE303Context(event));
  for(const change of [e=>e.pull_request.number=179,e=>delete e.pull_request.number,e=>e.pull_request.head.ref='other',e=>e.pull_request.base.sha='0'.repeat(40),e=>e.repository.full_name='other/repo']){const e=structuredClone(event);change(e);assert.throws(()=>assertE303Context(e));}
+});
+
+test('Q2-A E3-03 extension pins the exact Worker successor and preserves every other published protected source',async()=>{
+ const {verifyQ2AScope,verifyQ2AMatrix}=await import('../../scripts/verify-e3-03-scope.mjs');
+ assert.equal(verifyQ2AScope(),true);
+ assert.equal(verifyQ2AMatrix(matrix),true);
+ const altered=structuredClone(matrix);
+ altered.inputs.find(x=>x.path==='assessments-service/native-persistence.mjs').candidateBlob='0'.repeat(40);
+ assert.throws(()=>verifyQ2AMatrix(altered));
 });
