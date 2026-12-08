@@ -66,7 +66,7 @@ async function inspect(env,request,id,revision){
  if(record.status!=='issued'||record.manifestHash!==seal.manifest_hash)unavailable();
  return json({id,revision,purpose:seal.purpose,manifestHash:record.manifestHash,status:record.status,proofHash:seal.proof_hash});
 }
-const safe=fn=>fn().catch(e=>e instanceof Failure?json({code:e.code},e.status):e instanceof TypeError?json({code:'invalid_contract'},400):
+const safe=fn=>fn().catch(e=>e instanceof Failure?json({code:e.code},e.status):e instanceof TypeError?(console.error('synthetic_issue_type_error',e.message),json({code:'invalid_contract'},400)):
  json({code:e?.custodyCode??'synthetic_unconfirmed'},e?.custodyStatus??503));
 // Only the disposable Workerd integration grants this named service capability; no fetch route.
 export class SyntheticIssuer extends WorkerEntrypoint {
