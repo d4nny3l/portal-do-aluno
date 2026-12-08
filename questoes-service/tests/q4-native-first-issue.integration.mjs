@@ -135,7 +135,7 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
  const lost=await pending(good);assert.equal(lost.status,201,await lost.clone().text());await lost.arrayBuffer(); // intentionally discarded at caller
  const replayed=await parsed(pending(good,nextSession),200);assert.equal(replayed.replayed,true);assert.equal(replayed.id,good.id);
  const readback=await parsed(privateRead(good.id),200);assert.deepEqual(readback,{id:good.id,revision:1,status:'issued',purpose,
-  manifestHash:make.issued.manifest.contentHash,proofHash:replayed.proofHash});
+  manifestHash:issued.manifest.contentHash,proofHash:replayed.proofHash});
  assert.doesNotMatch(JSON.stringify(readback),/answers|definition|keys|correct/u);
  assert.equal(await n(db,'avs_native_seals'),1);assert.equal(await n(db,'av_retention_holds'),0);
  assert.equal(await n(db,'av_selections'),1);
