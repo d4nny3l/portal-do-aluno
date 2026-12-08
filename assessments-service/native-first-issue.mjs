@@ -34,8 +34,9 @@ function ensureScope(env,o){
 async function issue(env,request){
  const {db,a,ring}=await context(env,request,'POST');
  if(env.AVS_SYNTHETIC_ISSUE!=='true'||typeof env.AVS_SYNTHETIC_KEY!=='string'||env.AVS_SYNTHETIC_KEY.length<40)unavailable();
- const {id,sourceId,sourceRevision,sourceManifest,expires,permit,command}=exact(await body(request),
-  ['id','sourceId','sourceRevision','sourceManifest','expires','permit','command']);
+ const payload=await body(request);
+ exact(payload,['id','sourceId','sourceRevision','sourceManifest','expires','permit','command']);
+ const {id,sourceId,sourceRevision,sourceManifest,expires,permit,command}=payload;
  exact(command,['requestId','expectedRevision','institutionId','classId','periodId','status','definition','lifecycleVersion']);
  ensureScope(env,command);const currentGrant=await grant(db,a,command);
  if(!uuid(id)||!uuid(sourceId)||id===sourceId||!uuid(command.requestId)||!Number.isSafeInteger(sourceRevision)||sourceRevision<1||
@@ -47,9 +48,7 @@ async function issue(env,request){
   deny(409,'synthetic_optical_only','Somente o recorte óptico sintético A-D/A-E é permitido.');
  const claim=[purpose,a.id,a.epoch,currentGrant.epoch,scopeOf(command),id,sourceId,sourceRevision,sourceManifest,expires,command.requestId,await hash(definition)];
  const key=await crypto.subtle.importKey('raw',encoder.encode(env.AVS_SYNTHETIC_KEY),{name:'HMAC',hash:'SHA-256'},false,['verify']);
- let signatureValid=false;
- try{signatureValid=await crypto.subtle.verify('HMAC',key,opaqueSignature(permit),bytes(claim))}catch{signatureValid=false}
- if(!signatureValid)deny(403,'synthetic_permit_invalid','Prova sintética inválida.');
+ if(!await crypto.subtle.verify('HMAC',key,opaqueSignature(permit),bytes(claim)))deny(403,'synthetic_permit_invalid','Prova sintética inválida.');
  const privateProof={purpose,grantEpoch:currentGrant.epoch,sourceId,sourceRevision,sourceManifest,expires,proofHash:await hash(claim)};
  const response=await save(db,a,ring,id,command,{kind:'save',id,p:command,synthetic:privateProof},privateProof);
  const again=await principal(request,env,db);if(again.id!==a.id||again.epoch!==a.epoch)deny(403,'synthetic_scope','Docente sintético mudou.');
@@ -66,7 +65,7 @@ async function inspect(env,request,id,revision){
  if(record.status!=='issued'||record.manifestHash!==seal.manifest_hash)unavailable();
  return json({id,revision,purpose:seal.purpose,manifestHash:record.manifestHash,status:record.status,proofHash:seal.proof_hash});
 }
-const safe=fn=>fn().catch(e=>e instanceof Failure?json({code:e.code},e.status):e instanceof TypeError?(console.error('synthetic_issue_type_error',e.message),json({code:'invalid_contract'},400)):
+const safe=fn=>fn().catch(e=>e instanceof Failure?json({code:e.code},e.status):e instanceof TypeError?json({code:'invalid_contract'},400):
  json({code:e?.custodyCode??'synthetic_unconfirmed'},e?.custodyStatus??503));
 // Only the disposable Workerd integration grants this named service capability; no fetch route.
 export class SyntheticIssuer extends WorkerEntrypoint {
