@@ -30,10 +30,10 @@ test('real local Auth/D1/Custody + unchanged client: new V4 draft, receipt+GET r
  const ratelimits=Object.fromEntries(LIMITERS.map((name,i)=>[name,{namespace_id:String(995101+i),simple:{limit:120,period:60}}]));
  const options=convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[
   {name:'gateway',script:gateway,modules:true,compatibilityDate:'2026-10-01',
-   bindings:{PRIVATE_GATEWAY_ENABLED:'true',PRIVATE_LIFECYCLE_ENABLED:'true',PRIVATE_ASSESSMENTS_ORIGIN:'https://library'},ratelimits,
+   bindings:{PRIVATE_GATEWAY_ENABLED:'true',PRIVATE_LIFECYCLE_ENABLED:'true',PRIVATE_ASSESSMENTS_ORIGIN:'https://gateway'},ratelimits,
    serviceBindings:{AUTH:'auth',PRIVATE_ASSESSMENTS:'library'}},
   {name:'library',script:library,modules:true,compatibilityDate:'2026-10-01',bindings:{ENABLE_ASSESSMENTS:'true',
-   ENABLE_ASSESSMENT_LIFECYCLE:'true',ASSESSMENT_RETENTION_POLICY:version,PORTAL_ORIGIN:'https://library',
+   ENABLE_ASSESSMENT_LIFECYCLE:'true',ASSESSMENT_RETENTION_POLICY:version,PORTAL_ORIGIN:'https://gateway',
    ASSESSMENT_KEYRING:JSON.stringify({1:secret()}),ASSESSMENT_ACTIVE_KEY_VERSION:'1'},
    d1Databases:{ASSESSMENTS_DB:database},serviceBindings:{AUTH:'auth',ASSESSMENT_CUSTODY:{name:'custody',entrypoint:'CustodyWriter'}}},
   {name:'custody',script:custody,modules:true,compatibilityDate:'2026-10-01',bindings:{CUSTODY_DATABASE_ID:database,CUSTODY_CUSTODIAN:'synthetic-only'},
