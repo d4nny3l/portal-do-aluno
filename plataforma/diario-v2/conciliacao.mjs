@@ -67,7 +67,8 @@ function eCabecalho(linha) {
 /**
  * Converte colagem de nomes sem escrever nada. Para matrícula, use duas colunas
  * separadas por tabulação (matrícula, nome). São aceitos ainda: nome simples,
- * prefixo de chamada pontuado e três colunas (chamada, matrícula, nome).
+ * prefixo de chamada pontuado, (chamada, nome) com cabeçalho tabulado
+ * explícito e três colunas (chamada, matrícula, nome).
  * Formatos não reconhecidos são preservados como inválidos para revisão.
  */
 export function lerListaOficial(colagem) {
@@ -78,7 +79,11 @@ export function lerListaOficial(colagem) {
     throw new RangeError('A colagem excede o limite de linhas ou tem uma linha longa demais.');
   }
   const significativas = linhas.filter(raw => raw.trim() !== '');
-  const temCabecalho = eCabecalho(significativas[0] ?? '');
+  const primeiraLinha = significativas[0] ?? '';
+  const temCabecalho = eCabecalho(primeiraLinha);
+  const rotulosTabulados = primeiraLinha.split('\t').map(chaveRotulo);
+  const chamadaENome = temCabecalho && rotulosTabulados.length === 2 &&
+    tituloChamada.has(rotulosTabulados[0]) && tituloNome.has(rotulosTabulados[1]);
   if (significativas.length - Number(temCabecalho) > limiteRegistros) {
     throw new RangeError('A colagem excede o limite de 500 registros para a prévia.');
   }
@@ -97,6 +102,13 @@ export function lerListaOficial(colagem) {
     // Sem mapa de colunas, um rótulo conhecido em formato inesperado
     // nunca pode ser usado como matrícula ou virar um novo estudante.
     if (colunas.some(rotuloEstrutural)) return [{ ...base, erro: 'rotulo-de-coluna-sem-cabecalho-reconhecido' }];
+    // O número de chamada é ordem, nunca identidade. Sob esse cabeçalho
+    // explícito, não reinterpretar linhas de outro formato como matrícula.
+    if (chamadaENome) {
+      return colunas.length === 2 && /^\d+$/u.test(colunas[0]) && nomeValido(colunas[1]) ?
+        [{ linha, nome: colunas[1], matricula: null, chamada: colunas[0] }] :
+        [{ ...base, erro: 'colunas-invalidas' }];
+    }
     if (colunas.length === 2 && colunas[0] && nomeValido(colunas[1])) {
       return [{ linha, nome: colunas[1], matricula: colunas[0], chamada: null }];
     }

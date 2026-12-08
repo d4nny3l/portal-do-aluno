@@ -148,3 +148,23 @@ test('rejeita misturar instituições, turmas ou IDs internos duplicados', () =>
   }
   assert.throws(() => previa([aluno('a', 'Lia'), aluno('a', 'Maria')], 'Lia'), /repetido/u);
 });
+
+test('cabeçalho explícito de chamada não transforma posição em matrícula', () => {
+  const cadastro = [aluno('a', 'Lia Luz'), aluno('b', 'Joana Sá', { matricula: '0005' })];
+  const r = previa(cadastro, '\uFEFF\nNº de chamada\tNome do aluno\n0005\tLia Luz');
+  assert.deepEqual(r.linhas.map(l => [l.linha, l.estado, l.chamada, l.matricula]), [
+    [2, 'cabecalho', null, null], [3, 'sugestao', '0005', null],
+  ]);
+  assert.deepEqual(r.linhas[1].candidatos.map(c => c.id), ['a']);
+  assert.deepEqual(r.ausentesDaLista.map(a => a.id), ['b']);
+});
+
+test('em chamada tabulada, campo não numérico ou formato misturado invalida a linha', () => {
+  const r = previa([aluno('a', 'Lia Luz')], 'Chamada\tNome\nAB-123\tJoana Sá\nLia Luz');
+  assert.deepEqual(r.linhas.map(l => l.estado), ['cabecalho', 'invalido', 'invalido']);
+  assert.equal(r.listaAptaParaAnalisarAusencias, false);
+  assert.deepEqual(r.ausentesDaLista, []);
+  const [_, registro] = lerListaOficial('Matrícula\tNome\nAB-123\tJoana Sá');
+  assert.equal(registro.matricula, 'AB-123');
+  assert.equal(registro.chamada, null);
+});
