@@ -1,0 +1,28 @@
+name: SALTA — confirmação de leitura do aluno
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'preview-aluno.html'
+      - 'scripts/verify-salta-aviso-recibo-browser.mjs'
+      - '.github/workflows/test-aviso-recibo-browser.yml'
+permissions:
+  contents: read
+jobs:
+  recibo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Preparar navegadores
+        run: |
+          npm install --no-save --no-package-lock playwright@1.65.1
+          npx playwright install --with-deps chromium webkit
+      - name: Testar o clique nas duas páginas com respostas fictícias
+        run: node scripts/verify-salta-aviso-recibo-browser.mjs
