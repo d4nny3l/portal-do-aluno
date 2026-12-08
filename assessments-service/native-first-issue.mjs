@@ -47,7 +47,9 @@ async function issue(env,request){
   deny(409,'synthetic_optical_only','Somente o recorte óptico sintético A-D/A-E é permitido.');
  const claim=[purpose,a.id,a.epoch,currentGrant.epoch,scopeOf(command),id,sourceId,sourceRevision,sourceManifest,expires,command.requestId,await hash(definition)];
  const key=await crypto.subtle.importKey('raw',encoder.encode(env.AVS_SYNTHETIC_KEY),{name:'HMAC',hash:'SHA-256'},false,['verify']);
- if(!await crypto.subtle.verify('HMAC',key,opaqueSignature(permit),bytes(claim)))deny(403,'synthetic_permit_invalid','Prova sintética inválida.');
+ let signatureValid=false;
+ try{signatureValid=await crypto.subtle.verify('HMAC',key,opaqueSignature(permit),bytes(claim))}catch{signatureValid=false}
+ if(!signatureValid)deny(403,'synthetic_permit_invalid','Prova sintética inválida.');
  const privateProof={purpose,grantEpoch:currentGrant.epoch,sourceId,sourceRevision,sourceManifest,expires,proofHash:await hash(claim)};
  const response=await save(db,a,ring,id,command,{kind:'save',id,p:command,synthetic:privateProof},privateProof);
  const again=await principal(request,env,db);if(again.id!==a.id||again.epoch!==a.epoch)deny(403,'synthetic_scope','Docente sintético mudou.');
