@@ -76,7 +76,7 @@ const q2aPaths=Object.freeze({
 });
 const q2aPins=Object.freeze({
   'assessments-service/build.mjs':'e652ca841c809df450733145683f418724f35a2f',
- 'assessments-service/dependencies.json':'33ee73b1b698c88256353b6fbad140a7f45bddf4',
+ 'assessments-service/dependencies.json':'984729ea61967391e6117afed73cd9fa31ef683a',
  'assessments-service/migrations/0003_synthetic_native_first_issue.sql':'01cef44d78247cbd708c2d4aa055a9918d69517b',
  'assessments-service/native-first-issue.mjs':'7f6b65246c4941726d190cb4685fd72feba4fc3a',
  'assessments-service/native-persistence.mjs':'3c6cd5e434257e158d9ef5a8436be20a71feafef',
