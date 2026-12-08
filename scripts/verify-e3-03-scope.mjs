@@ -83,7 +83,7 @@ const q2aPins=Object.freeze({
  'assessments-service/tests/build.test.mjs':'7883786a47c9cad3d082e65ea80d9ed563a48c13',
  'assessments-service/worker.mjs':'e60107db6020c2e15d9f206b364234590d7ec5b8'
 });
-const q2aExcludes=Object.freeze(Object.keys(q2aPaths).map(p=>':(exclude)'+p));
+
 // Freeze all permanent protected trees (including their historical test exceptions)
 // plus the nominal E3 paths. Only this checker can differ from the published tree.
 const publishedProtected=Object.freeze([...new Set([
@@ -100,13 +100,13 @@ function onPublishedLineage(){
 function verifyPublishedScope(){
  const head=publishedGit('rev-parse','HEAD').trim();
  const matrix=JSON.parse(readFileSync(join(root,'assessments-service/dependencies.json'),'utf8'));
- const q2a=matrix.stage==='q2a-e3-03',exclude=q2a?q2aExcludes:[];
+ const q2a=matrix.stage==='q2a-e3-03',exclude=q2a?Object.keys(q2aPaths):[];
  assert.equal(publishedGit('rev-list','--parents','-n','1',published).trim(),[published,E303_BASE,audited].join(' '),'E303 exact published merge parents');
  for(const revision of [published,audited]){
   assert.equal(publishedGit('rev-parse',revision+'^{tree}').trim(),publishedTree,'E303 exact archived tree');
   assert.equal(publishedGit('rev-parse',revision+':'+self).trim(),archivedGuard,'E303 exact archived guard');
  }
- const tree=(revision,paths,exclude=[])=>recs(publishedGit('ls-tree','-r','-z',revision,'--',...paths,...exclude));
+ const tree=(revision,paths,exclude=[])=>recs(publishedGit('ls-tree','-r','-z',revision,'--',...paths)).filter(entry=>!exclude.includes(splitEntry(entry)[1]));
  const baseline=tree(published,publishedProtected,exclude);
  assert.deepEqual(tree(head,publishedProtected,exclude),baseline,'E303 published protected HEAD bytes or modes changed');
  const current=[...baseline,...tree(head,[self])];
@@ -117,10 +117,10 @@ function verifyPublishedScope(){
   return `${mode} ${blob} 0\t${path}`;
  }).sort();
  assert.equal(tree(head,[self]).length,1,'E303 published checker must be tracked');
- const index=recs(publishedGit('ls-files','--stage','-z','--',...publishedProtected,self,...exclude)).sort();
+ const index=recs(publishedGit('ls-files','--stage','-z','--',...publishedProtected,self)).filter(entry=>!exclude.includes(splitEntry(entry)[1])).sort();
  assert.deepEqual(index,indexExpected,'E303 published protected index bytes or modes changed');
  // Keep historical Git cleanliness semantics: ignored dependency/build artifacts are not source.
- assert.deepEqual(recs(publishedGit('ls-files','--others','--exclude-standard','-z','--',...publishedProtected,self,...exclude)),[],'E303 published protected non-ignored untracked path');
+ assert.deepEqual(recs(publishedGit('ls-files','--others','--exclude-standard','-z','--',...publishedProtected,self)).filter(path=>!exclude.includes(path)),[],'E303 published protected non-ignored untracked path');
  const realRoot=realpathSync(root);
  for(const entry of current){
   const [metadata,path]=splitEntry(entry);
