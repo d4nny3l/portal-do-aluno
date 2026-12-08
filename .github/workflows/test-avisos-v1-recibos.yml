@@ -1,0 +1,28 @@
+name: SALTA Avisos V1 — recibos sintéticos
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'avisos-service/**'
+      - 'plataforma/avisos-v1/**'
+      - 'plataforma/tests/avisos-v1-*.test.mjs'
+      - '.github/workflows/test-avisos-v1-recibos.yml'
+permissions:
+  contents: read
+jobs:
+  avisos-v1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Checkout padrão do pull_request: combinação do PR com a base atual.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Conferir revisão integrada e testar confirmação manual em SQLite descartável
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git cat-file -p HEAD | grep -c '^parent ')" -eq 2
+          node --test plataforma/tests/avisos-v1-*.test.mjs
