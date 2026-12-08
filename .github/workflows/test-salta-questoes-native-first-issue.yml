@@ -6,6 +6,9 @@ on:
     branches: [feat/salta-questoes-private-a4-preview]
     paths:
       - 'assessments-service/worker.mjs'
+      - 'assessments-service/build.mjs'
+      - 'assessments-service/dependencies.json'
+      - 'assessments-service/tests/build.test.mjs'
       - 'assessments-service/native-persistence.mjs'
       - 'assessments-service/migrations/0003_synthetic_native_first_issue.sql'
       - 'assessments-service/native-first-issue.mjs'

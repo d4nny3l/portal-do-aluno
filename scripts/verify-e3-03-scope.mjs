@@ -64,6 +64,26 @@ const published='ee047bfe506ce3830199574765b743400b47e245';
 const audited='e9ad2b060b38da3388f0274069481f03e4dbee54';
 const publishedTree='49903f111734ae95764e120eb00ddedf153d88c4';
 const archivedGuard='8093476274a100213cfe38038c5d2bb0bfe214f8';
+const q2aBranch='feat/salta-questoes-native-first-issue',q2aBase='feat/salta-questoes-private-a4-preview',q2aBaseSha='d99d3bd53e77854a0257ed88249c8fb8a3940f70';
+const q2aPaths=Object.freeze({
+ 'assessments-service/build.mjs':'M',
+ 'assessments-service/dependencies.json':'M',
+ 'assessments-service/migrations/0003_synthetic_native_first_issue.sql':'A',
+ 'assessments-service/native-first-issue.mjs':'A',
+ 'assessments-service/native-persistence.mjs':'A',
+ 'assessments-service/tests/build.test.mjs':'M',
+ 'assessments-service/worker.mjs':'M'
+});
+const q2aPins=Object.freeze({
+  'assessments-service/build.mjs':'e652ca841c809df450733145683f418724f35a2f',
+ 'assessments-service/dependencies.json':'4d57bfd7fb5323ba8fbcd8330d19f9cf9798ba36',
+ 'assessments-service/migrations/0003_synthetic_native_first_issue.sql':'01cef44d78247cbd708c2d4aa055a9918d69517b',
+ 'assessments-service/native-first-issue.mjs':'7f6b65246c4941726d190cb4685fd72feba4fc3a',
+ 'assessments-service/native-persistence.mjs':'3c6cd5e434257e158d9ef5a8436be20a71feafef',
+ 'assessments-service/tests/build.test.mjs':'7883786a47c9cad3d082e65ea80d9ed563a48c13',
+ 'assessments-service/worker.mjs':'e60107db6020c2e15d9f206b364234590d7ec5b8'
+});
+const q2aExcludes=Object.freeze(Object.keys(q2aPaths).map(p=>':(exclude)'+p));
 // Freeze all permanent protected trees (including their historical test exceptions)
 // plus the nominal E3 paths. Only this checker can differ from the published tree.
 const publishedProtected=Object.freeze([...new Set([
@@ -79,14 +99,16 @@ function onPublishedLineage(){
 }
 function verifyPublishedScope(){
  const head=publishedGit('rev-parse','HEAD').trim();
+ const matrix=JSON.parse(readFileSync(join(root,'assessments-service/dependencies.json'),'utf8'));
+ const q2a=matrix.stage==='q2a-e3-03',exclude=q2a?q2aExcludes:[];
  assert.equal(publishedGit('rev-list','--parents','-n','1',published).trim(),[published,E303_BASE,audited].join(' '),'E303 exact published merge parents');
  for(const revision of [published,audited]){
   assert.equal(publishedGit('rev-parse',revision+'^{tree}').trim(),publishedTree,'E303 exact archived tree');
   assert.equal(publishedGit('rev-parse',revision+':'+self).trim(),archivedGuard,'E303 exact archived guard');
  }
- const tree=(revision,paths)=>recs(publishedGit('ls-tree','-r','-z',revision,'--',...paths));
- const baseline=tree(published,publishedProtected);
- assert.deepEqual(tree(head,publishedProtected),baseline,'E303 published protected HEAD bytes or modes changed');
+ const tree=(revision,paths,exclude=[])=>recs(publishedGit('ls-tree','-r','-z',revision,'--',...paths,...exclude));
+ const baseline=tree(published,publishedProtected,exclude);
+ assert.deepEqual(tree(head,publishedProtected,exclude),baseline,'E303 published protected HEAD bytes or modes changed');
  const current=[...baseline,...tree(head,[self])];
  const indexExpected=current.map(entry=>{
   const [metadata,path]=splitEntry(entry);
@@ -95,10 +117,10 @@ function verifyPublishedScope(){
   return `${mode} ${blob} 0\t${path}`;
  }).sort();
  assert.equal(tree(head,[self]).length,1,'E303 published checker must be tracked');
- const index=recs(publishedGit('ls-files','--stage','-z','--',...publishedProtected,self)).sort();
+ const index=recs(publishedGit('ls-files','--stage','-z','--',...publishedProtected,self,...exclude)).sort();
  assert.deepEqual(index,indexExpected,'E303 published protected index bytes or modes changed');
  // Keep historical Git cleanliness semantics: ignored dependency/build artifacts are not source.
- assert.deepEqual(recs(publishedGit('ls-files','--others','--exclude-standard','-z','--',...publishedProtected,self)),[],'E303 published protected non-ignored untracked path');
+ assert.deepEqual(recs(publishedGit('ls-files','--others','--exclude-standard','-z','--',...publishedProtected,self,...exclude)),[],'E303 published protected non-ignored untracked path');
  const realRoot=realpathSync(root);
  for(const entry of current){
   const [metadata,path]=splitEntry(entry);
@@ -113,9 +135,75 @@ function verifyPublishedScope(){
   const actualBlob=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
   assert.equal(actualBlob,blob,'E303 published protected worktree bytes changed: '+path);
  }
- verifyE303Matrix(JSON.parse(readFileSync(join(root,'assessments-service/dependencies.json'),'utf8')));
+ if(q2a){verifyQ2AScope(head);verifyQ2AMatrix(matrix);}else verifyE303Matrix(matrix);
  return true;
 }
+
+export function assertQ2AContext(event,head=git('rev-parse','HEAD')){
+ const pr=event?.pull_request;
+ assert.equal(event?.repository?.full_name,'d4nny3l/portal-do-aluno');
+ assert.equal(pr?.number,223);
+ assert.equal(pr?.head?.ref,q2aBranch);
+ assert.equal(pr?.head?.repo?.full_name,'d4nny3l/portal-do-aluno');
+ assert.equal(pr?.base?.repo?.full_name,'d4nny3l/portal-do-aluno');
+ assert.equal(pr?.base?.ref,q2aBase);
+ assert.equal(pr?.base?.sha,q2aBaseSha);
+ assert.equal(pr?.head?.sha,head);
+}
+export function verifyQ2AMatrix(matrix){
+ const before=JSON.parse(git('show',published+':assessments-service/dependencies.json'));
+ const after=structuredClone(matrix);
+ assert.equal(after.stage,'q2a-e3-03');
+ assert.equal(after.integrationBase,E303_BASE);
+ assert.equal(after.successorBase,published);
+ assert.match(after.expectedBundleSha256,/^[a-f0-9]{64}$/);
+ assert.notEqual(after.expectedBundleSha256,before.expectedBundleSha256);
+ assert.equal(after.inputs.length,before.inputs.length+1);
+ const nativePath='assessments-service/native-persistence.mjs';
+ const added=after.inputs.find(x=>x.path===nativePath);
+ assert.ok(added);
+ const nativeBytes=readFileSync(join(root,nativePath));
+ assert.deepEqual(added,{path:nativePath,origin:null,originBlob:null,mainBlob:null,
+  candidateBlob:git('rev-parse','HEAD:'+nativePath),
+  sha256:createHash('sha256').update(nativeBytes).digest('hex'),comparison:'new'});
+ const oldWorker=before.inputs.find(x=>x.path==='assessments-service/worker.mjs');
+ const newWorker=after.inputs.find(x=>x.path==='assessments-service/worker.mjs');
+ assert.ok(oldWorker&&newWorker);
+ assert.equal(newWorker.comparison,'modified');
+ assert.equal(newWorker.candidateBlob,git('rev-parse','HEAD:assessments-service/worker.mjs'));
+ assert.equal(newWorker.sha256,createHash('sha256').update(readFileSync(join(root,'assessments-service/worker.mjs'))).digest('hex'));
+ after.inputs=after.inputs.filter(x=>x.path!==nativePath);
+ after.stage=before.stage;delete after.successorBase;
+ after.expectedBundleSha256=before.expectedBundleSha256;
+ newWorker.candidateBlob=oldWorker.candidateBlob;newWorker.sha256=oldWorker.sha256;
+ assert.deepEqual(after,before,'Q2-A may change only the exact Worker input and add native-persistence');
+ return true;
+}
+export function verifyQ2AScope(head=git('rev-parse','HEAD')){
+ if(process.env.GITHUB_ACTIONS){
+  assert.equal(process.env.GITHUB_EVENT_NAME,'pull_request');
+  assertQ2AContext(JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),head);
+ }else assert.equal(git('branch','--show-current'),q2aBranch,'Q2-A branch identity');
+ assert.equal(git('rev-parse','HEAD'),head,'Q2-A foreign HEAD');
+ git('merge-base','--is-ancestor',published,head);
+ const actual=git('diff','--no-renames','--name-status',published,head,'--','assessments-service').split('\n').filter(Boolean).sort();
+ const expected=Object.entries(q2aPaths).map(([p,status])=>status+'\t'+p).sort();
+ assert.deepEqual(actual,expected,'Unauthorized Q2-A E3-03 protected delta');
+ for(const [path,blob] of Object.entries(q2aPins)){
+  assert.equal(git('rev-parse','HEAD:'+path),blob,'Q2-A HEAD '+path);
+  assert.equal(git('rev-parse',':'+path),blob,'Q2-A index '+path);
+  assert.equal(git('hash-object',path),blob,'Q2-A worktree '+path);
+  assert.equal(git('ls-tree','HEAD','--',path),'100644 blob '+blob+'\t'+path,'Q2-A mode/tree '+path);
+  const stat=lstatSync(join(root,path));
+  assert.ok(stat.isFile()&&!stat.isSymbolicLink(),'Q2-A regular file '+path);
+  const bytes=readFileSync(join(root,path));
+  const actualBlob=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+  assert.equal(actualBlob,blob,'Q2-A bytes '+path);
+ }
+ assert.equal(git('status','--porcelain','--untracked-files=all','--','assessments-service'),'','Q2-A clean protected worktree');
+ return true;
+}
+
 function splitEntry(entry){
  const sep=entry.indexOf('\t');
  return [entry.slice(0,sep),entry.slice(sep+1)];

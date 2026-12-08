@@ -10,7 +10,8 @@ export const matrix=JSON.parse(readFileSync(new URL('dependencies.json',import.m
 const require=createRequire(new URL('../assessments-lab/package.json',import.meta.url));
 export const sha256=b=>createHash('sha256').update(b).digest('hex');
 export function verifyDependencies(read=p=>readFileSync(path.join(ROOT,p))){
- if(matrix.inputs.length!==20||new Set(matrix.inputs.map(x=>x.path)).size!==20||matrix.inputs.filter(x=>x.comparison==='identical').length!==(matrix.stage==='cor-e3-03'?16:17))throw Error('Dependency matrix cardinality');
+ const q2a=matrix.stage==='q2a-e3-03',expectedInputs=q2a?21:20,expectedIdentical=matrix.stage==='cor-e3-03'||q2a?16:17;
+ if(matrix.inputs.length!==expectedInputs||new Set(matrix.inputs.map(x=>x.path)).size!==expectedInputs||matrix.inputs.filter(x=>x.comparison==='identical').length!==expectedIdentical)throw Error('Dependency matrix cardinality');
  for(const row of matrix.inputs){const b=read(row.path),blob=createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
   if(blob!==row.candidateBlob||sha256(b)!==row.sha256)throw Error('Unapproved runtime input: '+row.path);
   if(row.comparison==='identical'&&row.mainBlob!==row.candidateBlob)throw Error('Main identity mismatch');
@@ -24,7 +25,7 @@ export async function buildBackend(directory){
  const actual=Object.keys(result.metafile.inputs).map(p=>path.relative(ROOT,path.resolve(ROOT,p.split('?')[0])).split(path.sep).join('/')).sort();
  if(JSON.stringify(actual)!==JSON.stringify(matrix.inputs.map(x=>x.path).sort()))throw Error('Unexpected backend dependency graph');
  const code=result.outputFiles[0].text;
- if(sha256(code)!==matrix.expectedBundleSha256)throw Error('Bundle differs from audited contract');
+ const bundleHash=sha256(code);if(bundleHash!==matrix.expectedBundleSha256)throw Error('Bundle differs from audited contract: expected '+matrix.expectedBundleSha256+'; actual '+bundleHash);
  let sourceHead=null;try{sourceHead=execFileSync('git',['rev-parse','HEAD'],{cwd:ROOT,stdio:['ignore','pipe','pipe']}).toString().trim()}catch{}
  const manifest={schemaVersion:'salta-minimal-backend-build-v1',status:sourceHead?'candidate-not-published':'synthetic-composition-not-published',sourceHead,runtimeSource:matrix.backendSource,frontendReference:matrix.main,artifactSha256:sha256(code),inputs:matrix.inputs.map(x=>({path:x.path,gitBlob:x.candidateBlob,sha256:x.sha256})),defaultFlag:'disabled-unless-explicitly-configured',deploymentPerformed:false,secretsIncluded:false};
  mkdirSync(directory,{recursive:true});writeFileSync(path.join(directory,'assessments-private.mjs'),code);writeFileSync(path.join(directory,'artifacts.json'),JSON.stringify(manifest,null,2)+'\n');
