@@ -5,7 +5,7 @@ import {SCORE_FORMAT_VERSION} from '../corretor/v2/assessments/score-format.mjs'
 import {EDITOR_SNAPSHOT_CAPABILITY} from '../corretor/v2/assessments/editor-snapshot.mjs';
 import {ASSESSMENT_LIFECYCLE_VERSION,LIFECYCLE_HEADER} from '../corretor/v2/assessments/lifecycle.mjs';
 import {Failure,deny,json,rowScope,checkRevision,checkScope,body,principal,grant,root,guard,load,replay,commit,save,
- checkPurgeDependencies,purgeGuard,fenceStatement,purposeReady,publicFilter,assertOrdinary} from './native-persistence.mjs';
+ checkPurgeDependencies,purgeGuard,fenceStatement,publicFilter,assertOrdinary} from './native-persistence.mjs';
 async function erase(db,actor,ring,id,p){
  exact(p,['requestId','expectedRevision','lifecycleVersion']);checkRevision(p.expectedRevision);
  if(!ring.lifecycle||p.lifecycleVersion!==ASSESSMENT_LIFECYCLE_VERSION)deny(409,'lifecycle_required','Exclusão indisponível neste servidor.');
@@ -62,15 +62,16 @@ async function route(request,env) {
  if (!env.PORTAL_ORIGIN || request.headers.get('Origin')!==env.PORTAL_ORIGIN) deny(403,'origin_denied','Origem não autorizada.');
  const db=env.ASSESSMENTS_DB, actor=await principal(request,env,db), ring=keyring(env), url=new URL(request.url), path=url.pathname;
  ring.lifecycle=env.ENABLE_ASSESSMENT_LIFECYCLE==='true';ring.custody=env.ASSESSMENT_CUSTODY;
- if(!ring.lifecycle&&await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='av_lifecycle_schema'").first())deny(503,'lifecycle_downgrade_blocked','Biblioteca fechada: protocolo compatível obrigatório.');
+ const schemaTables=(await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND (name='av_lifecycle_schema' OR name='avs_native_seals')").all()).results;
+ const tableNames=new Set(schemaTables.map(x=>x.name));
+ if(!ring.lifecycle&&(tableNames.has('av_lifecycle_schema')||tableNames.has('avs_native_seals')))deny(503,'lifecycle_downgrade_blocked','Biblioteca fechada: protocolo compatível obrigatório.');
  if(ring.lifecycle){
   if(env.ASSESSMENT_RETENTION_POLICY!==ASSESSMENT_LIFECYCLE_VERSION)deny(503,'retention_policy_required','Política de retenção ainda não aprovada.');
-  const schema=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='av_lifecycle_schema'").first();
-  if(!schema||!(await db.prepare('SELECT version FROM av_lifecycle_schema WHERE version=?').bind(ASSESSMENT_LIFECYCLE_VERSION).first()))deny(503,'lifecycle_schema_required','Atualização estrutural pendente.');
+  if(!tableNames.has('av_lifecycle_schema')||!(await db.prepare('SELECT version FROM av_lifecycle_schema WHERE version=?').bind(ASSESSMENT_LIFECYCLE_VERSION).first()))deny(503,'lifecycle_schema_required','Atualização estrutural pendente.');
   if(request.headers.get(LIFECYCLE_HEADER)!==ASSESSMENT_LIFECYCLE_VERSION)deny(503,'lifecycle_gateway_required','Gateway compatível ainda indisponível.');
  }
  if(ring.lifecycle&&(request.method==='GET'||path==='/assessments/v1/selections'))await custodyCall(ring,{action:'guard'});
- ring.purposed=await purposeReady(db);
+ ring.purposed=tableNames.has('avs_native_seals');
  if (path==='/assessments/v1/session'&&request.method==='GET') return json({authenticated:true,principalId:actor.id,epoch:actor.epoch,cryptoModel:'server-managed',multiKeyLibraryVersion:MULTI_KEY_CAPABILITY,scoreFormatVersion:SCORE_FORMAT_VERSION,embeddedLibraryVersion:'salta-embedded-library-v1',editorSnapshotVersion:EDITOR_SNAPSHOT_CAPABILITY,catalogProjectionVersion:'salta-catalog-projection-v1',...(ring.lifecycle?{assessmentLifecycleVersion:ASSESSMENT_LIFECYCLE_VERSION}:{})});
  if (path==='/assessments/v1/grants'&&request.method==='GET') return json({grants:(await db.prepare('SELECT institution_id AS institutionId,class_id AS classId,period_id AS periodId FROM av_grants WHERE principal_id=? AND enabled=1 AND expires_at>? ORDER BY institution_id,class_id,period_id').bind(actor.id,Date.now()).all()).results});
  if (path==='/assessments/v1/assessments'&&request.method==='GET') {

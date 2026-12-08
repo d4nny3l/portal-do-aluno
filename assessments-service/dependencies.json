@@ -2,7 +2,7 @@
   "schemaVersion": "salta-backend-source-matrix-v2",
   "main": "719c9f286e269f2b21b4c63f5b395fbc7b88542c",
   "backendSource": "719c9f286e269f2b21b4c63f5b395fbc7b88542c",
-  "expectedBundleSha256": "4f41d9891de5148466984fd6219f61f49d1e8a27db8a0d804af8640d92fd3c4a",
+  "expectedBundleSha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "inputs": [
     {
       "path": "assessments-lab/crypto/crypto-format.js",
@@ -81,8 +81,8 @@
       "origin": "719c9f286e269f2b21b4c63f5b395fbc7b88542c",
       "originBlob": "413ea85f92d07c980f52990035856d39e7dd8273",
       "mainBlob": "413ea85f92d07c980f52990035856d39e7dd8273",
-      "candidateBlob": "e60107db6020c2e15d9f206b364234590d7ec5b8",
-      "sha256": "69bce090d342ae23007ea923769ca511a38a321de7091a72bc4cfb95ce81a047",
+      "candidateBlob": "782a4a2d9a924fc27af4981c79b9cb8eeb0ed40f",
+      "sha256": "a1220642b5e758c7568a841b34f8236225004ca3b8b51fee476822de367d7833",
       "comparison": "modified"
     },
     {

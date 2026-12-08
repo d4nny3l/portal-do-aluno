@@ -76,12 +76,12 @@ const q2aPaths=Object.freeze({
 });
 const q2aPins=Object.freeze({
   'assessments-service/build.mjs':'e652ca841c809df450733145683f418724f35a2f',
- 'assessments-service/dependencies.json':'4d8d7d6d9b7fae48af8b4f74bf22cddfad08a3ab',
+ 'assessments-service/dependencies.json':'981b23289304e212aa3a2b5f910efe9aea6d5f3c',
  'assessments-service/migrations/0003_synthetic_native_first_issue.sql':'01cef44d78247cbd708c2d4aa055a9918d69517b',
  'assessments-service/native-first-issue.mjs':'7f6b65246c4941726d190cb4685fd72feba4fc3a',
  'assessments-service/native-persistence.mjs':'3c6cd5e434257e158d9ef5a8436be20a71feafef',
  'assessments-service/tests/build.test.mjs':'7883786a47c9cad3d082e65ea80d9ed563a48c13',
- 'assessments-service/worker.mjs':'e60107db6020c2e15d9f206b364234590d7ec5b8'
+ 'assessments-service/worker.mjs':'782a4a2d9a924fc27af4981c79b9cb8eeb0ed40f'
 });
 
 // Freeze all permanent protected trees (including their historical test exceptions)
