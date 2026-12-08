@@ -60,7 +60,7 @@ async function limit(binding,key){
  if(result?.success!==true)fail(503,'limiter_unavailable');
 }
 async function account(env,cookie){
- let response;try{response=await env.AUTH.fetch(new Request('https://salta-auth/session',{headers:{Cookie:cookie},redirect:'manual',signal:AbortSignal.timeout(4000)}))}catch{fail(503,'auth_unavailable')}
+ let response;try{response=await env.AUTH.fetch(new Request(PORTAL_ORIGIN+'/session',{headers:{Cookie:cookie,Origin:PORTAL_ORIGIN},redirect:'manual',signal:AbortSignal.timeout(4000)}))}catch{fail(503,'auth_unavailable')}
  if(response.status===401)fail(401,'session_expired');
  if(!response.ok)fail(503,'auth_unavailable');
  const identity=await response.json().catch(()=>null);
@@ -80,7 +80,7 @@ async function boundedBody(request){
 }
 async function privateRequest(request,env,url){
  if(env.PRIVATE_GATEWAY_ENABLED!=='true')fail(503,'private_gateway_disabled');
- if(url.protocol!=='https:'||url.origin!==PORTAL_ORIGIN||request.headers.get('Origin')!==PORTAL_ORIGIN)fail(403,'origin_denied');
+ if(url.protocol!=='https:'||request.headers.get('Origin')!==PORTAL_ORIGIN)fail(403,'origin_denied');
  const methods=allowed(url);
  if(!env.PRIVATE_ASSESSMENTS?.fetch||!env.AUTH?.fetch||LIMITERS.some(name=>typeof env[name]?.limit!=='function'))fail(503,'private_binding_missing');
  if(request.method==='OPTIONS'){
@@ -101,7 +101,7 @@ async function privateRequest(request,env,url){
  const h=new Headers({Origin:PORTAL_ORIGIN,Cookie:cookie,Accept:'application/json'});
  if(env.PRIVATE_LIFECYCLE_ENABLED==='true')h.set(LIFECYCLE_HEADER,ASSESSMENT_LIFECYCLE_VERSION);
  let body;if(mutation){body=await boundedBody(request);h.set('Content-Type','application/json')}
- const upstream=new Request(request.url,{method:request.method,headers:h,...(body?{body}:{}),redirect:'manual',signal:AbortSignal.timeout(10000)});
+ const upstream=new Request(PORTAL_ORIGIN+url.pathname+url.search,{method:request.method,headers:h,...(body?{body}:{}),redirect:'manual',signal:AbortSignal.timeout(10000)});
  let response;try{response=await env.PRIVATE_ASSESSMENTS.fetch(upstream)}catch{fail(503,'private_backend_unavailable')}
  if(response.status>=300&&response.status<400||response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json')fail(503,'invalid_backend_response');
  // Allowlist response headers: private API can neither issue cookies nor relax CORS.

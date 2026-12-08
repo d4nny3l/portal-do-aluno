@@ -23,7 +23,7 @@ async function principal(request,env,db) {
  const cookie=request.headers.get('Cookie');
  if (!cookie || cookie.length>8192) deny(401,'session_required','Entre pela SALTA.');
  let response;
- try { response=await env.AUTH.fetch(new Request('https://salta-auth/session',{headers:{Cookie:cookie},signal:AbortSignal.timeout(4000)})); }
+ try { response=await env.AUTH.fetch(new Request(env.PORTAL_ORIGIN+'/session',{headers:{Cookie:cookie,Origin:env.PORTAL_ORIGIN},signal:AbortSignal.timeout(4000)})); }
  catch { deny(503,'auth_unavailable','Não foi possível verificar a sessão.'); }
  if (response.status===401) deny(401,'session_expired','A sessão SALTA expirou.');
  if (!response.ok) deny(503,'auth_unavailable','Não foi possível verificar a sessão.');

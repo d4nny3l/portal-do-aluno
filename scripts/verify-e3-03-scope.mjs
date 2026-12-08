@@ -76,12 +76,12 @@ const q2aPaths=Object.freeze({
  'assessments-service/worker.mjs':'M'
 });
 const q2aPins=Object.freeze({
- 'assessments-service/gateway-lifecycle.mjs':'bc4d208c54b6443f4523cc782456dc89a532c879',
+ 'assessments-service/gateway-lifecycle.mjs':'a28f604836e5125ba106c6f61b69318047670217',
   'assessments-service/build.mjs':'e652ca841c809df450733145683f418724f35a2f',
- 'assessments-service/dependencies.json':'984729ea61967391e6117afed73cd9fa31ef683a',
+ 'assessments-service/dependencies.json':'e6c551d08b5fc9bb9033ef69ec80e088cb051c36',
  'assessments-service/migrations/0003_synthetic_native_first_issue.sql':'01cef44d78247cbd708c2d4aa055a9918d69517b',
  'assessments-service/native-first-issue.mjs':'7f6b65246c4941726d190cb4685fd72feba4fc3a',
- 'assessments-service/native-persistence.mjs':'3c6cd5e434257e158d9ef5a8436be20a71feafef',
+ 'assessments-service/native-persistence.mjs':'303c422917ba82306dab397d56e9d138a2483ac1',
  'assessments-service/tests/build.test.mjs':'7883786a47c9cad3d082e65ea80d9ed563a48c13',
  'assessments-service/worker.mjs':'782a4a2d9a924fc27af4981c79b9cb8eeb0ed40f'
 });
