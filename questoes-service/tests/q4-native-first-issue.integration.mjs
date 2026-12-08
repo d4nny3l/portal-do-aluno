@@ -35,7 +35,8 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
  d1Databases:{ASSESSMENTS_DB:database},serviceBindings:{AUTH:'auth',ASSESSMENT_CUSTODY:{name:'custody',entrypoint:'CustodyWriter'}}};
  const gateway=name=>({name,script:gw,modules:true,compatibilityDate:'2026-10-01',
   bindings:{PRIVATE_GATEWAY_ENABLED:'true',PRIVATE_LIFECYCLE_ENABLED:'true'},ratelimits,
-  serviceBindings:{AUTH:'auth',PRIVATE_ASSESSMENTS:name==='gateway'?'library':'archive-library'}});
+  serviceBindings:{AUTH:'auth-proxy',PRIVATE_ASSESSMENTS:name==='gateway'?'library':'archive-library'}});
+ const authProxy=`export default {fetch(r,e){const u=new URL(r.url);if(u.origin!=='https://salta-auth'||u.pathname!=='/session'||r.headers.has('Origin'))return new Response('Invalid internal auth binding request',{status:403});return e.AUTH.fetch(r)}}`;
  const fixtureBindings={...native.bindings,AVS_NATIVE_ALLOWED:purpose,AVS_SYNTHETIC_ISSUE:'true',
   AVS_SYNTHETIC_SCOPE:Object.values(scope).join('/'),AVS_SYNTHETIC_ACTOR:'synthetic-teacher-a',AVS_SYNTHETIC_KEY:provision};
  const options=convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[
@@ -50,7 +51,8 @@ test('private RPC alone seals synthetic V4 and ordinary library stays byte-equiv
   {name:'operator',script:'export default {fetch:(r,e)=>e.OPERATOR.fetch(r)}',modules:true,compatibilityDate:'2026-10-01',
    serviceBindings:{OPERATOR:{name:'custody',entrypoint:'CustodyOperator'}}},
   {name:'auth',script:readFileSync(path('../../auth-worker/worker.js'),'utf8'),modules:true,compatibilityDate:'2026-09-29',
-   durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}}}
+   durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}}},
+  {name:'auth-proxy',script:authProxy,modules:true,compatibilityDate:'2026-09-29',serviceBindings:{AUTH:'auth'}}
  ]});options.isolatedResourcePersistencePath=state;options.resourcePersistencePath=state;mf=new Miniflare(options);
  const db=await mf.getD1Database('ASSESSMENTS_DB','library');
  for(const source of [migration,readFileSync(path('../../assessments-service/migrations/0002_assessment_lifecycle.sql'),'utf8')])

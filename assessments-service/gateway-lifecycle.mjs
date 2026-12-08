@@ -60,7 +60,7 @@ async function limit(binding,key){
  if(result?.success!==true)fail(503,'limiter_unavailable');
 }
 async function account(env,cookie){
- let response;try{response=await env.AUTH.fetch(new Request(PORTAL_ORIGIN+'/session',{headers:{Cookie:cookie,Origin:PORTAL_ORIGIN},redirect:'manual',signal:AbortSignal.timeout(4000)}))}catch{fail(503,'auth_unavailable')}
+ let response;try{response=await env.AUTH.fetch(new Request('https://salta-auth/session',{headers:{Cookie:cookie},redirect:'manual',signal:AbortSignal.timeout(4000)}))}catch{fail(503,'auth_unavailable')}
  if(response.status===401)fail(401,'session_expired');
  if(!response.ok)fail(503,'auth_unavailable');
  const identity=await response.json().catch(()=>null);
