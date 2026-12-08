@@ -120,11 +120,12 @@ async function save(db,actor,ring,id,p,operation={kind:'save',id,p},privateProof
  if (p.status==='issued'&&!definition.date) throw new TypeError('Informe a data antes de emitir.');
  const g=await grant(db,actor,p), repeated=await replay(db,actor,ring,p.requestId,operation,Boolean(privateProof)); if (repeated) return repeated;
  if(privateProof) {
-   if(g.epoch!==privateProof.grantEpoch||!ring.lifecycle||!ring.purposed||p.status!=='issued'||p.expectedRevision!==0||privateProof.expires<=Date.now())
-    deny(409,'synthetic_issue_stale','A autorização sintética expirou ou mudou.');
+   if(g.epoch!==privateProof.grantEpoch||!ring.lifecycle||!ring.purposed||p.status!=='issued'||p.expectedRevision!==0||privateProof.expires<=Date.now()){
+    console.error('synthetic_issue_stale_grant');deny(409,'synthetic_issue_stale','A autorização sintética expirou ou mudou.');
+   }
    const source=await load(db,actor,ring,privateProof.sourceId,privateProof.sourceRevision);
-   if(source.status!=='draft'||source.manifestHash!==privateProof.sourceManifest||!sameUndated(source.definition,definition)||['institutionId','classId','periodId'].some(k=>source[k]!==p[k]))
-    deny(409,'synthetic_issue_stale','A origem sintética mudou.');
+   const sourceChecks={draft:source.status==='draft',manifest:source.manifestHash===privateProof.sourceManifest,definition:sameUndated(source.definition,definition),scope:!['institutionId','classId','periodId'].some(k=>source[k]!==p[k])};
+   if(Object.values(sourceChecks).some(ok=>!ok)){console.error('synthetic_issue_stale_source',JSON.stringify(sourceChecks));deny(409,'synthetic_issue_stale','A origem sintética mudou.');}
  }else await assertOrdinary(db,ring,id);
  if(ring.lifecycle){const fence=await db.prepare('SELECT deleted,owner_id FROM av_lifecycle_fences WHERE assessment_id=?').bind(id).first();if(fence?.deleted&&fence.owner_id!==actor.id)deny(404,'not_found','Avaliação não encontrada.');if(fence?.deleted)deny(409,'assessment_deleted','Identificador indisponível. Crie uma nova avaliação.');}
  const a=await db.prepare('SELECT * FROM av_assessments WHERE id=?').bind(id).first();
