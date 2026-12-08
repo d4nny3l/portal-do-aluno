@@ -4,17 +4,18 @@ import { criarSessaoDeAvisos } from './sessao-aluno.mjs';
 // chamador. Seu contexto de autorização e o armazenamento não são definidos aqui.
 const prioridades = new Set(['urgente', 'importante', 'normal']);
 const idValido = id => Number.isSafeInteger(id) && id > 0;
-const versaoValida = valor => typeof valor === 'string' && valor.trim() === valor && valor.length > 0;
+const versaoValida = valor => typeof valor === 'string' && valor.trim() === valor && valor.length > 0 && valor.length <= 120;
 
 function adaptarLista(resposta) {
   if (resposta?.ok !== true || !Array.isArray(resposta.avisos)) return null;
   const registros = new Map();
   for (const item of resposta.avisos) {
     if (!idValido(item?.id) || registros.has(item.id)
-      || !versaoValida(item.versaoDeLeitura)
+      || !versaoValida(item.versaoDeLeitura) || !versaoValida(item.versaoDoConteudo)
       || !prioridades.has(item.prioridade) || typeof item.lido !== 'boolean') return null;
     registros.set(item.id, Object.freeze({
       id: item.id, versaoDeLeitura: item.versaoDeLeitura,
+      versaoDoConteudo: item.versaoDoConteudo,
       priority: item.prioridade, is_read: item.lido,
     }));
   }
@@ -58,17 +59,32 @@ export function criarAdaptadorDeAvisos() {
           const item = registros?.get(id);
           const intencao = item && sessao.solicitarConfirmacao(id);
           if (!intencao) return 'ignorada';
-          const pedido = Object.freeze({ id, versaoDeLeitura: item.versaoDeLeitura });
-          let valido = false;
+          const pedido = Object.freeze({
+            id, versaoDeLeitura: item.versaoDeLeitura, versaoDoConteudo: item.versaoDoConteudo,
+          });
+          let resultado = null;
           try {
             const recibo = await porta.confirmar(pedido);
             if (contexto !== atual) return 'ignorada';
-            valido = recibo?.ok === true && recibo.marked === 1 && recibo.id === pedido.id
-              && recibo.versaoDeLeitura === pedido.versaoDeLeitura;
+            if (recibo?.ok === true && recibo.marked === 1 && recibo.id === pedido.id
+              && recibo.versaoDeLeitura === pedido.versaoDeLeitura && versaoValida(recibo.versaoDoConteudo)) {
+              if (recibo.versaoDoConteudo === pedido.versaoDoConteudo) {
+                resultado = 'confirmada';
+              } else {
+                // A edição pode preservar um recibo histórico. Não o atribuir ao
+                // conteúdo atual: reconciliar só com uma consulta autorizada.
+                const resposta = await porta.listar();
+                if (contexto !== atual) return 'ignorada';
+                const corrente = adaptarLista(resposta)?.get(id);
+                if (corrente?.is_read === true && corrente.versaoDeLeitura === pedido.versaoDeLeitura
+                  && corrente.versaoDoConteudo === pedido.versaoDoConteudo) resultado = 'reconciliada';
+              }
+            }
           } catch {
             if (contexto !== atual) return 'ignorada';
           }
-          return sessao.concluirConfirmacao(intencao, valido ? { ok: true, marked: 1 } : null);
+          const transicao = sessao.concluirConfirmacao(intencao, resultado ? { ok: true, marked: 1 } : null);
+          return transicao === 'confirmada' ? resultado : transicao;
         },
       });
     },

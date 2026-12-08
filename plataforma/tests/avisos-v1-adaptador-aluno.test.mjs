@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { criarAdaptadorDeAvisos } from '../avisos-v1/adaptador-aluno.mjs';
 
-const registro = (id, prioridade, lido = false, versaoDeLeitura = 'v1') =>
-  ({ id, prioridade, lido, versaoDeLeitura });
+const registro = (id, prioridade, lido = false, versaoDeLeitura = 'v1', versaoDoConteudo = 'c1') =>
+  ({ id, prioridade, lido, versaoDeLeitura, versaoDoConteudo });
 const lista = (...avisos) => ({ ok: true, avisos });
 const sucesso = pedido => ({ ...pedido, ok: true, marked: 1 });
 const fake = (listar, confirmar = sucesso) => ({ listar, confirmar });
@@ -27,13 +27,13 @@ test('respeita prioridade e só confirma a ocorrência selecionada por ação ex
   acesso.fechar();
   assert.equal(acesso.estado().quantidadePendente, 2);
   assert.equal(await acesso.confirmarLeitura(2), 'ignorada');
-  assert.deepEqual(escritas, [{ id: 4, versaoDeLeitura: 'v1' }]);
+  assert.deepEqual(escritas, [{ id: 4, versaoDeLeitura: 'v1', versaoDoConteudo: 'c1' }]);
 });
 
 test('rejeita lista malformada sem confundir com lista vazia nem impedir tentativa posterior', async () => {
   const respostas = [null, {}, lista(registro(7, undefined)),
     lista(registro(7, 'normal', '0')), lista(registro(7, 'normal'), registro(7, 'urgente')),
-    lista(registro(7, 'normal', false, null)), lista()];
+    lista(registro(7, 'normal', false, null)), lista(registro(7, 'normal', false, 'v1', null)), lista()];
   let i = 0;
   const acesso = criarAdaptadorDeAvisos().abrirAcesso(fake(() => respostas[i++]));
   for (const invalida of respostas.slice(0, -1)) {
@@ -50,10 +50,10 @@ test('recusa recibos com ocorrência, versão ou contagem divergente até nova a
   const acesso = criarAdaptadorDeAvisos().abrirAcesso(fake(() => lista(registro(1, 'normal')), pedido => {
     const recibo = sucesso(pedido);
     return [{ ...recibo, id: 2 }, { ...recibo, versaoDeLeitura: 'v0' },
-      { ...recibo, marked: 0 }, recibo][i++];
+      { ...recibo, marked: 0 }, { ...recibo, versaoDoConteudo: 'c0' }, recibo][i++];
   }));
   await acesso.carregar();
-  for (let j = 0; j < 3; j++) {
+  for (let j = 0; j < 4; j++) {
     assert.equal(await acesso.confirmarLeitura(1), 'nao-confirmada');
     assert.equal(acesso.estado().quantidadePendente, 1);
   }
