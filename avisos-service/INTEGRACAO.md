@@ -65,3 +65,10 @@ Testados: duas confirmações simultâneas retornam o mesmo recibo; revisão de
 texto preserva o recibo original; ficha alheia, pedido desatualizado, expiração
 e revogação não gravam. A autoridade de produção, a lista real e o plano de
 ativação ainda não foram aprovados nem ligados.
+
+A lista de Avisos no D1 descartável agora usa as mesmas condições de
+visibilidade que a confirmação (ficha autorizada, destinatário, publicação
+e vencimento). O ensaio confirma prioridade, conteúdo e versões, mudança
+para lido apenas após recibo e nenhum efeito no contador ao consultar.
+Nenhuma rota legada é chamada. Falta validar a ligação à fonte oficial de
+destinatários/identidades e o plano de ativação sem alterar o Worker atual.
