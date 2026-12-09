@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { preverConciliacao } from '../../plataforma/diario-v2/conciliacao.mjs';
+import { criarLeitorRosterD36 } from './roster-leitura-sintetica.mjs';
+import { receberListaPrevia } from '../../plataforma/diario-v2/previa-conciliacao.mjs';
 import { confirmarNomeSQLiteSintetico } from './confirmacao-sqlite-sintetica.mjs';
 
 const sessao = { contaId: 'prof', contextoSessao: 'verificada-1' };
@@ -52,7 +54,7 @@ function fixture(t) {
   t.after(() => { if (db.isOpen) db.close(); rmSync(dir, { recursive: true, force: true }); });
   return {
     get db() { return db; },
-    abrirPar() { return new DatabaseSync(arquivo, { timeout: 0 }); },
+    abrirPar(opcoes = {}) { return new DatabaseSync(arquivo, { timeout: 0, ...opcoes }); },
     reabrir() { db.close(); db = new DatabaseSync(arquivo); },
     expirar() { instante = 20; },
     confirmar(p, s = sessao, d = destino, porta = autorizar) { return confirmarNomeSQLiteSintetico(db, porta, s, d, p); },
@@ -206,4 +208,54 @@ test('confirmação e recibo exigem o espaço e o componente exatos da prévia',
   assert.deepEqual(f.confirmar(pedido), { estado: 'confirmado', alteracoes: 1 });
   for (const contexto of alternativas) assert.equal(f.confirmar(pedido, sessao, contexto).estado, 'indisponivel');
   assert.deepEqual(f.estado(), depois);
+});
+
+test('cadastro SQLite → prévia da colagem → confirmação deliberada → recibo persistente', async t => {
+  const f = fixture(t);
+  // Apenas para o ensaio: duas portas compartilham as mesmas identidades e revisão.
+  f.db.exec(`
+    CREATE VIEW d36_sessoes AS SELECT DISTINCT conta AS conta_id, sessao AS contexto_sessao,
+      revogada, vence_em AS expira_em FROM prova_grant;
+    CREATE VIEW d36_turmas AS SELECT instituicao AS instituicao_id, id AS turma_id, nome, revisao, ativa AS ativo
+      FROM (SELECT *, 'Turma ' || id AS nome FROM prova_turma);
+    CREATE VIEW d36_permissoes AS SELECT conta AS conta_id, instituicao AS instituicao_id, turma AS turma_id,
+      espaco AS espaco_id, componente AS componente_id, 'professor' AS papel, 'diario.roster.ler' AS acao,
+      1 AS ativa FROM prova_grant WHERE acao='ler-roster' AND revogada=0;
+    CREATE VIEW d36_estudantes AS SELECT instituicao AS instituicao_id, id AS estudante_id, nome FROM prova_estudante;
+    CREATE VIEW d36_matriculas AS SELECT v.instituicao AS instituicao_id, v.turma AS turma_id,
+      v.estudante AS estudante_id, e.matricula AS matricula_externa, v.ativa
+      FROM prova_vinculo v JOIN prova_estudante e ON e.instituicao=v.instituicao AND e.id=v.estudante;
+    INSERT INTO prova_grant VALUES ('prof','verificada-1','i','t','sala-1','mat','ler-roster',0,20);
+  `);
+  const antes = f.estado();
+  const dbLeitura = f.abrirPar({ readOnly: true });
+  const ler = criarLeitorRosterD36({ agora: () => 10, read: (sql, args) => dbLeitura.prepare(sql).all(...args) });
+  let lista;
+  try {
+    const resposta = await ler({ sessaoVerificada: sessao, destino });
+    assert.equal(resposta.ok, true);
+    lista = receberListaPrevia({ ...sessao, ...destino }, resposta.envelope);
+    assert.deepEqual(lista.estudantes.map(a => a.nome), ['Eva Paz','Lia L.','Rui R.']);
+    assert.ok(lista.estudantes.every(a => a.matricula === undefined));
+  } finally { dbLeitura.close(); }
+  const previa = preverConciliacao({ escopo: lista.escopo, estudantes: lista.estudantes, colagem: 'Lia Luz' });
+  assert.deepEqual(f.estado(), antes);
+  assert.equal(previa.linhas[0].estado, 'sugestao');
+
+  // Snapshot sob controle da fixture; não é API nem política de retenção.
+  f.db.prepare('INSERT INTO prova_snapshot VALUES(?,?,?,?,?,?,?,?,?)').run(
+    's-integrado', sessao.contaId, sessao.contextoSessao, destino.instituicaoId, destino.turmaId,
+    destino.espacoId, destino.componenteId, lista.revisao, JSON.stringify(previa));
+  const pedido = escolhas('s-integrado');
+  assert.deepEqual(f.confirmar({ ...pedido, confirmado: false }), { estado: 'confirmacao-invalida' });
+  assert.deepEqual(f.estado().slice(0, 6), antes.slice(0, 6));
+  assert.deepEqual(f.confirmar(pedido), { estado: 'confirmado', alteracoes: 1 });
+  f.reabrir();
+  assert.deepEqual(f.confirmar(pedido), { estado: 'confirmado', alteracoes: 1 });
+  const depois = f.estado();
+  assert.equal(depois[0].find(a => a.instituicao==='i' && a.id==='x').nome, 'Lia Luz');
+  assert.deepEqual(depois[1], antes[1]);
+  assert.deepEqual(depois[2], antes[2]);
+  assert.equal(depois[4].length, 1);
+  assert.equal(depois[5].length, 1);
 });
