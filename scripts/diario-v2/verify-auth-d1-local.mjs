@@ -30,7 +30,7 @@ const m = new Miniflare({ ...convertV4MiniflareOptions({host:'127.0.0.1',workers
           read: async (sql,args) => (await env.SINTETICO.prepare(sql).bind(...args).all()).results });
         const destino = { instituicaoId:'inst-a', turmaId:'turma-1', espacoId:'esp-a', componenteId:'mat' };
         const sessaoVerificada = { contaId: 'docente-a', contextoSessao:'sessao-a' };
-        return Response.json(await ler({ sessaoVerificada, destino })); 
+        return Response.json(await ler({ sessaoVerificada, destino }));
       } };
     `},
     {type:'ESModule',path:'roster.mjs',contents:readFileSync(new URL('./roster-leitura-sintetica.mjs',import.meta.url),'utf8')}
