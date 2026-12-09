@@ -57,3 +57,11 @@ Somente a impressão criptográfica é persistida. Uma ficha sem autorização
 não recebe credencial, e revogar a ficha interna invalida a já emitida.
 A fonte de permissões de produção e a confirmação atômica neste D1 ainda
 não estão ligadas. O ensaio não constitui autorização de publicação.
+
+O mesmo ensaio agora confirma o recibo no D1 descartável. A verificação de
+concessão, ficha e destinatário ocorre na própria instrução de escrita, e a
+consulta do recibo roda no mesmo [lote transacional do D1](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch).
+Testados: duas confirmações simultâneas retornam o mesmo recibo; revisão de
+texto preserva o recibo original; ficha alheia, pedido desatualizado, expiração
+e revogação não gravam. A autoridade de produção, a lista real e o plano de
+ativação ainda não foram aprovados nem ligados.
