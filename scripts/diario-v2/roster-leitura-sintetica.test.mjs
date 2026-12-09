@@ -9,7 +9,7 @@ import { receberListaPrevia } from '../../plataforma/diario-v2/previa-conciliaca
 
 const instante = 100;
 const sessaoVerificada = { contaId: 'docente-a', contextoSessao: 'sessao-a' };
-const destino = { instituicaoId: 'inst-a', turmaId: 'turma-1' };
+const destino = { instituicaoId: 'inst-a', turmaId: 'turma-1', espacoId: 'esp-a', componenteId: 'mat' };
 const negado = { ok: false, codigo: 'indisponivel' };
 
 function fixture(t, inicializar = () => {}) {
@@ -19,7 +19,7 @@ function fixture(t, inicializar = () => {}) {
   gravador.exec(`
     CREATE TABLE d36_sessoes (conta_id TEXT, contexto_sessao TEXT, revogada INTEGER, expira_em INTEGER);
     CREATE TABLE d36_turmas (instituicao_id TEXT, turma_id TEXT, nome TEXT, revisao TEXT, ativo INTEGER);
-    CREATE TABLE d36_permissoes (conta_id TEXT, instituicao_id TEXT, turma_id TEXT, papel TEXT, acao TEXT, ativa INTEGER);
+    CREATE TABLE d36_permissoes (conta_id TEXT, instituicao_id TEXT, turma_id TEXT, espaco_id TEXT, componente_id TEXT, papel TEXT, acao TEXT, ativa INTEGER);
     CREATE TABLE d36_estudantes (instituicao_id TEXT, estudante_id TEXT, nome TEXT);
     CREATE TABLE d36_matriculas (instituicao_id TEXT, turma_id TEXT, estudante_id TEXT, matricula_externa TEXT, ativa INTEGER);
     INSERT INTO d36_sessoes VALUES
@@ -33,14 +33,16 @@ function fixture(t, inicializar = () => {}) {
       ('inst-a','vazia','Turma vazia','rev-vaz',1),
       ('inst-a','inativa','Turma inativa','rev-ina',0);
     INSERT INTO d36_permissoes VALUES
-      ('docente-a','inst-a','turma-1','professor','diario.roster.ler',1),
-      ('docente-a','inst-a','turma-1','professor','diario.roster.ler',1),
-      ('docente-a','inst-a','vazia','professor','diario.roster.ler',1),
-      ('docente-a','inst-a','inativa','professor','diario.roster.ler',1),
-      ('docente-a','inst-a','turma-2','professor','diario.roster.ler',0),
-      ('docente-b','inst-b','turma-1','professor','diario.roster.ler',1),
-      ('docente-b','inst-b','turma-1','professor','diario.roster.matricula.ler',1),
-      ('visitante','inst-a','turma-1','visitante','diario.roster.ler',1);
+      ('docente-a','inst-a','turma-1','esp-a','mat','professor','diario.roster.ler',1),
+      ('docente-a','inst-a','turma-1','esp-a','mat','professor','diario.roster.ler',1),
+      ('docente-a','inst-a','vazia','esp-a','mat','professor','diario.roster.ler',1),
+      ('docente-a','inst-a','inativa','esp-a','mat','professor','diario.roster.ler',1),
+      ('docente-a','inst-a','turma-2','esp-a','mat','professor','diario.roster.ler',0),
+      ('docente-b','inst-b','turma-1','esp-a','mat','professor','diario.roster.ler',1),
+      ('docente-b','inst-b','turma-1','esp-a','mat','professor','diario.roster.matricula.ler',1),
+      ('docente-a','inst-a','turma-1','esp-b','mat','professor','diario.roster.matricula.ler',1),
+      ('docente-a','inst-a','turma-1','esp-a','fis','professor','diario.roster.matricula.ler',1),
+      ('visitante','inst-a','turma-1','esp-a','mat','visitante','diario.roster.ler',1);
     INSERT INTO d36_estudantes VALUES
       ('inst-a','est-1','Lia Sintética'), ('inst-b','est-1','Papel Sintético B'),
       ('inst-a','est-2','José Sintético'), ('inst-a','est-3','Fora da turma');
@@ -70,12 +72,12 @@ test('escopo composto, uma consulta na base somente leitura e projeção recebid
   const resposta = await ler({ sessaoVerificada, destino });
   assert.deepEqual(resposta, { ok: true, envelope: {
     escopo: { ...sessaoVerificada, ...destino }, turmaNome: 'Turma sintética A', revisao: 'rev-a',
-    estudantes: [{ id: 'est-1', nome: 'Lia Sintética', ...destino }],
+    estudantes: [{ id: 'est-1', nome: 'Lia Sintética', instituicaoId: 'inst-a', turmaId: 'turma-1' }],
   } });
   assert.equal(receberListaPrevia({ ...sessaoVerificada, ...destino }, resposta.envelope).estudantes.length, 1);
   assert.equal(chamadas.length, 1);
   assert.match(chamadas[0][0], /^\s*WITH autorizado AS/u);
-  assert.deepEqual(chamadas[0][1], ['docente-a', 'sessao-a', 'inst-a', 'turma-1', instante]);
+  assert.deepEqual(chamadas[0][1], ['docente-a', 'sessao-a', 'inst-a', 'turma-1', instante, 'esp-a', 'mat']);
   const outra = await ler({ sessaoVerificada: { contaId: 'docente-b', contextoSessao: 'sessao-b' },
     destino: { ...destino, instituicaoId: 'inst-b' } });
   assert.deepEqual(outra.envelope.estudantes, [
@@ -90,6 +92,8 @@ test('não revela ausência, permissão negada, outra instituição/turma, revog
     { sessaoVerificada, destino: { ...destino, turmaId: 'turma-2' } },
     { sessaoVerificada, destino: { ...destino, turmaId: 'ignorada' } },
     { sessaoVerificada, destino: { ...destino, turmaId: 'inativa' } },
+    { sessaoVerificada, destino: { ...destino, espacoId: 'esp-b' } },
+    { sessaoVerificada, destino: { ...destino, componenteId: 'fis' } },
     { sessaoVerificada: { ...sessaoVerificada, contextoSessao: 'revogada' }, destino },
     { sessaoVerificada: { ...sessaoVerificada, contextoSessao: 'vencida' }, destino },
     { sessaoVerificada: { ...sessaoVerificada, contextoSessao: 'sessao-b' }, destino },
@@ -99,6 +103,23 @@ test('não revela ausência, permissão negada, outra instituição/turma, revog
   assert.equal(chamadas.length, pedidos.length);
   assert.deepEqual(await ler({ destino: { ...destino, ...sessaoVerificada } }), negado);
   assert.equal(chamadas.length, pedidos.length);
+});
+
+test('não consulta sem espaço/componente e separa a permissão de matrícula da lista', async t => {
+  const { ler, chamadas } = fixture(t, db => db.exec(
+    "INSERT INTO d36_permissoes VALUES ('docente-a','inst-a','turma-1','esp-b','mat','professor','diario.roster.ler',1)"
+  ));
+  for (const campo of ['espacoId', 'componenteId']) {
+    assert.deepEqual(await ler({ sessaoVerificada, destino: { ...destino, [campo]: undefined } }), negado);
+  }
+  assert.equal(chamadas.length, 0);
+  const semMatricula = await ler({ sessaoVerificada, destino });
+  const comMatricula = await ler({ sessaoVerificada, destino: { ...destino, espacoId: 'esp-b' } });
+  assert.equal(semMatricula.envelope.escopo.espacoId, 'esp-a');
+  assert.equal(semMatricula.envelope.escopo.componenteId, 'mat');
+  assert.equal(Object.hasOwn(semMatricula.envelope.estudantes[0], 'matricula'), false);
+  assert.equal(comMatricula.envelope.escopo.espacoId, 'esp-b');
+  assert.equal(comMatricula.envelope.estudantes[0].matricula, '0001');
 });
 
 test('turma vazia autorizada produz envelope válido, sem inventar matrícula', async t => {

@@ -7,7 +7,8 @@ WITH autorizado AS (
          EXISTS (
            SELECT 1 FROM d36_permissoes p
            WHERE p.conta_id = ?1 AND p.instituicao_id = t.instituicao_id
-             AND p.turma_id = t.turma_id AND p.papel = 'professor'
+             AND p.turma_id = t.turma_id AND p.espaco_id = ?6 AND p.componente_id = ?7
+             AND p.papel = 'professor'
              AND p.acao = 'diario.roster.matricula.ler' AND p.ativa = 1
          ) AS pode_ler_matricula
   FROM d36_turmas t
@@ -20,7 +21,8 @@ WITH autorizado AS (
     AND EXISTS (
       SELECT 1 FROM d36_permissoes p
       WHERE p.conta_id = ?1 AND p.instituicao_id = t.instituicao_id
-        AND p.turma_id = t.turma_id AND p.papel = 'professor'
+        AND p.turma_id = t.turma_id AND p.espaco_id = ?6 AND p.componente_id = ?7
+             AND p.papel = 'professor'
         AND p.acao = 'diario.roster.ler' AND p.ativa = 1
     )
 )
@@ -44,19 +46,21 @@ const indisponivel = () => ({ ok: false, codigo: 'indisponivel' });
  * A única porta de banco é read(statement, params), de uma credencial/adaptador
  * read-only. Relógio e sessão são fornecidos no servidor, nunca pelo navegador.
  * A sessão precisa ter sido verificada para o pedido pela infraestrutura de Auth;
- * o SELECT revalida, no mesmo snapshot, sessão, permissão, turma e matrícula.
+ * o SELECT revalida, no mesmo snapshot, sessão e autorização exata por
+ * espaço, instituição, turma, componente e ação. Cada projeção de matrícula
+ * exige autorização no mesmo recorte; esta fixture não define a API de produção.
  */
 export function criarLeitorRosterD36({ read, agora }) {
   if (typeof read !== 'function' || typeof agora !== 'function') throw new TypeError('Leitura e relógio do servidor são obrigatórios.');
   return async function lerRoster({ sessaoVerificada, destino } = {}) {
     if (!autorizado(sessaoVerificada, ['contaId', 'contextoSessao']) ||
-        !autorizado(destino, ['instituicaoId', 'turmaId'])) return indisponivel();
+        !autorizado(destino, ['instituicaoId', 'turmaId', 'espacoId', 'componenteId'])) return indisponivel();
     const { contaId, contextoSessao } = sessaoVerificada;
-    const { instituicaoId, turmaId } = destino;
+    const { instituicaoId, turmaId, espacoId, componenteId } = destino;
     try {
       const instante = agora();
       if (!Number.isSafeInteger(instante) || instante < 0) return indisponivel();
-      const rows = await read(lerTurma, [contaId, contextoSessao, instituicaoId, turmaId, instante]);
+      const rows = await read(lerTurma, [contaId, contextoSessao, instituicaoId, turmaId, instante, espacoId, componenteId]);
       if (!Array.isArray(rows) || !rows.length || rows.length > 500) return indisponivel();
       const [cabecalho] = rows;
       if (!texto(cabecalho?.turma_nome) || !identificador(cabecalho?.revisao)) return indisponivel();
@@ -73,7 +77,7 @@ export function criarLeitorRosterD36({ read, agora }) {
         if (row.matricula_externa !== null) estudante.matricula = row.matricula_externa;
         estudantes.push(estudante);
       }
-      return { ok: true, envelope: { escopo: { contaId, contextoSessao, instituicaoId, turmaId },
+      return { ok: true, envelope: { escopo: { contaId, contextoSessao, instituicaoId, turmaId, espacoId, componenteId },
         turmaNome: cabecalho.turma_nome, revisao: cabecalho.revisao, estudantes } };
     } catch {
       // Não revelar existência da turma, nomes ou erro interno.
