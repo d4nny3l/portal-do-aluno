@@ -1,0 +1,71 @@
+name: SALTA Diário D36 — prévia e jurisdição sintéticas
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'plataforma/diario-v2/**'
+      - 'plataforma/diario-teste.html'
+      - 'auth-worker/worker.js'
+      - 'assessments-lab/package-lock.json'
+      - 'plataforma/salta-visual/**'
+      - 'scripts/verify-diario-d36-sqlite-browser.cjs'
+      - 'plataforma/tests/diario-v2-conciliacao.test.mjs'
+      - 'plataforma/tests/diario-v2-previa.test.mjs'
+      - 'scripts/diario-v2/**'
+      - '.github/workflows/test-diario-d36-previsao.yml'
+permissions:
+  contents: read
+jobs:
+  diario-d36:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # pull_request checks the PR combined with the current base, not head alone.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Prévia, escopo da lista e gravação em SQLite descartável
+        run: |
+          node --test \
+            plataforma/tests/diario-v2-conciliacao.test.mjs \
+            plataforma/tests/diario-v2-previa.test.mjs \
+            scripts/diario-v2/roster-leitura-sintetica.test.mjs \
+            scripts/diario-v2/confirmacao-sintetica.test.mjs \
+            scripts/diario-v2/confirmacao-sqlite-sintetica.test.mjs
+
+  diario-d36-navegador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Preparar navegadores
+        run: |
+          npm install --no-save --no-package-lock playwright@1.65.1
+          npx playwright install --with-deps chromium webkit
+      - name: Conferir o fluxo do Diário com uma lista SQLite fictícia
+        env:
+          D36_BROWSER_ENGINES: chromium,webkit
+        run: node scripts/verify-diario-d36-sqlite-browser.cjs
+
+  diario-d36-auth-d1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Instalar dependências com lockfile existente
+        run: npm ci --prefix assessments-lab
+      - name: Conferir autorização e encerramento de sessão em workerd/D1 local
+        run: node scripts/diario-v2/verify-auth-d1-local.mjs
