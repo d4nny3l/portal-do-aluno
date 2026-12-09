@@ -77,9 +77,10 @@ export async function renderMedia(item,scope,signal,api){
 import {make,focusIn} from './view.mjs';
 const compare=(a,b)=>!!a&&!!b&&['institutionId','classId','periodId'].every(k=>a[k]===b[k]);
 export function catalog({ui,api,scope,attach,mayAttach,composerV2,onDetail}){
- let seq=0,itemSeq=0,nextCursor=null,read=null,find=null,release=null,current=null;
+ let seq=0,itemSeq=0,nextCursor=null,read=null,find=null,release=null,current=null,inlineError=null;
  function clearDetail(){
    itemSeq++;read?.abort();read=null;release?.();release=null;current=null;
+   if(inlineError)inlineError.textContent='';inlineError=null;
    ui('detail').replaceChildren();ui('compatibility').textContent='';ui('attach').hidden=true;onDetail(null);
  }
  function reset(m='Selecione um escopo para pesquisar.'){
@@ -93,11 +94,14 @@ export function catalog({ui,api,scope,attach,mayAttach,composerV2,onDetail}){
    ui('results').replaceChildren();ui('next').hidden=true;ui('search-status').textContent='Pesquisando…';clearDetail();
    try{
      const r=await api('catalog/search',{params:{...here,limit:5,...(query?{q:query}:{}),...(after?{cursor:after}:{})},signal:find.signal});
-     if(run!==seq||!compare(here,r.scope)||!Array.isArray(r.items))return;
+     if(run!==seq)return;
+     if(!compare(here,r?.scope)||!Array.isArray(r.items))throw Error('catalog_protocol');
      for(const x of r.items){
        if(!kindLabel(x.kind)||typeof x.title!=='string')throw Error('catalog_protocol');
        const li=make('li'),b=make('button',x.title,'qapp-secondary');
-       b.type='button';b.addEventListener('click',()=>void openItem(x,b));li.append(b,make('p',kindLabel(x.kind)+' · '+x.id+' · revisão '+x.revision,'qapp-help'));ui('results').append(li);
+       const status=make('span',undefined,'qapp-help');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+       b.type='button';b.addEventListener('click',()=>void openItem(x,b,status));
+       li.append(b,status,make('p',kindLabel(x.kind)+' · '+x.id+' · revisão '+x.revision,'qapp-help'));ui('results').append(li);
      }
      nextCursor=r.cursor;ui('next').hidden=!nextCursor;
      ui('search-status').textContent=r.items.length?r.items.length+' questões neste resultado.':'Nenhuma questão ativa nos filtros.';
@@ -107,14 +111,15 @@ export function catalog({ui,api,scope,attach,mayAttach,composerV2,onDetail}){
      reset(e.status===409?'O catálogo mudou. Pesquise novamente.':'Não foi possível pesquisar neste escopo.');
    }
  }
- async function openItem(q,trigger){
+ async function openItem(q,trigger,nearby=null){
    const here=scope();if(!here)return;
    const focused=document.activeElement===trigger;
    clearDetail();const ticket=itemSeq,controller=new AbortController();read=controller;
    ui('compatibility').textContent='Abrindo revisão fixa…';
    try{
-     const params={...here,id:q.id,revision:q.revision},r=await api('catalog/item',{params,signal:controller.signal}), part=r.item;
-     if(ticket!==itemSeq||!compare(here,r.scope)||part?.id!==q.id||part?.revision!==q.revision||(q.kind&&part?.kind!==q.kind))return;
+     const params={...here,id:q.id,revision:q.revision},r=await api('catalog/item',{params,signal:controller.signal}), part=r?.item;
+     if(ticket!==itemSeq)return;
+     if(!compare(here,r?.scope)||part?.id!==q.id||part?.revision!==q.revision||(q.kind&&part?.kind!==q.kind))throw Error('catalog_protocol');
      const rendered=await renderMedia(part,here,controller.signal,api);
      if(ticket!==itemSeq||!compare(here,scope())||document.hidden){rendered.release();return;}
      release=rendered.release;ui('detail').replaceChildren(rendered.node);
@@ -131,7 +136,15 @@ export function catalog({ui,api,scope,attach,mayAttach,composerV2,onDetail}){
      if(ticket!==itemSeq||e.name==='AbortError')return;
      clearDetail();
      if([404,409].includes(e.status))reset('Esta revisão não está mais ativa. Pesquise novamente.');
-     else ui('compatibility').textContent='Não foi possível verificar esta revisão.';
+     else if(nearby?.isConnected){
+       inlineError=nearby;nearby.textContent='Não foi possível abrir. Selecione a questão novamente para tentar.';
+       if(document.activeElement===trigger){
+         const bounds=trigger.parentElement.getBoundingClientRect();
+         const bar=document.querySelector('.teacher-shell-topbar')?.getBoundingClientRect();
+         const top=Math.max(0,bar?.bottom??0);
+         if(bounds.top<top||bounds.bottom>innerHeight)nearby.scrollIntoView({block:'nearest'});
+       }
+     }else ui('compatibility').textContent='Não foi possível verificar esta revisão.';
      return false;
    }
  }
