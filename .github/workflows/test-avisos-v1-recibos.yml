@@ -6,7 +6,9 @@ on:
       - 'avisos-service/**'
       - 'plataforma/avisos-v1/**'
       - 'plataforma/salta-visual/student-notices.css'
-      - 'scripts/verify-avisos-v1-dialogo-browser.cjs'
+      - 'scripts/verify-avisos-v1-*-browser.cjs'
+      - 'index.html'
+      - 'preview-aluno.html'
       - 'plataforma/tests/avisos-v1-*.test.mjs'
       - '.github/workflows/test-avisos-v1-recibos.yml'
 permissions:
@@ -46,4 +48,6 @@ jobs:
       - name: Testar o diálogo de avisos em ambiente sintético
         env:
           AVISOS_BROWSER_ENGINES: chromium,webkit
-        run: node scripts/verify-avisos-v1-dialogo-browser.cjs
+        run: |
+          node scripts/verify-avisos-v1-dialogo-browser.cjs
+          node scripts/verify-avisos-v1-portal-browser.cjs

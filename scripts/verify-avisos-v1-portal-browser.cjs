@@ -1,0 +1,135 @@
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { resolve } = require('node:path');
+const { createRequire } = require('node:module');
+const base = resolve(__dirname, '..');
+const load = process.env.AVISOS_BROWSER_PACKAGES
+  ? createRequire(resolve(process.env.AVISOS_BROWSER_PACKAGES, '..', 'package.json')) : require;
+const { chromium, webkit } = load('playwright');
+const portal = 'http://portal.fixture';
+const pages = ['/index.html', '/preview-aluno.html'];
+const assets = new Set(['/salta-theme.css', '/favicon.svg', ...[
+  'student-notices.css', 'InterVariable.woff2', 'SALTA-logo-oficial.svg', 'icons.svg',
+].map(name => '/plataforma/salta-visual/' + name), ...[
+  'dialogo-aluno.css', 'dialogo-aluno.mjs', 'ciclo-de-acesso-aluno.mjs', 'adaptador-aluno.mjs', 'sessao-aluno.mjs',
+].map(name => '/plataforma/avisos-v1/' + name)]);
+const mime = {css:'text/css', mjs:'text/javascript', svg:'image/svg+xml', woff2:'font/woff2'};
+const files = process.env.AVISOS_PORTAL_FIXTURE_ROOT || base;
+function substituir(html, alvo, novo) {
+  assert.equal(html.split(alvo).length, 2, 'Ponto de integração mudou: ' + alvo);
+  return html.replace(alvo, novo);
+}
+function paginaParaEnsaio(path) {
+  let html = readFileSync(resolve(files, path.slice(1)), 'utf8');
+  // Estes pontos de integração existem apenas na resposta do navegador de teste.
+  html = substituir(html, '</head>', '<link rel="stylesheet" href="/plataforma/avisos-v1/dialogo-aluno.css"></head>');
+  html += `<div id="raiz-avisos-fixture"></div><script type="module">
+    import { criarCicloDeAvisosDoAluno } from '/plataforma/avisos-v1/ciclo-de-acesso-aluno.mjs';
+    const ciclo = criarCicloDeAvisosDoAluno(document.querySelector('#raiz-avisos-fixture'),
+      { prefixo:'aviso', focoDeRetorno:document.querySelector('#lookupButton') });
+    window.cicloAvisosFixture = ciclo;
+  </script>`;
+  html = substituir(html, 'const generation=++studentLookupGeneration;', 'const generation=++studentLookupGeneration; window.cicloAvisosFixture.encerrarAcesso();');
+  html = substituir(html, 'function clearStudent(){', 'function clearStudent(){ window.cicloAvisosFixture.encerrarAcesso();');
+  return substituir(html, 'input.value=code;renderStudent(data,gradeRule);', `input.value=code;renderStudent(data,gradeRule);
+    window.aberturaFixture = window.cicloAvisosFixture.iniciarAcessoAutorizado({
+      listar: () => window.transporteFixture.listar(data.autorizacaoFixture),
+      confirmar: pedido => window.transporteFixture.confirmar(data.autorizacaoFixture,pedido),
+    });`);
+}
+const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
+(async () => {
+  for (const engine of (process.env.AVISOS_BROWSER_ENGINES || 'chromium').split(',')) {
+    const browser = await {chromium, webkit}[engine].launch({headless:true});
+    try {
+      for (const width of [320, 390, 1440]) for (const path of pages) {
+        const page = await browser.newPage({viewport:{width,height:810},serviceWorkers:'block'});
+        const errors = [], blocked = [], includes = [];
+        const testHtml = paginaParaEnsaio(path);
+        page.on('pageerror', error => errors.push(error.message));
+        try {
+          await page.addInitScript(() => {
+            const originalFetch = window.fetch.bind(window);
+            window.requisicoesFixture = [];
+            window.fetch = (url, opts) => {
+              const u = new URL(url);
+              if (u.origin !== 'https://salta-stats.dannyel-moises.workers.dev') return originalFetch(url, opts);
+              const data = (x, status = 200) => Promise.resolve(new Response(JSON.stringify(x), {status}));
+              window.requisicoesFixture.push(u.pathname);
+              if (u.pathname === '/public/student-lookup') {
+                const {codigo} = JSON.parse(opts.body);
+                if (codigo === 'INVALIDO') return data({},404);
+                return data({nome:codigo === 'A' ? 'Ana' : 'Beto',turma:'Turma fictícia',bimestre1_media:7,
+                  autorizacaoFixture:{ficha:codigo}});
+              }
+              if (u.pathname === '/public/grade-rule') return data({rede:'DF',mediaMinima:5});
+              if (u.pathname === '/comms/student') return data({announcements:[]});
+              throw new Error('Rota fora do ensaio: ' + u.pathname);
+            };
+            let config;
+            window.turnstile = {render: (_el, options) => (config = options, 'isolado'),
+              execute: () => queueMicrotask(() => config.callback('token-de-fixture')), reset: () => {}};
+            window.leiturasFixture = [];
+            window.transporteFixture = {
+              listar: ({ficha}) => ({ok:true,avisos:[{id:1,versaoDeLeitura:'L-'+ficha,
+                versaoDoConteudo:'C-'+ficha,lido:false,prioridade:'urgente',titulo:'Aviso de '+ficha,texto:'Texto da ficha '+ficha}]}),
+              confirmar: ({ficha}, pedido) => {
+                window.leiturasFixture.push([ficha,pedido.versaoDeLeitura]);
+                return new Promise(resolve => { window.reciboFixture = () => resolve({...pedido,ok:true,marked:1}); });
+              }
+            };
+          });
+          await page.route('**/*', route => {
+            const u = new URL(route.request().url());
+            if (u.origin === portal && pages.includes(u.pathname)) return route.fulfill({contentType:'text/html',body:testHtml});
+            if (u.origin === portal && assets.has(u.pathname)) {
+              includes.push(u.pathname);
+              return route.fulfill({contentType:mime[u.pathname.split('.').at(-1)],body:readFileSync(base + u.pathname)});
+            }
+            if (u.origin === 'https://challenges.cloudflare.com' && u.pathname === '/turnstile/v0/api.js') {
+              return route.fulfill({contentType:'text/javascript',body:'/* Turnstile simulado apenas neste teste. */'});
+            }
+            blocked.push(u.href);
+            return route.abort();
+          });
+          await page.goto(portal + path);
+          await page.waitForFunction(() => window.cicloAvisosFixture);
+          const aluno = page.locator('#studentCode'), consultar = page.locator('#lookupButton');
+          const modal = page.getByRole('dialog');
+          async function abrir(codigo) {
+            await aluno.fill(codigo);
+            await consultar.click();
+            await modal.getByRole('heading',{name:'Aviso de '+codigo}).waitFor();
+            assert.equal(await page.locator('#headerStudentName').textContent(),nomeFicticio(codigo));
+          }
+          await aluno.fill('INVALIDO');
+          await consultar.click();
+          await page.getByText('Código não encontrado.',{exact:false}).waitFor();
+          assert.equal(await page.locator('dialog').count(),0);
+          await abrir('A');
+          await modal.getByRole('button',{name:'Fechar'}).click();
+          await page.locator('#bimestreTabs button').nth(1).click();
+          assert.match(await page.locator('#assess-title').textContent(),/2º bimestre/);
+          assert.deepEqual(await page.evaluate(() => window.leiturasFixture),[]);
+          await abrir('A');
+          await modal.getByRole('button',{name:'Marcar como lido'}).click();
+          await page.waitForFunction(() => window.reciboFixture);
+          // Simula invalidação do acesso enquanto o diálogo ainda está modal.
+          // A rotina é a mesma usada pelo botão do portal.
+          await page.locator('#clearStudentButton').evaluate(node => node.click());
+          assert.equal(await page.locator('dialog').count(),0);
+          assert.equal(await page.getByText('Texto da ficha A').count(),0);
+          await abrir('B');
+          await page.evaluate(() => window.reciboFixture());
+          await modal.getByRole('heading',{name:'Aviso de B'}).waitFor();
+          assert.deepEqual(await page.evaluate(() => window.leiturasFixture),[['A','L-A']]);
+          assert.ok(!(await page.evaluate(() => window.requisicoesFixture)).includes('/comms/student/read'));
+          assert.ok(includes.includes('/plataforma/salta-visual/student-notices.css'));
+          assert.deepEqual(errors, []);
+          assert.deepEqual(blocked, []);
+          console.log(engine + ' ' + width + 'px ' + path + ': acesso válido, notas e troca de aluno sem vazamento de aviso.');
+        } finally { await page.close(); }
+      }
+    } finally { await browser.close(); }
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
