@@ -29,8 +29,8 @@ export function confirmarNomeSQLiteSintetico(db, autorizar, sessaoVerificada, de
   const argumentos = normalizar(pedido);
   if (!argumentos) return resultado('confirmacao-invalida');
   const { contaId, contextoSessao } = sessaoVerificada ?? {};
-  const { instituicaoId, turmaId } = destino ?? {};
-  if (![contaId, contextoSessao, instituicaoId, turmaId].every(id)) return resultado('indisponivel');
+  const { instituicaoId, turmaId, espacoId, componenteId } = destino ?? {};
+  if (![contaId, contextoSessao, instituicaoId, turmaId, espacoId, componenteId].every(id)) return resultado('indisponivel');
   const snapshotId = pedido.snapshotId;
   const assinatura = JSON.stringify(argumentos);
   let iniciou = false;
@@ -46,11 +46,11 @@ export function confirmarNomeSQLiteSintetico(db, autorizar, sessaoVerificada, de
   }
 
   function executar() {
-    const escopo = { contaId, contextoSessao, instituicaoId, turmaId, acao: 'confirmar-nome-d36' };
+    const escopo = { contaId, contextoSessao, instituicaoId, turmaId, espacoId, componenteId, acao: 'confirmar-nome-d36' };
     if (autorizar(db, escopo) !== true) return resultado('indisponivel');
     const snapshot = db.prepare(`SELECT revisao, previa FROM prova_snapshot
-      WHERE id = ? AND conta = ? AND sessao = ? AND instituicao = ? AND turma = ?`)
-      .get(snapshotId, contaId, contextoSessao, instituicaoId, turmaId);
+      WHERE id = ? AND conta = ? AND sessao = ? AND instituicao = ? AND turma = ? AND espaco = ? AND componente = ?`)
+      .get(snapshotId, contaId, contextoSessao, instituicaoId, turmaId, espacoId, componenteId);
     if (!snapshot) return resultado('indisponivel');
     const turma = db.prepare('SELECT revisao FROM prova_turma WHERE instituicao = ? AND id = ? AND ativa = 1')
       .get(instituicaoId, turmaId);

@@ -8,7 +8,7 @@ import { preverConciliacao } from '../../plataforma/diario-v2/conciliacao.mjs';
 import { confirmarNomeSQLiteSintetico } from './confirmacao-sqlite-sintetica.mjs';
 
 const sessao = { contaId: 'prof', contextoSessao: 'verificada-1' };
-const destino = { instituicaoId: 'i', turmaId: 't' };
+const destino = { instituicaoId: 'i', turmaId: 't', espacoId: 'sala-1', componenteId: 'mat' };
 const schema = `
   CREATE TABLE prova_turma(instituicao TEXT NOT NULL, id TEXT NOT NULL, revisao TEXT NOT NULL, ativa INTEGER NOT NULL,
     PRIMARY KEY(instituicao,id));
@@ -20,23 +20,24 @@ const schema = `
   CREATE TABLE prova_academico(instituicao TEXT NOT NULL, estudante TEXT NOT NULL, tipo TEXT NOT NULL, valor TEXT,
     PRIMARY KEY(instituicao,estudante,tipo), FOREIGN KEY(instituicao,estudante) REFERENCES prova_estudante(instituicao,id));
   CREATE TABLE prova_snapshot(id TEXT PRIMARY KEY NOT NULL, conta TEXT NOT NULL, sessao TEXT NOT NULL,
-    instituicao TEXT NOT NULL, turma TEXT NOT NULL, revisao TEXT NOT NULL, previa TEXT NOT NULL);
+    instituicao TEXT NOT NULL, turma TEXT NOT NULL, espaco TEXT NOT NULL, componente TEXT NOT NULL,
+    revisao TEXT NOT NULL, previa TEXT NOT NULL);
   CREATE TABLE prova_recibo(snapshot TEXT PRIMARY KEY NOT NULL REFERENCES prova_snapshot(id), assinatura TEXT NOT NULL,
     alteracoes INTEGER NOT NULL);
   CREATE TABLE prova_historico(snapshot TEXT NOT NULL REFERENCES prova_snapshot(id), instituicao TEXT NOT NULL, turma TEXT NOT NULL,
     estudante TEXT NOT NULL, conta TEXT NOT NULL, anterior TEXT NOT NULL, novo TEXT NOT NULL,
     PRIMARY KEY(snapshot,estudante), FOREIGN KEY(instituicao,estudante) REFERENCES prova_estudante(instituicao,id));
   CREATE TABLE prova_grant(conta TEXT NOT NULL, sessao TEXT NOT NULL, instituicao TEXT NOT NULL, turma TEXT NOT NULL,
-    acao TEXT NOT NULL, revogada INTEGER NOT NULL, vence_em INTEGER NOT NULL);
+    espaco TEXT NOT NULL, componente TEXT NOT NULL, acao TEXT NOT NULL, revogada INTEGER NOT NULL, vence_em INTEGER NOT NULL);
   INSERT INTO prova_turma VALUES ('i','t','r1',1), ('i','outra','r2',1), ('z','t','r1',1);
   INSERT INTO prova_estudante VALUES ('i','x','Lia L.','0001','cod-x'),('i','y','Rui R.',NULL,'cod-y'),
     ('i','a','Eva Paz',NULL,'cod-a'),('z','x','Lia Lima','0001','cod-z');
   INSERT INTO prova_vinculo VALUES ('i','t','x',1),('i','t','y',1),('i','t','a',1),('z','t','x',1);
   INSERT INTO prova_academico VALUES ('i','x','zero','0'),('i','x','pendente',NULL),('i','x','presenca','F'),
     ('i','x','visto','sim'),('i','x','correcao','origem-1'),('i','x','publicacao','rev-1'),('z','x','nota','9');
-  INSERT INTO prova_grant VALUES ('prof','verificada-1','i','t','confirmar-nome-d36',0,20),
-    ('prof','nova','i','t','confirmar-nome-d36',0,20),('prof','verificada-1','i','outra','confirmar-nome-d36',0,20),
-    ('prof','verificada-1','z','t','confirmar-nome-d36',0,20),('outro','s3','i','t','confirmar-nome-d36',0,20);
+  INSERT INTO prova_grant VALUES ('prof','verificada-1','i','t','sala-1','mat','confirmar-nome-d36',0,20),
+    ('prof','nova','i','t','sala-1','mat','confirmar-nome-d36',0,20),('prof','verificada-1','i','outra','sala-1','mat','confirmar-nome-d36',0,20),
+    ('prof','verificada-1','z','t','sala-1','mat','confirmar-nome-d36',0,20),('outro','s3','i','t','sala-1','mat','confirmar-nome-d36',0,20);
 `;
 
 function fixture(t) {
@@ -46,8 +47,8 @@ function fixture(t) {
   db.exec(schema);
   let instante = 10;
   const autorizar = (tx, e) => tx.isTransaction && !!tx.prepare(`SELECT 1 FROM prova_grant
-    WHERE conta = ? AND sessao = ? AND instituicao = ? AND turma = ? AND acao = ? AND revogada = 0 AND vence_em > ?`)
-    .get(e.contaId,e.contextoSessao,e.instituicaoId,e.turmaId,e.acao,instante);
+    WHERE conta = ? AND sessao = ? AND instituicao = ? AND turma = ? AND espaco = ? AND componente = ? AND acao = ? AND revogada = 0 AND vence_em > ?`)
+    .get(e.contaId,e.contextoSessao,e.instituicaoId,e.turmaId,e.espacoId,e.componenteId,e.acao,instante);
   t.after(() => { if (db.isOpen) db.close(); rmSync(dir, { recursive: true, force: true }); });
   return {
     get db() { return db; },
@@ -60,7 +61,7 @@ function fixture(t) {
         FROM prova_estudante e JOIN prova_vinculo v ON e.instituicao = v.instituicao AND e.id = v.estudante
         WHERE v.instituicao = 'i' AND v.turma = 't' AND v.ativa = 1`).all();
       const previa = preverConciliacao({ escopo: destino, estudantes, colagem });
-      db.prepare(`INSERT INTO prova_snapshot VALUES (?, 'prof', 'verificada-1', 'i', 't',
+      db.prepare(`INSERT INTO prova_snapshot VALUES (?, 'prof', 'verificada-1', 'i', 't', 'sala-1', 'mat',
         (SELECT revisao FROM prova_turma WHERE instituicao='i' AND id='t'), ?)`).run(id, JSON.stringify(previa));
       return previa;
     },
@@ -179,4 +180,30 @@ test('escritor concorrente não causa gravação parcial; nova tentativa aplica 
   f.reabrir();
   assert.deepEqual(f.confirmar(pedido), { estado: 'confirmado', alteracoes: 1 });
   assert.equal(f.estado()[4].length, 1);
+});
+
+test('confirmação e recibo exigem o espaço e o componente exatos da prévia', t => {
+  const f = fixture(t);
+  f.preparar('s1', 'Lia Luz');
+  const pedido = escolhas('s1');
+  const alternativas = [
+    { ...destino, espacoId: 'sala-2' }, { ...destino, componenteId: 'geo' },
+  ];
+  // Concessões válidas para outros recortes não substituem o recorte do snapshot.
+  const grant = f.db.prepare('INSERT INTO prova_grant VALUES(?,?,?,?,?,?,?,?,?)');
+  for (const contexto of alternativas) {
+    grant.run(sessao.contaId, sessao.contextoSessao, contexto.instituicaoId, contexto.turmaId,
+      contexto.espacoId, contexto.componenteId, 'confirmar-nome-d36', 0, 20);
+  }
+  const antes = f.estado();
+  for (const contexto of [{ ...destino, espacoId: undefined }, { ...destino, componenteId: undefined }, ...alternativas]) {
+    assert.equal(f.confirmar(pedido, sessao, contexto).estado, 'indisponivel');
+  }
+  assert.deepEqual(f.estado(), antes);
+  assert.deepEqual(f.confirmar(pedido), { estado: 'confirmado', alteracoes: 1 });
+  f.reabrir();
+  const depois = f.estado();
+  assert.deepEqual(f.confirmar(pedido), { estado: 'confirmado', alteracoes: 1 });
+  for (const contexto of alternativas) assert.equal(f.confirmar(pedido, sessao, contexto).estado, 'indisponivel');
+  assert.deepEqual(f.estado(), depois);
 });
