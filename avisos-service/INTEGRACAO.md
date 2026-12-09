@@ -26,3 +26,9 @@ ainda não liga o serviço real: a consulta oficial precisa fornecer o acesso
 interno confiável, com armazenamento e limpeza persistentes. Na confirmação,
 a mesma transação que grava o recibo deve revalidar concessão, acesso e versão;
 resolver o cabeçalho antes da escrita não substitui essa checagem.
+
+Em SQLite descartável, a concessão também é verificada dentro da mesma
+transação do recibo. O teste invalida o acesso entre resolver a credencial
+e iniciar a operação: a expiração e a revogação impedem a gravação. A
+implementação remota precisará comprovar a mesma propriedade na persistência
+que for adotada; este esquema não é uma migração D1.

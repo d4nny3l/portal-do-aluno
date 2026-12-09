@@ -17,6 +17,19 @@ export function criarCredenciaisDeAcesso({armazenamento, acessoAtivo, agora = Da
     }
     return t;
   };
+  async function resolverConcessao(authorization) {
+    if (typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) return null;
+    const segredo = authorization.slice(7);
+    if (!token.test(segredo) || segredo.length !== 43) return null;
+    const hash = await digest(segredo);
+    const registro = await armazenamento.buscar(hash);
+    if (registro?.escopo !== escopo || !idValido(registro.acessoInterno)
+      || !Number.isSafeInteger(registro.expiraEm) || registro.expiraEm <= instante()
+      || await acessoAtivo(registro.acessoInterno, escopo) !== true
+      || registro.expiraEm <= instante()) return null;
+    return Object.freeze({acessoInterno:registro.acessoInterno,hash});
+
+  }
   return Object.freeze({
     async emitir({acessoInterno, expiraEm} = {}) {
       const t = instante();
@@ -29,16 +42,9 @@ export function criarCredenciaisDeAcesso({armazenamento, acessoAtivo, agora = Da
       if (await armazenamento.inserir(await digest(segredo),{acessoInterno,escopo,expiraEm:limite}) !== true) return null;
       return Object.freeze({credencial:segredo,expiraEm:limite});
     },
+    resolverConcessao,
     async resolver(authorization) {
-      if (typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) return null;
-      const segredo = authorization.slice(7);
-      if (!token.test(segredo) || segredo.length !== 43) return null;
-      const registro = await armazenamento.buscar(await digest(segredo));
-      if (registro?.escopo !== escopo || !idValido(registro.acessoInterno)
-        || !Number.isSafeInteger(registro.expiraEm) || registro.expiraEm <= instante()
-        || await acessoAtivo(registro.acessoInterno, escopo) !== true
-        || registro.expiraEm <= instante()) return null;
-      return registro.acessoInterno;
+      return (await resolverConcessao(authorization))?.acessoInterno ?? null;
     },
     async revogarAcesso(acessoInterno) {
       if (!idValido(acessoInterno)) return false;

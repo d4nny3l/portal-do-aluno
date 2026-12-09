@@ -5,6 +5,11 @@ export const esquemaDeFixture = `
     token TEXT PRIMARY KEY, aluno TEXT NOT NULL, expira INTEGER NOT NULL,
     revogada INTEGER NOT NULL CHECK(revogada IN (0,1))
   ) STRICT;
+  CREATE TABLE concessao_aviso (
+    hash TEXT PRIMARY KEY, token TEXT NOT NULL REFERENCES sessao(token),
+    escopo TEXT NOT NULL CHECK(escopo='avisos-v1'), expira INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX concessao_aviso_por_sessao ON concessao_aviso(token,escopo);
   CREATE TABLE escopo (
     token TEXT NOT NULL, instituicao TEXT NOT NULL, professor TEXT NOT NULL,
     PRIMARY KEY(token,instituicao,professor)
@@ -72,12 +77,15 @@ export function criarLeiturasSqliteDeFixture({db, agora}) {
       throw erro;
     }
   }
-  function acesso(token) {
+  const concessaoAtiva = db.prepare(
+    "SELECT 1 FROM concessao_aviso WHERE hash=? AND token=? AND escopo='avisos-v1' AND expira>?",
+  );
+  function acesso(token, validarConcessao = () => true) {
     function consultar(id) {
       if (!texto(token)) return indisponivel();
       return transacao('leitura', () => {
         const t = agora();
-        if (!inteiro(t) || !sessao.get(token,t)) return indisponivel();
+        if (!inteiro(t) || !validarConcessao(t) || !sessao.get(token,t)) return indisponivel();
         const linhas = id === undefined ? listar.all(token,t,t,t) : [obter.get(token,t,t,t,id)];
         if (!linhas.every(Boolean)) return indisponivel();
         const avisos = linhas.map(a => ({
@@ -95,7 +103,7 @@ export function criarLeiturasSqliteDeFixture({db, agora}) {
         if (!texto(token) || !pedidoValido(pedido)) return indisponivel();
         return transacao('escrita', () => {
           const t = agora();
-          if (!inteiro(t)) return indisponivel();
+          if (!inteiro(t) || !validarConcessao(t)) return indisponivel();
           const a = obter.get(token,t,t,t,pedido.id);
           if (!a) return indisponivel();
           if (a.leitura !== pedido.versaoDeLeitura) return desatualizado();
@@ -109,5 +117,11 @@ export function criarLeiturasSqliteDeFixture({db, agora}) {
       },
     };
   }
-  return Object.freeze({vincularAcessoDeFixture:acesso});
+  return Object.freeze({
+    vincularAcessoDeFixture:token=>acesso(token),
+    vincularConcessaoDeFixture({acessoInterno,hash} = {}) {
+      return acesso(acessoInterno,t=>typeof hash === 'string'
+        && /^[a-f0-9]{64}$/u.test(hash) && Boolean(concessaoAtiva.get(hash,acessoInterno,t)));
+    },
+  });
 }
