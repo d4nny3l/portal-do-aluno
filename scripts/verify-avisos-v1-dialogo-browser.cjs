@@ -9,7 +9,7 @@ const origin = 'http://avisos.fixture';
 const root = resolve(__dirname, '..');
 const assets = new Set([
   '/plataforma/salta-visual/student-notices.css', '/plataforma/salta-visual/InterVariable.woff2',
-  ...['dialogo-aluno.css','dialogo-aluno.mjs','adaptador-aluno.mjs','sessao-aluno.mjs'].map(n => '/plataforma/avisos-v1/' + n),
+  ...['dialogo-aluno.css','dialogo-aluno.mjs','ciclo-de-acesso-aluno.mjs','adaptador-aluno.mjs','sessao-aluno.mjs'].map(n => '/plataforma/avisos-v1/' + n),
 ]);
 const html = `<!doctype html><html lang="pt-BR"><meta charset="utf-8">
 <link rel="stylesheet" href="/plataforma/salta-visual/student-notices.css"><link rel="stylesheet" href="/plataforma/avisos-v1/dialogo-aluno.css">
@@ -37,6 +37,56 @@ sino.addEventListener('click', async () => {
   painel.renderizar();
 });
 </script>`;
+const cicloHtml = `<!doctype html><html lang="pt-BR"><meta charset="utf-8">
+<link rel="stylesheet" href="/plataforma/salta-visual/student-notices.css"><link rel="stylesheet" href="/plataforma/avisos-v1/dialogo-aluno.css">
+<body class="salta7-student"><main><button onclick="window.notas++">Notas</button><div id="raiz"></div></main>
+<script type="module">
+import { criarCicloDeAvisosDoAluno } from '/plataforma/avisos-v1/ciclo-de-acesso-aluno.mjs';
+const ciclo = criarCicloDeAvisosDoAluno(document.querySelector('#raiz'), {prefixo:'ciclo',focoDeRetorno:document.querySelector('button')});
+const lista = nome => ({ok:true,avisos:[{id:7,versaoDeLeitura:'L-'+nome,versaoDoConteudo:'C-'+nome,
+  lido:false,prioridade:'urgente',titulo:'Aviso '+nome,texto:'Mensagem '+nome}]});
+window.notas = 0;
+window.gravacoes = [];
+window.ciclo = {
+  abrir(nome, pausar = false) {
+    return ciclo.iniciarAcessoAutorizado({
+      listar: () => pausar ? new Promise(resolve => { window.liberarLista = () => resolve(lista(nome)); }) : lista(nome),
+      confirmar(pedido) {
+        gravacoes.push([nome, pedido.id, pedido.versaoDeLeitura]);
+        return new Promise(resolve => { window.liberarRecibo = () => resolve({...pedido,ok:true,marked:1}); });
+      },
+    });
+  },
+  sair: ciclo.encerrarAcesso,
+};
+</script>`;
+
+async function verificarCiclo(page) {
+  await page.goto(origin + '/ciclo');
+  await page.waitForFunction(() => window.ciclo);
+  assert.equal(await page.locator('dialog').count(), 0);
+  await page.evaluate(() => { window.listaTardia = ciclo.abrir('antigo', true); });
+  await page.evaluate(() => ciclo.abrir('primeiro'));
+  const modal = page.getByRole('dialog');
+  await modal.getByRole('heading',{name:'Aviso primeiro'}).waitFor();
+  assert.equal(await page.evaluate(async () => { window.liberarLista(); return window.listaTardia; }), 'ignorada');
+  await modal.getByRole('heading',{name:'Aviso primeiro'}).waitFor();
+  await modal.getByRole('button',{name:'Marcar como lido'}).click();
+  await page.waitForFunction(() => window.liberarRecibo);
+  await page.evaluate(() => ciclo.sair());
+  assert.equal(await page.locator('dialog').count(), 0);
+  assert.equal(await page.getByText('Mensagem primeiro').count(), 0);
+  await page.evaluate(() => ciclo.abrir('segundo'));
+  await modal.getByRole('heading',{name:'Aviso segundo'}).waitFor();
+  await page.evaluate(() => window.liberarRecibo());
+  await modal.getByRole('heading',{name:'Aviso segundo'}).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.gravacoes), [['primeiro', 7, 'L-primeiro']]);
+  await modal.getByRole('button',{name:'Fechar'}).click();
+  await page.getByRole('button',{name:'Notas'}).click();
+  assert.equal(await page.evaluate(() => window.notas), 1);
+  assert.deepEqual(await page.evaluate(() => window.gravacoes), [['primeiro', 7, 'L-primeiro']]);
+}
+
 (async () => {
   for (const motor of (process.env.AVISOS_BROWSER_ENGINES || 'chromium').split(',')) {
     const browser = await {chromium, webkit}[motor].launch({headless:true});
@@ -48,6 +98,7 @@ sino.addEventListener('click', async () => {
           await page.route('**/*', route => {
             const u = new URL(route.request().url());
             if (u.origin === origin && u.pathname === '/') return route.fulfill({contentType:'text/html',body:html});
+            if (u.origin === origin && u.pathname === '/ciclo') return route.fulfill({contentType:'text/html',body:cicloHtml});
             if (u.origin === origin && assets.has(u.pathname)) {
               const mime = {css:'text/css',mjs:'text/javascript',woff2:'font/woff2'}[u.pathname.split('.').at(-1)];
               return route.fulfill({contentType:mime,body:readFileSync(root + u.pathname)});
@@ -82,8 +133,9 @@ sino.addEventListener('click', async () => {
           await modal.getByRole('button',{name:'Fechar'}).click();
           await modal.waitFor({state:'hidden'});
           assert.deepEqual(await page.evaluate(()=>window.confirmacoes.map(x=>x.id)),[2,2]);
+          await verificarCiclo(page);
           assert.deepEqual(fora,[]);
-          console.log(motor + ' ' + width + 'px: modal, foco, navegação e confirmação individual.');
+          console.log(motor + ' ' + width + 'px: modal, confirmação individual e isolamento entre acessos.');
         } finally { await page.close(); }
       }
     } finally { await browser.close(); }
