@@ -130,6 +130,32 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
     await c.close();
    }
  });
+ test(engine+' catalog reports incomplete responses and recovers without a reload',async t=>{
+   const browser=await browsers[engine].launch();t.after(()=>browser.close());
+   const stage=await startApp({enabled:true,optIn:true});t.after(()=>stage.close());
+   for(const width of [360,1360]){
+     const {c,p,errors}=await opened(browser,stage,'teacher-b',width);
+     await activate(p);
+     const malformed=route=>route.fulfill({status:200,json:{scope:null}});
+     const api=path=>u=>u.origin===stage.origin&&u.pathname==='/salta-questoes/api/catalog/'+path;
+     await p.route(api('search'),malformed,{times:1});
+     await p.getByLabel('Buscar por palavras',{exact:true}).fill('figura direta');
+     await b(p,'Pesquisar').press('Enter');
+     await p.locator('#qapp-search-status').getByText('Não foi possível pesquisar neste escopo.',{exact:true}).waitFor({timeout:4500});
+     assert.equal(await p.locator('#qapp-results button').count(),0);
+     await b(p,'Pesquisar').press('Enter');
+     const first=p.locator('#qapp-results button').first();await first.waitFor();
+     await p.route(api('item'),malformed,{times:1});await first.press('Enter');
+     const itemStatus=p.locator('#qapp-compatibility');
+     assert.equal(await itemStatus.getAttribute('role'),'status');
+     await itemStatus.getByText('Não foi possível verificar esta revisão.',{exact:true}).waitFor({timeout:4500});
+     assert(await first.evaluate(n=>n===document.activeElement));
+     assert.equal(await p.locator('#qapp-detail img').count(),0);
+     await first.press('Enter');await p.locator('#qapp-detail img').waitFor();
+     assert.deepEqual(errors,[]);
+     await c.close();
+   }
+ });
  test(engine+' cached opt-in kill and grant denial; old response never reopens wrong scope',async t=>{
    const browser=await browsers[engine].launch();t.after(()=>browser.close());
    const stage=await startApp({enabled:true,optIn:true});t.after(()=>stage.close());

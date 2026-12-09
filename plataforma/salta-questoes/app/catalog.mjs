@@ -93,7 +93,8 @@ export function catalog({ui,api,scope,attach,mayAttach,composerV2,onDetail}){
    ui('results').replaceChildren();ui('next').hidden=true;ui('search-status').textContent='Pesquisando…';clearDetail();
    try{
      const r=await api('catalog/search',{params:{...here,limit:5,...(query?{q:query}:{}),...(after?{cursor:after}:{})},signal:find.signal});
-     if(run!==seq||!compare(here,r.scope)||!Array.isArray(r.items))return;
+     if(run!==seq)return;
+     if(!compare(here,r?.scope)||!Array.isArray(r.items))throw Error('catalog_protocol');
      for(const x of r.items){
        if(!kindLabel(x.kind)||typeof x.title!=='string')throw Error('catalog_protocol');
        const li=make('li'),b=make('button',x.title,'qapp-secondary');
@@ -113,8 +114,9 @@ export function catalog({ui,api,scope,attach,mayAttach,composerV2,onDetail}){
    clearDetail();const ticket=itemSeq,controller=new AbortController();read=controller;
    ui('compatibility').textContent='Abrindo revisão fixa…';
    try{
-     const params={...here,id:q.id,revision:q.revision},r=await api('catalog/item',{params,signal:controller.signal}), part=r.item;
-     if(ticket!==itemSeq||!compare(here,r.scope)||part?.id!==q.id||part?.revision!==q.revision||(q.kind&&part?.kind!==q.kind))return;
+     const params={...here,id:q.id,revision:q.revision},r=await api('catalog/item',{params,signal:controller.signal}), part=r?.item;
+     if(ticket!==itemSeq)return;
+     if(!compare(here,r?.scope)||part?.id!==q.id||part?.revision!==q.revision||(q.kind&&part?.kind!==q.kind))throw Error('catalog_protocol');
      const rendered=await renderMedia(part,here,controller.signal,api);
      if(ticket!==itemSeq||!compare(here,scope())||document.hidden){rendered.release();return;}
      release=rendered.release;ui('detail').replaceChildren(rendered.node);
