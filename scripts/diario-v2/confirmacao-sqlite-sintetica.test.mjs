@@ -259,3 +259,31 @@ test('cadastro SQLite → prévia da colagem → confirmação deliberada → re
   assert.equal(depois[4].length, 1);
   assert.equal(depois[5].length, 1);
 });
+
+test('colagem malformada não confirma nem a linha válida; corrigir a lista permite nova confirmação', t => {
+  const f = fixture(t);
+  const colar = linhas => ['Matrícula\tNome do Discente', ...linhas].join('\r\n');
+  const incompleta = f.preparar('incompleta', colar(['0001\tLia Luz', '0002;Rui Reis']));
+  assert.deepEqual(incompleta.linhas.map(linha => linha.estado), ['cabecalho', 'sugestao', 'invalido']);
+  assert.equal(incompleta.listaAptaParaAnalisarAusencias, false);
+  assert.deepEqual(incompleta.ausentesDaLista, []);
+  const antesDaRecusa = f.estado();
+  assert.deepEqual(f.confirmar(escolhas('incompleta', [[2, 'x']])), { estado: 'revisao-necessaria' });
+  f.reabrir();
+  assert.deepEqual(f.estado(), antesDaRecusa);
+
+  const corrigida = f.preparar('corrigida', colar(['0001\tLia Luz', '0002\tRui Reis']));
+  assert.deepEqual(corrigida.linhas.map(linha => linha.estado), ['cabecalho', 'sugestao', 'sugestao']);
+  const antesDaConfirmacao = f.estado();
+  const pedido = escolhas('corrigida', [[2, 'x'], [3, 'y']]);
+  assert.deepEqual(f.confirmar(pedido), { estado: 'confirmado', alteracoes: 2 });
+  f.reabrir();
+  const depois = f.estado();
+  assert.deepEqual(depois[0], antesDaConfirmacao[0].map(pessoa => pessoa.instituicao === 'i'
+    ? { ...pessoa, nome: { x: 'Lia Luz', y: 'Rui Reis' }[pessoa.id] ?? pessoa.nome } : pessoa));
+  for (const i of [1, 2, 6, 7]) assert.deepEqual(depois[i], antesDaConfirmacao[i]);
+  assert.deepEqual(depois[4].map(h => [h.snapshot, h.estudante]), [['corrigida', 'x'], ['corrigida', 'y']]);
+  assert.deepEqual(depois[5].map(r => [r.snapshot, r.alteracoes]), [['corrigida', 2]]);
+  assert.deepEqual(f.confirmar(pedido), { estado: 'confirmado', alteracoes: 2 });
+  assert.deepEqual(f.estado(), depois);
+});
