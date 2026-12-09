@@ -55,6 +55,20 @@ const pedidoValido = p => p && typeof p === 'object' && Object.keys(p).length ==
   && campos.every(c => Object.hasOwn(p,c)) && inteiro(p.id) && p.id > 0
   && texto(p.versaoDeLeitura) && texto(p.versaoDoConteudo);
 
+// Compartilhado pelo contrato e navegador, sempre com SQLite descartável.
+export function criarArmazenamentoDeConcessoesDeFixture(db) {
+  const inserir = db.prepare('INSERT INTO concessao_aviso VALUES (?,?,?,?) ON CONFLICT(hash) DO NOTHING');
+  const buscar = db.prepare('SELECT token AS acessoInterno, escopo, expira AS expiraEm FROM concessao_aviso WHERE hash=?');
+  const excluir = db.prepare('DELETE FROM concessao_aviso WHERE token=? AND escopo=?');
+  const sessao = db.prepare(sessaoValida);
+  return Object.freeze({
+    inserir:(hash,r)=>inserir.run(hash,r.acessoInterno,r.escopo,r.expiraEm).changes === 1,
+    buscar:hash=>buscar.get(hash),
+    excluirDoAcesso:(id,escopo)=>excluir.run(id,escopo).changes > 0,
+    acessoAtivo:(id,t)=>Boolean(sessao.get(id,t)),
+  });
+}
+
 export function criarLeiturasSqliteDeFixture({db, agora}) {
   const sessao = db.prepare(sessaoValida);
   const listar = db.prepare(`${visiveis} ORDER BY a.id`);

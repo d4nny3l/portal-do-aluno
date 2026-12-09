@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
 import {criarCredenciaisDeAcesso} from '../../avisos-service/credenciais-de-acesso.mjs';
-import {criarLeiturasSqliteDeFixture,esquemaDeFixture} from '../../avisos-service/leituras-sqlite-sinteticas.mjs';
+import {criarLeiturasSqliteDeFixture,esquemaDeFixture,criarArmazenamentoDeConcessoesDeFixture} from '../../avisos-service/leituras-sqlite-sinteticas.mjs';
 import {criarHttpDeAvisosDeFixture} from '../../avisos-service/http-sintetico.mjs';
 
 async function montar(t) {
@@ -14,15 +14,8 @@ async function montar(t) {
     + "INSERT INTO destino VALUES (1,'a'),(1,'b');");
   let instante = 100;
   const agora = ()=>instante;
-  const c = criarCredenciaisDeAcesso({agora,
-    acessoAtivo:id=>Boolean(db.prepare('SELECT 1 FROM sessao WHERE token=? AND revogada=0 AND expira>?').get(id,agora())),
-    armazenamento:{
-      inserir:(hash,r)=>db.prepare('INSERT INTO concessao_aviso VALUES (?,?,?,?)')
-        .run(hash,r.acessoInterno,r.escopo,r.expiraEm).changes === 1,
-      buscar:hash=>db.prepare('SELECT token AS acessoInterno, escopo, expira AS expiraEm FROM concessao_aviso WHERE hash=?').get(hash),
-      excluirDoAcesso:(id,escopo)=>db.prepare('DELETE FROM concessao_aviso WHERE token=? AND escopo=?').run(id,escopo).changes > 0,
-    },
-  });
+  const armazenamento = criarArmazenamentoDeConcessoesDeFixture(db);
+  const c = criarCredenciaisDeAcesso({agora,armazenamento,acessoAtivo:id=>armazenamento.acessoAtivo(id,agora())});
   const leituras = criarLeiturasSqliteDeFixture({db,agora});
   const a = await c.emitir({acessoInterno:'A',expiraEm:200});
   const b = await c.emitir({acessoInterno:'B',expiraEm:200});

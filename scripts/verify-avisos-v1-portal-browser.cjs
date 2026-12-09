@@ -44,7 +44,8 @@ async function expectReciboQuandoSolicitado(obter) {
 }
 const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
 (async () => {
-  const { criarLeiturasSqliteDeFixture, esquemaDeFixture } = await import('../avisos-service/leituras-sqlite-sinteticas.mjs');
+  const { criarLeiturasSqliteDeFixture, esquemaDeFixture, criarArmazenamentoDeConcessoesDeFixture } = await import('../avisos-service/leituras-sqlite-sinteticas.mjs');
+  const { criarCredenciaisDeAcesso } = await import('../avisos-service/credenciais-de-acesso.mjs');
   const { criarHttpDeAvisosDeFixture } = await import('../avisos-service/http-sintetico.mjs');
   for (const engine of (process.env.AVISOS_BROWSER_ENGINES || 'chromium').split(',')) {
     const browser = await {chromium, webkit}[engine].launch({headless:true});
@@ -66,10 +67,14 @@ const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
         const servico = criarLeiturasSqliteDeFixture({db,agora:()=>100});
         const recibos = () => db.prepare('SELECT aluno,id,leitura FROM recibo ORDER BY aluno,id')
           .all().map(row => [row.aluno,row.id,row.leitura]);
-        const chavesDeFixture = new Map([['Bearer '+'A'.repeat(43),'A'],['Bearer '+'B'.repeat(43),'B']]);
-        const httpFixture = criarHttpDeAvisosDeFixture(request => {
-          const token = chavesDeFixture.get(request.headers.get('Authorization'));
-          return token ? servico.vincularAcessoDeFixture(token) : null;
+        const armazenamento = criarArmazenamentoDeConcessoesDeFixture(db);
+        const credenciais = criarCredenciaisDeAcesso({
+          agora:()=>100,armazenamento,acessoAtivo:id=>armazenamento.acessoAtivo(id,100),
+        });
+        const emissoes = [];
+        const httpFixture = criarHttpDeAvisosDeFixture(async request => {
+          const concessao = await credenciais.resolverConcessao(request.headers.get('Authorization'));
+          return concessao ? servico.vincularConcessaoDeFixture(concessao) : null;
         });
         const confirmacoes = [];
         let liberarRecibo;
@@ -84,12 +89,7 @@ const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
               if (u.origin !== 'https://salta-stats.dannyel-moises.workers.dev') return originalFetch(url, opts);
               const data = (x, status = 200) => Promise.resolve(new Response(JSON.stringify(x), {status}));
               window.requisicoesFixture.push(u.pathname);
-              if (u.pathname === '/public/student-lookup') {
-                const {codigo} = JSON.parse(opts.body);
-                if (codigo === 'INVALIDO') return data({},404);
-                return data({nome:codigo === 'A' ? 'Ana' : 'Beto',turma:'Turma fictícia',bimestre1_media:7,
-                  autorizacaoFixture:codigo.repeat(43)});
-              }
+              if (u.pathname === '/public/student-lookup') return originalFetch('/fixture/consulta',opts);
               if (u.pathname === '/public/grade-rule') return data({rede:'DF',mediaMinima:5});
               if (u.pathname === '/comms/student') return data({announcements:[]});
               throw new Error('Rota fora do ensaio: ' + u.pathname);
@@ -102,10 +102,21 @@ const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
           await page.route('**/*', async route => {
             const u = new URL(route.request().url());
             if (u.origin === portal && pages.includes(u.pathname)) return route.fulfill({contentType:'text/html',body:testHtml});
+            if (u.origin === portal && u.pathname === '/fixture/consulta') {
+              const {codigo} = route.request().postDataJSON();
+              if (codigo !== 'A' && codigo !== 'B') return route.fulfill({status:404,json:{}});
+              const emissao = await credenciais.emitir({acessoInterno:codigo,expiraEm:200});
+              assert.ok(emissao);
+              emissoes.push(codigo);
+              return route.fulfill({status:200,headers:{'Cache-Control':'private, no-store'},json:{
+                nome:nomeFicticio(codigo),turma:'Turma fictícia',bimestre1_media:7,
+                autorizacaoFixture:emissao.credencial,
+              }});
+            }
             if (u.origin === portal && u.pathname === '/fixture/avisos') {
               const req = route.request();
               const headers = await req.allHeaders();
-              const token = chavesDeFixture.get(headers.authorization);
+              const token = await credenciais.resolver(headers.authorization);
               const resposta = await httpFixture(new Request(req.url(),{
                 method:req.method(),headers,body:req.postData() || undefined,
               }));
@@ -141,6 +152,7 @@ const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
           await consultar.click();
           await page.getByText('Código não encontrado.',{exact:false}).waitFor();
           assert.equal(await page.locator('dialog').count(),0);
+          assert.deepEqual(emissoes,[]);
           await abrir('A');
           await modal.getByRole('button',{name:'Fechar'}).click();
           await page.locator('#bimestreTabs button').nth(1).click();
@@ -161,6 +173,8 @@ const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
           await modal.getByRole('heading',{name:'Aviso de B'}).waitFor();
           assert.deepEqual(confirmacoes,[['A',{id:1,versaoDeLeitura:'L-A',versaoDoConteudo:'C-A'}]]);
           assert.deepEqual(recibos(),[['a',1,'L-A']]);
+          assert.deepEqual(emissoes,['A','A','B']);
+          assert.equal(db.prepare('SELECT COUNT(DISTINCT hash) AS total FROM concessao_aviso').get().total,3);
           assert.ok(!(await page.evaluate(() => window.requisicoesFixture)).includes('/comms/student/read'));
           assert.ok(includes.includes('/plataforma/salta-visual/student-notices.css'));
           assert.deepEqual(errors, []);

@@ -32,3 +32,9 @@ transação do recibo. O teste invalida o acesso entre resolver a credencial
 e iniciar a operação: a expiração e a revogação impedem a gravação. A
 implementação remota precisará comprovar a mesma propriedade na persistência
 que for adotada; este esquema não é uma migração D1.
+
+O fluxo da Área do Aluno em Chromium/WebKit usa esse emissor e as concessões
+persistidas para os próprios cenários do navegador. Consulta fictícia inválida
+não emite acesso. No ensaio, ficha, notas e recibo continuam isolados entre
+estudantes. A validação de código/Turnstile e a origem do acesso permanecem
+simuladas; nenhuma rota publicada foi ligada.
