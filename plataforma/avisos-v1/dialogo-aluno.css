@@ -1,0 +1,39 @@
+/* Recorte isolado: usa os tokens de DESIGN-SALTA-07 no portal do aluno. */
+.salta7-student .aviso-v1-dialogo {
+  box-sizing: border-box;
+  width: min(540px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  padding: clamp(16px, 4vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--page);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+.salta7-student .aviso-v1-dialogo::backdrop { background: #17324d88; }
+.salta7-student .aviso-v1-dialogo h2 { margin: 4px 0; font-size: 1.25rem; }
+.salta7-student .aviso-v1-progresso, .salta7-student .aviso-v1-meta { color: var(--muted); margin: 0; }
+.salta7-student .aviso-v1-texto { white-space: pre-wrap; }
+.salta7-student .aviso-v1-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.salta7-student .aviso-v1-acoes button {
+  padding: 8px 12px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: var(--small-radius);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  background: var(--accent-soft);
+}
+.salta7-student .aviso-v1-acoes .aviso-v1-principal {
+  color: var(--surface);
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.salta7-student .aviso-v1-acoes button:disabled { opacity: .55; }
+.salta7-student .aviso-v1-dialogo :focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
