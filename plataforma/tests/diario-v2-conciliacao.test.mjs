@@ -188,3 +188,25 @@ test('cabeçalho de três colunas não aceita transformar chamada em matrícula 
   assert.equal(r.listaAptaParaAnalisarAusencias, false);
   assert.deepEqual(r.ausentesDaLista, []);
 });
+
+
+test('cabeçalho de chamada com vírgula ou ponto e vírgula não muda posição para matrícula', () => {
+  for (const separador of [';', ',']) {
+    const cadastro = [aluno('a', 'Lia Luz'), aluno('b', 'Joana Sá', { matricula: '0005' })];
+    const duas = previa(cadastro, ['Chamada' + separador + 'Nome', '0005\tLia Luz'].join('\n'));
+    assert.deepEqual(duas.linhas.map(l => l.estado), ['cabecalho', 'sugestao']);
+    assert.equal(duas.linhas[1].chamada, '0005');
+    assert.equal(duas.linhas[1].matricula, null);
+
+    const tres = previa(cadastro, [
+      ['Chamada', 'Matrícula', 'Nome'].join(separador),
+      '0005\tLia Luz',
+      '0006\t0011\tJoana Sá'
+    ].join('\n'));
+    assert.deepEqual(tres.linhas.map(l => l.estado), ['cabecalho', 'invalido', 'sugestao']);
+    assert.equal(tres.linhas[1].matricula, null);
+    assert.ok(tres.linhas[1].motivos.includes('colunas-invalidas'));
+    assert.equal(tres.listaAptaParaAnalisarAusencias, false);
+    assert.deepEqual(tres.ausentesDaLista, []);
+  }
+});

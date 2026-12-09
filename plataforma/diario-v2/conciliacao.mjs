@@ -56,8 +56,10 @@ function rotuloEstrutural(value) {
   return tituloNome.has(chave) || tituloMatricula.has(chave) || tituloChamada.has(chave);
 }
 
+const colunasDoCabecalho = linha => linha.split(/[\t;,]/u).map(chaveRotulo);
+
 function eCabecalho(linha) {
-  const colunas = linha.split(/[\t;,]/u).map(chaveRotulo);
+  const colunas = colunasDoCabecalho(linha);
   const [a, b, c] = colunas;
   if (colunas.length === 1) return tituloNome.has(a);
   if (colunas.length === 2) return (tituloMatricula.has(a) || tituloChamada.has(a)) && tituloNome.has(b);
@@ -81,12 +83,14 @@ export function lerListaOficial(colagem) {
   const significativas = linhas.filter(raw => raw.trim() !== '');
   const primeiraLinha = significativas[0] ?? '';
   const temCabecalho = eCabecalho(primeiraLinha);
-  const rotulosTabulados = primeiraLinha.split('\t').map(chaveRotulo);
-  const chamadaENome = temCabecalho && rotulosTabulados.length === 2 &&
-    tituloChamada.has(rotulosTabulados[0]) && tituloNome.has(rotulosTabulados[1]);
-  const chamadaMatriculaENome = temCabecalho && rotulosTabulados.length === 3 &&
-    tituloChamada.has(rotulosTabulados[0]) && tituloMatricula.has(rotulosTabulados[1]) &&
-    tituloNome.has(rotulosTabulados[2]);
+  // Rótulos reconhecidos mantêm o significado mesmo quando a origem mistura
+  // separadores. Os dados, por sua vez, continuam aceitos apenas com tabulação.
+  const rotulos = colunasDoCabecalho(primeiraLinha);
+  const chamadaENome = temCabecalho && rotulos.length === 2 &&
+    tituloChamada.has(rotulos[0]) && tituloNome.has(rotulos[1]);
+  const chamadaMatriculaENome = temCabecalho && rotulos.length === 3 &&
+    tituloChamada.has(rotulos[0]) && tituloMatricula.has(rotulos[1]) &&
+    tituloNome.has(rotulos[2]);
   if (significativas.length - Number(temCabecalho) > limiteRegistros) {
     throw new RangeError('A colagem excede o limite de 500 registros para a prévia.');
   }
