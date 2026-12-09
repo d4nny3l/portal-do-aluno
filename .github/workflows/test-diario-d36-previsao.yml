@@ -5,6 +5,8 @@ on:
     paths:
       - 'plataforma/diario-v2/**'
       - 'plataforma/diario-teste.html'
+      - 'auth-worker/worker.js'
+      - 'assessments-lab/package-lock.json'
       - 'plataforma/salta-visual/**'
       - 'scripts/verify-diario-d36-sqlite-browser.cjs'
       - 'plataforma/tests/diario-v2-conciliacao.test.mjs'
@@ -52,3 +54,18 @@ jobs:
         env:
           D36_BROWSER_ENGINES: chromium,webkit
         run: node scripts/verify-diario-d36-sqlite-browser.cjs
+
+  diario-d36-auth-d1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Instalar dependências com lockfile existente
+        run: npm ci --prefix assessments-lab
+      - name: Conferir autorização e encerramento de sessão em workerd/D1 local
+        run: node scripts/diario-v2/verify-auth-d1-local.mjs

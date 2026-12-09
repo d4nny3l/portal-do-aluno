@@ -4,8 +4,8 @@ Prova local e sintética, independente de produção e não ligada ao Worker ou 
 
 ## Fronteira de autoridade
 
-1. A futura infraestrutura do servidor autentica o pedido em linha, obtém uma conta docente e uma referência **não secreta** do contexto da sessão. A porta `sessaoVerificada` é interna e não é populada de URL, formulário, corpo ou cabeçalhos do cliente. O pedido externo pode informar apenas o destino, instituição e turma. A referência de contexto não é credencial de autenticação.
-2. Um único `SELECT` com parâmetros vinculados verifica sessão não revogada e dentro da validade, turma ativa e permissão docente explícita para conta/instituição/turma/ação. No mesmo snapshot, lê vínculos ativos e junta o estudante pela mesma instituição. Matrícula externa só é projetada quando há uma concessão explícita adicional; nunca é chave interna. Nenhuma posição, histórico, nota, presença ou código SALTA é retornado. Não se inicializa esquema, grava auditoria ou atualiza sessão como efeito da leitura.
+1. A futura infraestrutura do servidor autentica o pedido em linha, obtém uma conta docente e uma referência **não secreta** do contexto da sessão. A porta `sessaoVerificada` é interna e não é populada de URL, formulário, corpo ou cabeçalhos do cliente. O pedido externo pode indicar o destino, sem conceder acesso a espaço, instituição, turma ou componente. A referência de contexto não é credencial de autenticação.
+2. Um único `SELECT` com parâmetros vinculados verifica sessão não revogada e dentro da validade, turma ativa e permissão docente explícita para conta/espaço/instituição/turma/componente/ação. No mesmo snapshot, lê vínculos ativos e junta o estudante pela mesma instituição. Matrícula externa só é projetada quando há uma concessão explícita adicional; nunca é chave interna. Nenhuma posição, histórico, nota, presença ou código SALTA é retornado. Não se inicializa esquema, grava auditoria ou atualiza sessão como efeito da leitura.
 3. Uma turma vazia **autorizada** possui revisão e envelope válido. Negação, ausência, falha ou lote inconsistente retornam a mesma resposta indisponível, sem nomes, detalhes internos ou indicação da existência da turma. Não há promessa de igualdade de latência. A revisão opaca pertence ao estado de origem, não é criada pelo navegador. A leitura é de no máximo 501 linhas para detectar o limite de 500 sem devolver uma lista truncada.
 4. O consumidor já existente valida o envelope no contexto atual e invalida resposta tardia por geração. Ele não autentica nem concede acesso. Este ensaio não transcreve, confirma ou grava conciliações e não altera identidades.
 
@@ -23,3 +23,9 @@ node --test scripts/diario-v2/roster-leitura-sintetica.test.mjs plataforma/tests
 ```
 
 Os testes criam dados fictícios em arquivo temporário, fecham o gravador e usam SQLite aberto com `readOnly: true`. Ao final, comparam o arquivo byte a byte. Nenhuma API ou banco externo participa.
+
+
+## Ensaio de integração Auth/D1 local
+
+`npm ci --prefix assessments-lab` e `node scripts/diario-v2/verify-auth-d1-local.mjs`.
+O mesmo cadastro fictício usado nos testes Node é lido em workerd/D1 descartável, sem credenciais nem recursos remotos. O Auth existente verifica e encerra uma sessão sintética criada pelo próprio teste no armazenamento local de sessões. Sem sessão, após logout ou sem concessão, a lista fica indisponível; a leitura autorizada não modifica cadastro nem devolve matrícula sem concessão adicional. Não é teste de login/Turnstile, implementação de vínculo produtivo, gravação acadêmica ou autorização de publicação.
