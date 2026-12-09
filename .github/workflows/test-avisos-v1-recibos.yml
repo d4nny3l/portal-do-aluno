@@ -7,6 +7,9 @@ on:
       - 'plataforma/avisos-v1/**'
       - 'plataforma/salta-visual/student-notices.css'
       - 'scripts/verify-avisos-v1-*-browser.cjs'
+      - 'scripts/verify-avisos-v1-lookup-worker.mjs'
+      - 'stats-worker/worker.js'
+      - 'assessments-lab/package-lock.json'
       - 'index.html'
       - 'preview-aluno.html'
       - 'plataforma/tests/avisos-v1-*.test.mjs'
@@ -51,3 +54,18 @@ jobs:
         run: |
           node scripts/verify-avisos-v1-dialogo-browser.cjs
           node scripts/verify-avisos-v1-portal-browser.cjs
+
+  avisos-v1-worker-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Instalar o runtime local a partir do lockfile existente
+        run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+      - name: Testar a consulta nativa de ficha no Workerd sem rede externa
+        run: node scripts/verify-avisos-v1-lookup-worker.mjs

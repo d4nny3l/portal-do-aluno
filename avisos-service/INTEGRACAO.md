@@ -38,3 +38,14 @@ persistidas para os próprios cenários do navegador. Consulta fictícia inváli
 não emite acesso. No ensaio, ficha, notas e recibo continuam isolados entre
 estudantes. A validação de código/Turnstile e a origem do acesso permanecem
 simuladas; nenhuma rota publicada foi ligada.
+
+A consulta de ficha do `stats-worker/worker.js` também foi executada com
+Workerd e D1 local (`scripts/verify-avisos-v1-lookup-worker.mjs`). Somente a
+cópia em memória recebe a conexão candidata no retorno bem-sucedido.
+Turnstile e emissor são bindings descartáveis, sem chamadas externas e sem
+segredos reais. Duas fichas válidas renderam dois registros de acesso;
+formato inválido, verificação negada, ação incorreta, código ausente e ficha
+incompleta não acionaram o emissor. Indisponibilidade do emissor preserva a
+resposta de notas. O próximo passo é substituir o emissor de teste por uma
+autoridade interna versionada em laboratório; o código escolar retornado
+não é, por si só, uma sessão. Este passo não modifica o Worker versionado.
