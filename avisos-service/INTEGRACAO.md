@@ -1,0 +1,20 @@
+# Avisos V1: o que falta ligar
+
+Os ensaios do PR #229 usam as duas entradas da Área do Aluno com dados fictícios,
+um limite HTTP de teste e SQLite descartável. O roteiro chama pontos de ligação
+somente dentro do HTML interceptado. Não há rota de produção nova nem alteração
+no Worker, no banco remoto ou nas páginas publicadas.
+
+| Ponto | Decisão para a integração |
+| --- | --- |
+| Acesso | A consulta de ficha atualmente verifica código e Turnstile, mas não devolve uma sessão de Avisos vinculada à ficha. O serviço real deve receber contexto emitido e validado pelo servidor, com expiração e invalidação; não pode aceitar cabeçalho de fixture ou identidade declarada pelo cliente. |
+| Lista e reconciliação | Não chamar o GET legado para abrir o diálogo nem para reconciliar recibo: ele grava no contador de acessos e não entrega as versões e prioridades esperadas. A nova lista deve ser autorizada, sem escrita, sem cache compartilhado e limitada ao contexto do aluno. |
+| Confirmação | A gravação unitária exige clique explícito e autorização no instante da escrita. A operação deve conferir ocorrência e versões, preservar histórico e não criar recibos duplicados. Não converter a resposta agregada do POST legado em recibo V1. |
+| Portal e retorno | Somente depois de comprovar o serviço real em ambiente isolado, ligar os pontos de consulta válida e troca de ficha, sem alterar o visual aprovado. Falha de Avisos não bloqueia a ficha. Rollback desativa a integração sem apagar recibos nem reverter notas. |
+
+O checkout da main já mostra o registro de acesso no lookup de ficha **e** na
+lista legada; o ensaio não invoca serviços reais e não afirma como os contadores
+publicados se comportam. Qualquer correção na métrica é escopo separado.
+Antes de acoplar rotas produtivas: revisar autorização e concorrência, CI e
+auditorias técnica e visual no mesmo candidato, e confirmar permissão específica
+para qualquer etapa de Worker/D1.

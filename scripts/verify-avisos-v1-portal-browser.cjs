@@ -46,6 +46,7 @@ async function expectReciboQuandoSolicitado(obter) {
 const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
 (async () => {
   const { criarLeiturasSqliteDeFixture, esquemaDeFixture } = await import('../avisos-service/leituras-sqlite-sinteticas.mjs');
+  const { criarHttpDeAvisosDeFixture } = await import('../avisos-service/http-sintetico.mjs');
   for (const engine of (process.env.AVISOS_BROWSER_ENGINES || 'chromium').split(',')) {
     const browser = await {chromium, webkit}[engine].launch({headless:true});
     try {
@@ -66,6 +67,10 @@ const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
         const servico = criarLeiturasSqliteDeFixture({db,agora:()=>100});
         const recibos = () => db.prepare('SELECT aluno,id,leitura FROM recibo ORDER BY aluno,id')
           .all().map(row => [row.aluno,row.id,row.leitura]);
+        const httpFixture = criarHttpDeAvisosDeFixture(request => {
+          const token = request.headers.get('X-Fixture-Sessao');
+          return token === 'A' || token === 'B' ? servico.vincularAcessoDeFixture(token) : null;
+        });
         const confirmacoes = [];
         let liberarRecibo;
 
@@ -102,23 +107,22 @@ const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
               })).json(),
             };
           });
-          await page.route('**/*', route => {
+          await page.route('**/*', async route => {
             const u = new URL(route.request().url());
             if (u.origin === portal && pages.includes(u.pathname)) return route.fulfill({contentType:'text/html',body:testHtml});
             if (u.origin === portal && u.pathname === '/fixture/avisos') {
               const req = route.request();
               const token = req.headers()['x-fixture-sessao'];
-              const acesso = servico.vincularAcessoDeFixture(token);
-              if (req.method() === 'GET') return route.fulfill({json:acesso.listar()});
-              if (req.method() === 'POST') {
-                const pedido = req.postDataJSON();
-                confirmacoes.push([token,pedido]);
-                const resposta = acesso.confirmar(pedido);
-                // Este atraso é só no transporte: a escrita de teste já foi feita.
-                return new Promise(resolve => { liberarRecibo = async () => {
-                  try { await route.fulfill({json:resposta}); } finally { resolve(); }
-                }; });
-              }
+              const resposta = await httpFixture(new Request(req.url(),{
+                method:req.method(),headers:req.headers(),body:req.postData() || undefined,
+              }));
+              const envio = {status:resposta.status,headers:Object.fromEntries(resposta.headers),body:await resposta.text()};
+              if (req.method() !== 'POST') return route.fulfill(envio);
+              confirmacoes.push([token,req.postDataJSON()]);
+              // Este atraso é só no transporte: a escrita de teste já foi feita.
+              return new Promise(resolve => { liberarRecibo = async () => {
+                try { await route.fulfill(envio); } finally { resolve(); }
+              }; });
             }
             if (u.origin === portal && assets.has(u.pathname)) {
               includes.push(u.pathname);
