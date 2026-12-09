@@ -168,3 +168,23 @@ test('em chamada tabulada, campo não numérico ou formato misturado invalida a 
   assert.equal(registro.matricula, 'AB-123');
   assert.equal(registro.chamada, null);
 });
+
+test('cabeçalho de três colunas não aceita transformar chamada em matrícula quando falta uma coluna', () => {
+  const r = previa([aluno('a', 'Lia Luz'), aluno('b', 'Rui Reis')], [
+    'Nº de chamada\tMatrícula\tNome do Discente',
+    '01\t0005\tLia Luz',
+    '02\t\tRui Reis',
+    '03\tBia Melo',
+    'Nina Sá',
+  ].join('\r\n'));
+  assert.deepEqual(r.linhas.map(l => [l.estado, l.chamada, l.matricula]), [
+    ['cabecalho', null, null],
+    ['sugestao', '01', '0005'],
+    ['sugestao', '02', null],
+    ['invalido', null, null],
+    ['invalido', null, null],
+  ]);
+  assert.ok(r.linhas.slice(3).every(l => l.motivos.includes('colunas-invalidas')));
+  assert.equal(r.listaAptaParaAnalisarAusencias, false);
+  assert.deepEqual(r.ausentesDaLista, []);
+});

@@ -84,6 +84,9 @@ export function lerListaOficial(colagem) {
   const rotulosTabulados = primeiraLinha.split('\t').map(chaveRotulo);
   const chamadaENome = temCabecalho && rotulosTabulados.length === 2 &&
     tituloChamada.has(rotulosTabulados[0]) && tituloNome.has(rotulosTabulados[1]);
+  const chamadaMatriculaENome = temCabecalho && rotulosTabulados.length === 3 &&
+    tituloChamada.has(rotulosTabulados[0]) && tituloMatricula.has(rotulosTabulados[1]) &&
+    tituloNome.has(rotulosTabulados[2]);
   if (significativas.length - Number(temCabecalho) > limiteRegistros) {
     throw new RangeError('A colagem excede o limite de 500 registros para a prévia.');
   }
@@ -109,6 +112,9 @@ export function lerListaOficial(colagem) {
         [{ linha, nome: colunas[1], matricula: null, chamada: colunas[0] }] :
         [{ ...base, erro: 'colunas-invalidas' }];
     }
+    // Se a colagem declara três colunas, uma linha que perde a tabulação
+    // não pode transformar número de chamada em matrícula.
+    if (chamadaMatriculaENome && colunas.length !== 3) return [{ ...base, erro: 'colunas-invalidas' }];
     if (colunas.length === 2 && colunas[0] && nomeValido(colunas[1])) {
       return [{ linha, nome: colunas[1], matricula: colunas[0], chamada: null }];
     }
