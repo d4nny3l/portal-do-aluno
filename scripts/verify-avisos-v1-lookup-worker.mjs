@@ -9,6 +9,7 @@ const require = createRequire(process.env.AVISOS_WORKER_DEPS
 const {Miniflare,convertV4MiniflareOptions} = require('miniflare');
 const stats = readFileSync(process.env.AVISOS_STATS_SOURCE
   ?? new URL('../stats-worker/worker.js',import.meta.url),'utf8');
+const lerModulo = nome => readFileSync(new URL('../avisos-service/'+nome,import.meta.url),'utf8');
 const retorno = 'return json({ ...student, ...turmaRulePayload(student.turma, config) }, request);';
 assert.equal(stats.split(retorno).length,2);
 const candidato = "import { anexarAcessoDeAvisos } from './avisos.mjs';\n" + stats.replace(retorno,
@@ -34,13 +35,27 @@ const mf = new Miniflare({...convertV4MiniflareOptions({host:'127.0.0.1',port:0,
     }}
   `)]},
   {name:'emissor-local',compatibilityDate:'2026-11-04',modules:[module('emissor.mjs',`
+    import {criarCredenciaisDeAcesso} from './credenciais.mjs';
+    import {criarConcessoesD1DeLaboratorio} from './concessoes.mjs';
     export default {async fetch(req,env) {
+      const agora=()=>100;
+      const armazenamento=criarConcessoesD1DeLaboratorio(env.DB,agora);
+      const emissor=criarCredenciaisDeAcesso({armazenamento,acessoAtivo:armazenamento.acessoAtivo,agora});
+      if (new URL(req.url).pathname==='/resolver-ensaio') {
+        const acesso=await emissor.resolver(req.headers.get('Authorization'));
+        return Response.json({acesso},{status:acesso ? 200 : 401});
+      }
       const {referenciaInterna}=await req.json();
       await env.DB.prepare('INSERT INTO tentativas VALUES (?)').bind(referenciaInterna).run();
       if (referenciaInterna==='2026FALH') return new Response(null,{status:503});
-      return Response.json({credencial:'x'.repeat(43),expiraEm:500,naoVazar:'interno'});
+      const ficha=await env.DB.prepare('SELECT acesso_id,vence FROM av_fichas WHERE referencia=? AND ativo=1')
+        .bind(referenciaInterna).first();
+      if (!ficha) return new Response(null,{status:403});
+      const emissao=await emissor.emitir({acessoInterno:ficha.acesso_id,expiraEm:ficha.vence});
+      return emissao ? Response.json(emissao) : new Response(null,{status:403});
     }}
-  `)],d1Databases:{DB:'somente-sintetico'}},
+  `),module('credenciais.mjs',lerModulo('credenciais-de-acesso.mjs')),
+    module('concessoes.mjs',lerModulo('concessoes-d1-laboratorio.mjs'))],d1Databases:{DB:'somente-sintetico'}},
 ]}),enableDevRegistry:false});
 
 try {
@@ -50,7 +65,10 @@ try {
   await db.batch([
     db.prepare('CREATE TABLE alunos(codigo TEXT PRIMARY KEY,nome TEXT,turma TEXT,ultima_atualizacao TEXT,'+campos+')'),
     db.prepare('CREATE TABLE tentativas(referencia TEXT NOT NULL)'),
-    db.prepare("INSERT INTO alunos(codigo,nome,turma,bimestre1_media) VALUES ('2026REAL','Pessoa sintética','1A','7'),('2026INCO','','1A',NULL),('2026FALH','Outra ficha','1A','8')"),
+    db.prepare('CREATE TABLE av_fichas(referencia TEXT PRIMARY KEY, acesso_id TEXT UNIQUE NOT NULL, ativo INTEGER NOT NULL, vence INTEGER NOT NULL)'),
+    db.prepare('CREATE TABLE av_concessoes(hash TEXT PRIMARY KEY, acesso_id TEXT NOT NULL REFERENCES av_fichas(acesso_id), escopo TEXT NOT NULL, vence INTEGER NOT NULL)'),
+    db.prepare("INSERT INTO av_fichas VALUES ('2026REAL','ficha-local:1',1,500),('2026NOGR','ficha-revogada:1',0,500)"),
+    db.prepare("INSERT INTO alunos(codigo,nome,turma,bimestre1_media) VALUES ('2026REAL','Pessoa sintética','1A','7'),('2026INCO','','1A',NULL),('2026FALH','Outra ficha','1A','8'),('2026NOGR','Ficha sem autorização','1A','9')"),
   ]);
   const consultar=(codigo,turnstileToken)=>mf.dispatchFetch('http://127.0.0.1/public/student-lookup',{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({codigo,turnstileToken}),
@@ -67,13 +85,32 @@ try {
   assert.equal(sucesso.headers.get('Cache-Control'),'no-store');
   const ficha=await sucesso.json();
   assert.equal(ficha.bimestre1_media,'7');
-  assert.deepEqual(ficha.avisosAcesso,{credencial:'x'.repeat(43),expiraEm:500});
+  assert.deepEqual(Object.keys(ficha.avisosAcesso).sort(),['credencial','expiraEm']);
+  assert.match(ficha.avisosAcesso.credencial,/^[A-Za-z0-9_-]{43}$/u);
+  assert.equal(ficha.avisosAcesso.expiraEm,500);
+  const registro=await db.prepare('SELECT hash,acesso_id FROM av_concessoes').first();
+  assert.match(registro.hash,/^[a-f0-9]{64}$/u);
+  assert.notEqual(registro.hash,ficha.avisosAcesso.credencial);
+  assert.equal(registro.acesso_id,'ficha-local:1');
+  const emissor=await mf.getWorker('emissor-local');
+  const resolver=()=>emissor.fetch('https://emissor.invalid/resolver-ensaio',{
+    headers:{Authorization:'Bearer '+ficha.avisosAcesso.credencial},
+  });
+  assert.equal((await (await resolver()).json()).acesso,'ficha-local:1');
+  await db.prepare("UPDATE av_fichas SET ativo=0 WHERE referencia='2026REAL'").run();
+  assert.equal((await resolver()).status,401);
   const degradado=await consultar('2026FALH','aceito');
   assert.equal(degradado.status,200);
   const outra=await degradado.json();
   assert.equal(outra.bimestre1_media,'8');
   assert.equal(outra.avisosAcesso,undefined);
-  assert.deepEqual(await vistos(),['2026REAL','2026FALH']);
-  assert.equal((await db.prepare('SELECT COUNT(*) AS total FROM salta_student_access_logs').first()).total,2);
-  console.log('Workerd/D1 local: cinco recusas não emitem; acesso válido emite; falha de Avisos mantém notas e métrica.');
+  const naoAutorizado=await consultar('2026NOGR','aceito');
+  assert.equal(naoAutorizado.status,200);
+  const semAcesso=await naoAutorizado.json();
+  assert.equal(semAcesso.bimestre1_media,'9');
+  assert.equal(semAcesso.avisosAcesso,undefined);
+  assert.deepEqual(await vistos(),['2026REAL','2026FALH','2026NOGR']);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS total FROM av_concessoes').first()).total,1);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS total FROM salta_student_access_logs').first()).total,3);
+  console.log('Workerd/D1 local: ficha autorizada emite credencial real; revogar bloqueia; sem autorização ou emissor não perde notas.');
 } finally { await mf.dispose(); }

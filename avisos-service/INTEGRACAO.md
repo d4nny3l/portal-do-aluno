@@ -49,3 +49,11 @@ incompleta não acionaram o emissor. Indisponibilidade do emissor preserva a
 resposta de notas. O próximo passo é substituir o emissor de teste por uma
 autoridade interna versionada em laboratório; o código escolar retornado
 não é, por si só, uma sessão. Este passo não modifica o Worker versionado.
+
+Evolução do ensaio: o emissor agora usa o núcleo de credenciais e um D1
+descartável, em vez de devolver um token fixo. A referência conferida pelo
+lookup resolve uma ficha interna versionada já autorizada no laboratório.
+Somente a impressão criptográfica é persistida. Uma ficha sem autorização
+não recebe credencial, e revogar a ficha interna invalida a já emitida.
+A fonte de permissões de produção e a confirmação atômica neste D1 ainda
+não estão ligadas. O ensaio não constitui autorização de publicação.
