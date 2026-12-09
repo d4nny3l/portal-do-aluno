@@ -112,3 +112,21 @@ test('nova ocorrência e reset de leitura reaparecem no próximo acesso', async 
   assert.equal(await acesso.confirmarLeitura(11), 'confirmada');
   assert.equal(acesso.estado().id, 12);
 });
+
+test('projeta o conteúdo do envelope vigente e não o reaproveita após troca de acesso', async () => {
+  const adaptador = criarAdaptadorDeAvisos();
+  const registroAntigo = {...registro(1, 'urgente'), titulo:'Aviso A', texto:'Mensagem A', remetente:'Professor A'};
+  const antigo = adaptador.abrirAcesso(fake(() => lista(registroAntigo)));
+  await antigo.carregar();
+  registroAntigo.texto = 'Alterado fora do fluxo';
+  assert.deepEqual(antigo.conteudoAtual(), {
+    titulo:'Aviso A', texto:'Mensagem A', prioridade:'urgente', remetente:'Professor A',
+  });
+  const novo = adaptador.abrirAcesso(fake(() => lista({...registro(1,'normal',false,'v2','c2'), titulo:'Aviso B', texto:'Mensagem B'})));
+  assert.equal(novo.conteudoAtual(), null);
+  assert.equal(antigo.conteudoAtual(), null);
+  await novo.carregar();
+  assert.deepEqual(novo.conteudoAtual(), { titulo:'Aviso B', texto:'Mensagem B', prioridade:'normal', remetente:null });
+  assert.equal(await novo.confirmarLeitura(1), 'confirmada');
+  assert.equal(novo.conteudoAtual(), null);
+});

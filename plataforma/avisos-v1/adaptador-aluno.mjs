@@ -13,10 +13,17 @@ function adaptarLista(resposta) {
     if (!idValido(item?.id) || registros.has(item.id)
       || !versaoValida(item.versaoDeLeitura) || !versaoValida(item.versaoDoConteudo)
       || !prioridades.has(item.prioridade) || typeof item.lido !== 'boolean') return null;
+    // Conteúdo, quando presente, vem do mesmo envelope que autoriza a ocorrência
+    // e suas versões. Não buscar texto por identificador em cache de outro acesso.
+    const conteudo = typeof item.titulo === 'string' && item.titulo.trim()
+      && typeof item.texto === 'string'
+      ? Object.freeze({ titulo: item.titulo, texto: item.texto,
+          prioridade: item.prioridade, remetente: typeof item.remetente === 'string' ? item.remetente : null })
+      : null;
     registros.set(item.id, Object.freeze({
       id: item.id, versaoDeLeitura: item.versaoDeLeitura,
       versaoDoConteudo: item.versaoDoConteudo,
-      priority: item.prioridade, is_read: item.lido,
+      priority: item.prioridade, is_read: item.lido, conteudo,
     }));
   }
   return registros;
@@ -54,6 +61,11 @@ export function criarAdaptadorDeAvisos() {
         fechar() { if (contexto === atual) sessao.fechar(); },
         navegar(sentido) { return contexto === atual && sessao.navegar(sentido); },
         estado() { return contexto === atual ? sessao.estado() : null; },
+        conteudoAtual() {
+          if (contexto !== atual) return null;
+          const estado = sessao.estado();
+          return estado.aberto ? registros?.get(estado.id)?.conteudo ?? null : null;
+        },
         async confirmarLeitura(id) {
           if (contexto !== atual) return 'ignorada';
           const item = registros?.get(id);

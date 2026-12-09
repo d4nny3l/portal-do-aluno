@@ -5,6 +5,8 @@ on:
     paths:
       - 'avisos-service/**'
       - 'plataforma/avisos-v1/**'
+      - 'plataforma/salta-visual/student-notices.css'
+      - 'scripts/verify-avisos-v1-dialogo-browser.cjs'
       - 'plataforma/tests/avisos-v1-*.test.mjs'
       - '.github/workflows/test-avisos-v1-recibos.yml'
 permissions:
@@ -26,3 +28,22 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git cat-file -p HEAD | grep -c '^parent ')" -eq 2
           node --test plataforma/tests/avisos-v1-*.test.mjs
+
+  avisos-v1-navegador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Preparar navegadores
+        run: |
+          npm install --no-save --no-package-lock playwright@1.65.1
+          npx playwright install --with-deps chromium webkit
+      - name: Testar o diálogo de avisos em ambiente sintético
+        env:
+          AVISOS_BROWSER_ENGINES: chromium,webkit
+        run: node scripts/verify-avisos-v1-dialogo-browser.cjs
