@@ -12,7 +12,7 @@ const pages = ['/index.html', '/preview-aluno.html'];
 const assets = new Set(['/salta-theme.css', '/favicon.svg', ...[
   'student-notices.css', 'InterVariable.woff2', 'SALTA-logo-oficial.svg', 'icons.svg',
 ].map(name => '/plataforma/salta-visual/' + name), ...[
-  'dialogo-aluno.css', 'dialogo-aluno.mjs', 'ciclo-de-acesso-aluno.mjs', 'adaptador-aluno.mjs', 'sessao-aluno.mjs',
+  'dialogo-aluno.css', 'dialogo-aluno.mjs', 'ciclo-de-acesso-aluno.mjs', 'porta-http-aluno.mjs', 'adaptador-aluno.mjs', 'sessao-aluno.mjs',
 ].map(name => '/plataforma/avisos-v1/' + name)]);
 const mime = {css:'text/css', mjs:'text/javascript', svg:'image/svg+xml', woff2:'font/woff2'};
 const files = process.env.AVISOS_PORTAL_FIXTURE_ROOT || base;
@@ -26,6 +26,8 @@ function paginaParaEnsaio(path) {
   html = substituir(html, '</head>', '<link rel="stylesheet" href="/plataforma/avisos-v1/dialogo-aluno.css"></head>');
   html += `<div id="raiz-avisos-fixture"></div><script type="module">
     import { criarCicloDeAvisosDoAluno } from '/plataforma/avisos-v1/ciclo-de-acesso-aluno.mjs';
+    import { criarPortaHttpDeAvisos } from '/plataforma/avisos-v1/porta-http-aluno.mjs';
+    window.portaAvisosFixture = credencial => criarPortaHttpDeAvisos({url:'/fixture/avisos',credencial,origem:location.origin});
     const ciclo = criarCicloDeAvisosDoAluno(document.querySelector('#raiz-avisos-fixture'),
       { prefixo:'aviso', focoDeRetorno:document.querySelector('#lookupButton') });
     window.cicloAvisosFixture = ciclo;
@@ -33,10 +35,7 @@ function paginaParaEnsaio(path) {
   html = substituir(html, 'const generation=++studentLookupGeneration;', 'const generation=++studentLookupGeneration; window.cicloAvisosFixture.encerrarAcesso();');
   html = substituir(html, 'function clearStudent(){', 'function clearStudent(){ window.cicloAvisosFixture.encerrarAcesso();');
   return substituir(html, 'input.value=code;renderStudent(data,gradeRule);', `input.value=code;renderStudent(data,gradeRule);
-    window.aberturaFixture = window.cicloAvisosFixture.iniciarAcessoAutorizado({
-      listar: () => window.transporteFixture.listar(data.autorizacaoFixture),
-      confirmar: pedido => window.transporteFixture.confirmar(data.autorizacaoFixture,pedido),
-    });`);
+    window.aberturaFixture = window.cicloAvisosFixture.iniciarAcessoAutorizado(window.portaAvisosFixture(data.autorizacaoFixture));`);
 }
 async function expectReciboQuandoSolicitado(obter) {
   const limite = Date.now() + 3000;
@@ -67,9 +66,10 @@ const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
         const servico = criarLeiturasSqliteDeFixture({db,agora:()=>100});
         const recibos = () => db.prepare('SELECT aluno,id,leitura FROM recibo ORDER BY aluno,id')
           .all().map(row => [row.aluno,row.id,row.leitura]);
+        const chavesDeFixture = new Map([['Bearer '+'A'.repeat(43),'A'],['Bearer '+'B'.repeat(43),'B']]);
         const httpFixture = criarHttpDeAvisosDeFixture(request => {
-          const token = request.headers.get('X-Fixture-Sessao');
-          return token === 'A' || token === 'B' ? servico.vincularAcessoDeFixture(token) : null;
+          const token = chavesDeFixture.get(request.headers.get('Authorization'));
+          return token ? servico.vincularAcessoDeFixture(token) : null;
         });
         const confirmacoes = [];
         let liberarRecibo;
@@ -88,7 +88,7 @@ const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
                 const {codigo} = JSON.parse(opts.body);
                 if (codigo === 'INVALIDO') return data({},404);
                 return data({nome:codigo === 'A' ? 'Ana' : 'Beto',turma:'Turma fictícia',bimestre1_media:7,
-                  autorizacaoFixture:{ficha:codigo}});
+                  autorizacaoFixture:codigo.repeat(43)});
               }
               if (u.pathname === '/public/grade-rule') return data({rede:'DF',mediaMinima:5});
               if (u.pathname === '/comms/student') return data({announcements:[]});
@@ -97,24 +97,17 @@ const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
             let config;
             window.turnstile = {render: (_el, options) => (config = options, 'isolado'),
               execute: () => queueMicrotask(() => config.callback('token-de-fixture')), reset: () => {}};
-            window.transporteFixture = {
-              listar: async ({ficha}) => (await fetch(location.origin+'/fixture/avisos',{
-                headers:{'X-Fixture-Sessao':ficha},cache:'no-store',
-              })).json(),
-              confirmar: async ({ficha},pedido) => (await fetch(location.origin+'/fixture/avisos',{
-                method:'POST',headers:{'X-Fixture-Sessao':ficha,'Content-Type':'application/json'},
-                body:JSON.stringify(pedido),cache:'no-store',
-              })).json(),
-            };
+
           });
           await page.route('**/*', async route => {
             const u = new URL(route.request().url());
             if (u.origin === portal && pages.includes(u.pathname)) return route.fulfill({contentType:'text/html',body:testHtml});
             if (u.origin === portal && u.pathname === '/fixture/avisos') {
               const req = route.request();
-              const token = req.headers()['x-fixture-sessao'];
+              const headers = await req.allHeaders();
+              const token = chavesDeFixture.get(headers.authorization);
               const resposta = await httpFixture(new Request(req.url(),{
-                method:req.method(),headers:req.headers(),body:req.postData() || undefined,
+                method:req.method(),headers,body:req.postData() || undefined,
               }));
               const envio = {status:resposta.status,headers:Object.fromEntries(resposta.headers),body:await resposta.text()};
               if (req.method() !== 'POST') return route.fulfill(envio);
