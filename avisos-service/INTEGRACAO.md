@@ -18,3 +18,11 @@ publicados se comportam. Qualquer correção na métrica é escopo separado.
 Antes de acoplar rotas produtivas: revisar autorização e concorrência, CI e
 auditorias técnica e visual no mesmo candidato, e confirmar permissão específica
 para qualquer etapa de Worker/D1.
+
+O candidato `credenciais-de-acesso.mjs` separa emissão interna e resolução do
+Bearer. O teste guarda só SHA-256, limita a validade à da ficha ou 15 minutos
+(o que vier primeiro), e comprova recusa após expiração ou revogação. Isso
+ainda não liga o serviço real: a consulta oficial precisa fornecer o acesso
+interno confiável, com armazenamento e limpeza persistentes. Na confirmação,
+a mesma transação que grava o recibo deve revalidar concessão, acesso e versão;
+resolver o cabeçalho antes da escrita não substitui essa checagem.
