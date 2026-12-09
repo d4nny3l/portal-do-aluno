@@ -133,3 +133,21 @@ test('recibo em trânsito de um acesso não confirma a mesma ocorrência de outr
   assert.equal(historico().length,1);
   assert.equal(historico()[0].aluno,'aluno-a');
 });
+
+test('SQLite só entrega texto do aviso visível e da versão exata da ocorrência', async t => {
+  const {db,vincular,historico} = fixture(t);
+  db.exec(`
+    INSERT INTO texto_aviso VALUES (1,'c1','Atual','Texto atual',NULL),
+      (1,'c0','Antigo','Texto antigo',NULL),(2,'c1','Privado','Texto individual',NULL);
+  `);
+  const b = criarAdaptadorDeAvisos().abrirAcesso(vincular('b'));
+  await b.carregar();
+  assert.deepEqual(b.conteudoAtual(), {titulo:'Atual',texto:'Texto atual',prioridade:'urgente',remetente:null});
+  assert.equal(b.estado().quantidadePendente,1);
+  assert.deepEqual(vincular('b').abrir(2),{ok:false,erro:'indisponivel'});
+  db.exec("UPDATE aviso SET conteudo='c2' WHERE id=1");
+  const novo = criarAdaptadorDeAvisos().abrirAcesso(vincular('b'));
+  await novo.carregar();
+  assert.equal(novo.conteudoAtual(),null);
+  assert.deepEqual(historico(),[]);
+});

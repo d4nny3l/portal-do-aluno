@@ -15,6 +15,10 @@ export const esquemaDeFixture = `
     prioridade TEXT NOT NULL CHECK(prioridade IN ('urgente','importante','normal')),
     estado TEXT NOT NULL, publicado INTEGER NOT NULL, vence INTEGER
   ) STRICT;
+  CREATE TABLE texto_aviso (
+    id INTEGER NOT NULL, versao TEXT NOT NULL, titulo TEXT NOT NULL,
+    texto TEXT NOT NULL, remetente TEXT, PRIMARY KEY(id,versao)
+  ) STRICT;
   CREATE TABLE destino (
     id INTEGER NOT NULL, aluno TEXT NOT NULL, PRIMARY KEY(id,aluno)
   ) STRICT;
@@ -26,10 +30,11 @@ export const esquemaDeFixture = `
 `;
 
 const visiveis = `
-  SELECT a.*, s.aluno, r.conteudo AS recebido, r.confirmado FROM sessao s
+  SELECT a.*, s.aluno, r.conteudo AS recebido, r.confirmado, v.titulo, v.texto, v.remetente FROM sessao s
   JOIN escopo e ON e.token=s.token
   JOIN aviso a ON a.instituicao=e.instituicao AND a.professor=e.professor
   JOIN destino d ON d.id=a.id AND d.aluno=s.aluno
+  LEFT JOIN texto_aviso v ON v.id=a.id AND v.versao=a.conteudo
   LEFT JOIN recibo r ON r.instituicao=a.instituicao AND r.professor=a.professor
     AND r.aluno=s.aluno AND r.id=a.id AND r.leitura=a.leitura
   WHERE s.token=? AND s.revogada=0 AND s.expira>?
@@ -78,6 +83,7 @@ export function criarLeiturasSqliteDeFixture({db, agora}) {
         const avisos = linhas.map(a => ({
           id:a.id, versaoDeLeitura:a.leitura, versaoDoConteudo:a.conteudo,
           prioridade:a.prioridade, lido:a.confirmado !== null,
+          ...(a.titulo === null ? {} : {titulo:a.titulo, texto:a.texto, remetente:a.remetente}),
         }));
         return id === undefined ? {ok:true, avisos} : {ok:true, aviso:avisos[0]};
       });

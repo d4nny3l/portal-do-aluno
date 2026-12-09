@@ -5,6 +5,7 @@ const { createRequire } = require('node:module');
 const base = resolve(__dirname, '..');
 const load = process.env.AVISOS_BROWSER_PACKAGES
   ? createRequire(resolve(process.env.AVISOS_BROWSER_PACKAGES, '..', 'package.json')) : require;
+const { DatabaseSync } = require('node:sqlite');
 const { chromium, webkit } = load('playwright');
 const portal = 'http://portal.fixture';
 const pages = ['/index.html', '/preview-aluno.html'];
@@ -37,8 +38,14 @@ function paginaParaEnsaio(path) {
       confirmar: pedido => window.transporteFixture.confirmar(data.autorizacaoFixture,pedido),
     });`);
 }
+async function expectReciboQuandoSolicitado(obter) {
+  const limite = Date.now() + 3000;
+  while (!obter() && Date.now() < limite) await new Promise(resolve => setTimeout(resolve,15));
+  assert.equal(typeof obter(),'function');
+}
 const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
 (async () => {
+  const { criarLeiturasSqliteDeFixture, esquemaDeFixture } = await import('../avisos-service/leituras-sqlite-sinteticas.mjs');
   for (const engine of (process.env.AVISOS_BROWSER_ENGINES || 'chromium').split(',')) {
     const browser = await {chromium, webkit}[engine].launch({headless:true});
     try {
@@ -46,6 +53,22 @@ const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
         const page = await browser.newPage({viewport:{width,height:810},serviceWorkers:'block'});
         const errors = [], blocked = [], includes = [];
         const testHtml = paginaParaEnsaio(path);
+        const db = new DatabaseSync(':memory:');
+        db.exec(esquemaDeFixture + `
+          INSERT INTO sessao VALUES ('A','a',200,0),('B','b',200,0);
+          INSERT INTO escopo VALUES ('A','inst','prof'),('B','inst','prof');
+          INSERT INTO aviso VALUES (1,'inst','prof','L-A','C-A','urgente','publicada',0,NULL),
+            (2,'inst','prof','L-B','C-B','urgente','publicada',0,NULL);
+          INSERT INTO texto_aviso VALUES (1,'C-A','Aviso de A','Texto da ficha A',NULL),
+            (2,'C-B','Aviso de B','Texto da ficha B',NULL);
+          INSERT INTO destino VALUES (1,'a'),(2,'b');
+        `);
+        const servico = criarLeiturasSqliteDeFixture({db,agora:()=>100});
+        const recibos = () => db.prepare('SELECT aluno,id,leitura FROM recibo ORDER BY aluno,id')
+          .all().map(row => [row.aluno,row.id,row.leitura]);
+        const confirmacoes = [];
+        let liberarRecibo;
+
         page.on('pageerror', error => errors.push(error.message));
         try {
           await page.addInitScript(() => {
@@ -69,19 +92,34 @@ const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
             let config;
             window.turnstile = {render: (_el, options) => (config = options, 'isolado'),
               execute: () => queueMicrotask(() => config.callback('token-de-fixture')), reset: () => {}};
-            window.leiturasFixture = [];
             window.transporteFixture = {
-              listar: ({ficha}) => ({ok:true,avisos:[{id:1,versaoDeLeitura:'L-'+ficha,
-                versaoDoConteudo:'C-'+ficha,lido:false,prioridade:'urgente',titulo:'Aviso de '+ficha,texto:'Texto da ficha '+ficha}]}),
-              confirmar: ({ficha}, pedido) => {
-                window.leiturasFixture.push([ficha,pedido.versaoDeLeitura]);
-                return new Promise(resolve => { window.reciboFixture = () => resolve({...pedido,ok:true,marked:1}); });
-              }
+              listar: async ({ficha}) => (await fetch(location.origin+'/fixture/avisos',{
+                headers:{'X-Fixture-Sessao':ficha},cache:'no-store',
+              })).json(),
+              confirmar: async ({ficha},pedido) => (await fetch(location.origin+'/fixture/avisos',{
+                method:'POST',headers:{'X-Fixture-Sessao':ficha,'Content-Type':'application/json'},
+                body:JSON.stringify(pedido),cache:'no-store',
+              })).json(),
             };
           });
           await page.route('**/*', route => {
             const u = new URL(route.request().url());
             if (u.origin === portal && pages.includes(u.pathname)) return route.fulfill({contentType:'text/html',body:testHtml});
+            if (u.origin === portal && u.pathname === '/fixture/avisos') {
+              const req = route.request();
+              const token = req.headers()['x-fixture-sessao'];
+              const acesso = servico.vincularAcessoDeFixture(token);
+              if (req.method() === 'GET') return route.fulfill({json:acesso.listar()});
+              if (req.method() === 'POST') {
+                const pedido = req.postDataJSON();
+                confirmacoes.push([token,pedido]);
+                const resposta = acesso.confirmar(pedido);
+                // Este atraso é só no transporte: a escrita de teste já foi feita.
+                return new Promise(resolve => { liberarRecibo = async () => {
+                  try { await route.fulfill({json:resposta}); } finally { resolve(); }
+                }; });
+              }
+            }
             if (u.origin === portal && assets.has(u.pathname)) {
               includes.push(u.pathname);
               return route.fulfill({contentType:mime[u.pathname.split('.').at(-1)],body:readFileSync(base + u.pathname)});
@@ -110,25 +148,28 @@ const nomeFicticio = codigo => codigo === 'A' ? 'Ana' : 'Beto';
           await modal.getByRole('button',{name:'Fechar'}).click();
           await page.locator('#bimestreTabs button').nth(1).click();
           assert.match(await page.locator('#assess-title').textContent(),/2º bimestre/);
-          assert.deepEqual(await page.evaluate(() => window.leiturasFixture),[]);
+          assert.deepEqual(confirmacoes,[]);
+          assert.deepEqual(recibos(),[]);
           await abrir('A');
           await modal.getByRole('button',{name:'Marcar como lido'}).click();
-          await page.waitForFunction(() => window.reciboFixture);
+          await expectReciboQuandoSolicitado(() => liberarRecibo);
+          assert.deepEqual(recibos(),[['a',1,'L-A']]);
           // Simula invalidação do acesso enquanto o diálogo ainda está modal.
           // A rotina é a mesma usada pelo botão do portal.
           await page.locator('#clearStudentButton').evaluate(node => node.click());
           assert.equal(await page.locator('dialog').count(),0);
           assert.equal(await page.getByText('Texto da ficha A').count(),0);
           await abrir('B');
-          await page.evaluate(() => window.reciboFixture());
+          await liberarRecibo();
           await modal.getByRole('heading',{name:'Aviso de B'}).waitFor();
-          assert.deepEqual(await page.evaluate(() => window.leiturasFixture),[['A','L-A']]);
+          assert.deepEqual(confirmacoes,[['A',{id:1,versaoDeLeitura:'L-A',versaoDoConteudo:'C-A'}]]);
+          assert.deepEqual(recibos(),[['a',1,'L-A']]);
           assert.ok(!(await page.evaluate(() => window.requisicoesFixture)).includes('/comms/student/read'));
           assert.ok(includes.includes('/plataforma/salta-visual/student-notices.css'));
           assert.deepEqual(errors, []);
           assert.deepEqual(blocked, []);
           console.log(engine + ' ' + width + 'px ' + path + ': acesso válido, notas e troca de aluno sem vazamento de aviso.');
-        } finally { await page.close(); }
+        } finally { await page.close(); db.close(); }
       }
     } finally { await browser.close(); }
   }
