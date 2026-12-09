@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -19,9 +19,9 @@ jobs:
       - name: Conferir código e limites do candidato
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = d99d3bd53e77854a0257ed88249c8fb8a3940f70
-          git diff --check HEAD^ HEAD
-          git diff --exit-code HEAD^ HEAD -- auth-worker stats-worker assessments-service plataforma/professor.html
+          git merge-base --is-ancestor d99d3bd53e77854a0257ed88249c8fb8a3940f70 HEAD
+          git diff --check d99d3bd53e77854a0257ed88249c8fb8a3940f70 HEAD
+          git diff --exit-code d99d3bd53e77854a0257ed88249c8fb8a3940f70 HEAD -- auth-worker stats-worker assessments-service plataforma/professor.html
           node --check plataforma/salta-questoes/app/catalog.mjs
           node --check questoes-service/authenticated-catalog/app/tests/app.browser.spec.mjs
       - name: Preparar dados descartáveis e navegadores

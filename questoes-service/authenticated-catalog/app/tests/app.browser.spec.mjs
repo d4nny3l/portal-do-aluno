@@ -135,6 +135,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
    const stage=await startApp({enabled:true,optIn:true});t.after(()=>stage.close());
    for(const width of [360,1360]){
      const {c,p,errors}=await opened(browser,stage,'teacher-b',width);
+     await p.setViewportSize({width,height:width===360?650:900});
      await activate(p);
      const malformed=route=>route.fulfill({status:200,json:{scope:null}});
      const api=path=>u=>u.origin===stage.origin&&u.pathname==='/salta-questoes/api/catalog/'+path;
@@ -146,10 +147,15 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
      await b(p,'Pesquisar').press('Enter');
      const first=p.locator('#qapp-results button').first();await first.waitFor();
      await p.route(api('item'),malformed,{times:1});await first.press('Enter');
-     const itemStatus=p.locator('#qapp-compatibility');
-     assert.equal(await itemStatus.getAttribute('role'),'status');
-     await itemStatus.getByText('Não foi possível verificar esta revisão.',{exact:true}).waitFor({timeout:4500});
-     assert(await first.evaluate(n=>n===document.activeElement));
+     const itemStatus=p.locator('#qapp-results li').first().getByRole('status');
+     assert.equal(await itemStatus.getAttribute('aria-live'),'polite');
+     await itemStatus.getByText('Não foi possível abrir. Selecione a questão novamente para tentar.',{exact:true}).waitFor({timeout:4500});
+     await p.waitForFunction(()=>{
+       const li=document.querySelector('#qapp-results li'),n=li.querySelector('[role=status]'),b=li.querySelector('button');
+       const r=n.getBoundingClientRect(),anchor=b.getBoundingClientRect();
+       const top=Math.max(0,document.querySelector('.teacher-shell-topbar')?.getBoundingClientRect().bottom??0);
+       return document.activeElement===b&&r.top>=top&&r.bottom<=innerHeight&&anchor.top>=top&&anchor.bottom<=innerHeight;
+     },null,{timeout:4500});
      assert.equal(await p.locator('#qapp-detail img').count(),0);
      await first.press('Enter');await p.locator('#qapp-detail img').waitFor();
      assert.deepEqual(errors,[]);
