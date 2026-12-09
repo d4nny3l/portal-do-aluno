@@ -10,11 +10,12 @@ const assert = require('node:assert/strict');
 const paths = ['/plataforma/diario-v2/previa-conciliacao.css','/plataforma/diario-v2/previa-conciliacao.mjs','/plataforma/diario-v2/conciliacao.mjs'];
 const fixture = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${paths[0]}"><title>Ensaio D36</title><main id="host"></main><script type="module">
  import { montarPainelPrevia } from '${paths[1]}';
- const escopo={contaId:'docente-a',contextoSessao:'sessao-ficticia',instituicaoId:'instituicao-a',turmaId:'turma-a'};
+ const escopo={contaId:'docente-a',contextoSessao:'sessao-ficticia',instituicaoId:'instituicao-a',turmaId:'turma-a',espacoId:'espaco-a',componenteId:'mat'};
  const dados={escopo,revisao:'r1',turmaNome:'Turma sintética',estudantes:[{id:'1',nome:'Lia Fictícia',instituicaoId:'instituicao-a',turmaId:'turma-a'},{id:'2',nome:'José Fictício',instituicaoId:'instituicao-a',turmaId:'turma-a'},{id:'3',nome:'José Fictício',instituicaoId:'instituicao-a',turmaId:'turma-a'},{id:'4',nome:'Aluna Sem Correspondência',instituicaoId:'instituicao-a',turmaId:'turma-a'}]};
  const painel=montarPainelPrevia(document.querySelector('#host'),'previa');
  window.carregar=()=>{window.entregarAtual=painel.mudarContexto(escopo);return window.entregarAtual(dados);}; window.repetir=()=>window.entregarAtual(dados); window.prepararA=()=>{window.atrasada=painel.mudarContexto(escopo);}; window.entregarAtrasada=()=>window.atrasada(dados);
  window.trocar=()=>painel.mudarContexto({...escopo,turmaId:'turma-b'})(dados);
+ window.trocarEscopo=(campo)=>painel.mudarContexto({...escopo,[campo]:'outro'})(dados);
  window.sair=()=>painel.esquecer();
  </script></html>`;
 const server = createServer((request,response)=>{
@@ -49,6 +50,10 @@ const server = createServer((request,response)=>{
     await page.goto(base+'/');
     await page.waitForFunction(()=>Boolean(window.carregar));
     const textarea=page.getByRole('textbox',{name:'Lista oficial'});
+    for (const campo of ['espacoId','componenteId']) {
+      assert.equal(await page.evaluate(campo=>window.trocarEscopo(campo),campo),false);
+      assert.equal(await textarea.count(),0);
+    }
     const aviso=page.getByRole('status');
     assert.equal(await textarea.count(),0);
     assert.match(await aviso.innerText(),/indisponível/u);

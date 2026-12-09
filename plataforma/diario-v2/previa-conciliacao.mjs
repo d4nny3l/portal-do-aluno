@@ -1,6 +1,6 @@
 import { preverConciliacao } from './conciliacao.mjs';
 
-const camposEscopo = ['contaId', 'contextoSessao', 'instituicaoId', 'turmaId'];
+const camposEscopo = ['contaId', 'contextoSessao', 'espacoId', 'instituicaoId', 'turmaId', 'componenteId'];
 const presente = valor => typeof valor === 'string' && valor.trim() !== '';
 const fraseIndisponivel = 'A lista autorizada desta turma está indisponível.';
 const status = {
@@ -28,7 +28,7 @@ const criterio = {
 /**
  * Aceita um envelope mínimo entregue por uma futura chamadora autorizada.
  * O contrato de tela exige conta, contexto de sessão (referência não secreta),
- * instituição, turma, revisão opaca e registros que já pertençam ao escopo.
+ * espaço, instituição, turma, componente, revisão opaca e registros que já pertençam ao escopo.
  * Comparar esses campos não substitui autorização ou isolamento no servidor.
  */
 export function receberListaPrevia(escopoAtual, envelope) {
