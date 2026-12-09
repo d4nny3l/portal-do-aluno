@@ -146,6 +146,33 @@ async function testViewport(browser, origin, width, respostas) {
     assert.equal(await page.locator('#importStudents').isDisabled(), true);
     assert.ok(await painel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Painel D36 sem overflow horizontal.');
 
+    // Colagem tabulada fictícia: nunca importar pela UI da prévia nem inferir ausências
+    // quando o texto colado contém linha inválida.
+    await campo.fill([
+      'Matrícula\tNome do Discente',
+      '0005\tLia Exemplo',
+      '0005\tBia Exemplo',
+      '0006\tNina Exemplo',
+      '0007;Formato Incorreto',
+    ].join('\r\n'));
+    await painel.getByRole('button', { name: 'Conferir lista' }).click();
+    for (const [linha, estado] of [
+      [1, 'Cabeçalho (não é estudante)'],
+      [2, 'Revisão necessária'],
+      [3, 'Revisão necessária'],
+      [4, 'Sem correspondência; possível novo estudante'],
+      [5, 'Linha inválida'],
+    ]) {
+      assert.equal(await painel.getByText('Linha ' + linha + ': ' + estado, { exact: true }).count(), 1);
+    }
+    assert.equal(await painel.getByText('Matrícula repetida na lista.', { exact: true }).count(), 2);
+    assert.equal(await painel.getByText('Não foi possível avaliar os cadastros sem correspondência. Confira a lista.', { exact: true }).count(), 1);
+    assert.equal(await painel.getByRole('heading', { name: 'Cadastros sem correspondência nesta lista' }).count(), 0);
+    assert.match(await painel.getByRole('status').textContent(), /Nenhum vínculo foi criado/);
+    assert.equal(await page.locator('#studentPaste').inputValue(), '');
+    assert.equal(await page.locator('#importStudents').isDisabled(), true);
+    assert.doesNotMatch(await painel.innerText(), /Rui Exemplo|0011/);
+
     await seletor.selectOption('22');
     assert.equal(await resultado.count(), 0);
     assert.equal(await campo.isVisible(), false);
