@@ -88,6 +88,9 @@ jobs:
           echo "SALTA_QUESTOES_PREDECESSOR_210_TREE=$RUNNER_TEMP/archive-PREDECESSOR_210" >> "$GITHUB_ENV"
       - name: Catalog, authoring, draft, media, scope and recovery contracts
         run: |
+          # Preserve the exact earlier phase tests against their corresponding schema and source.
+          NODE_PATH="$GITHUB_WORKSPACE/assessments-lab/node_modules" node --test "$SALTA_QUESTOES_PREDECESSOR_206_TREE/questoes-service/authenticated-catalog/formats/formats.integration.test.mjs" "$SALTA_QUESTOES_PREDECESSOR_208_TREE/questoes-service/authenticated-catalog/formats/wrappers.integration.test.mjs"
+          # Run every current integration test too; the old and expanded contracts are complementary.
           node --test $(find questoes-service/authenticated-catalog -name '*.integration.test.mjs' -print | sort)
   browsers:
     needs: scope
@@ -173,6 +176,10 @@ jobs:
       - name: Existing Corretor, Professor, Stats and Diario
         run: node --test corretor/v2/tests/*.test.mjs plataforma/tests/*.test.mjs stats-worker/tests/*.test.mjs
       - name: Existing local Diario integration
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+          SALTA_WRANGLER_PATH: ${{ github.workspace }}/assessments-lab/node_modules/wrangler/bin/wrangler.js
+          SALTA_D04_EVIDENCE: ${{ runner.temp }}/d04-real-d1.json
         run: |
           npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
           node --test stats-worker/tests/diario-d04.integration.mjs

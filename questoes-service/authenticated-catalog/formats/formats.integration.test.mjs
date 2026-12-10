@@ -149,8 +149,12 @@ test('upgrade exact old catalog/editor/composer on the same populated D1; v1 vis
  const cursorBefore=(await list(ctx,teacher,1,{limit:1})).body.cursor;
  assert(cursorBefore);
  let extended=[];
- for(let n=0;n<EXTENDED.length;n++){
-   const kind=EXTENDED[n],item=id(n+10),question=ext(kind);
+ // This fixture applies migration 0004 only. The additional primitives require 0005
+ // and are tested separately in response-primitives.integration.test.mjs.
+ const phaseFour=['right_wrong','true_false','short_text','numeric','text_production'];
+ assert(phaseFour.every(kind=>EXTENDED.includes(kind)));
+ for(let n=0;n<phaseFour.length;n++){
+   const kind=phaseFour[n],item=id(n+10),question=ext(kind);
    const create=cmd(item,0,{question});
    const drafted=await route(ctx,owner,'v2','create',create);assert.equal(drafted.status,200,JSON.stringify(drafted));
    await fail(detail(ctx,teacher,2,item,1),404,'item_not_found');

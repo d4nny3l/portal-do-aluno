@@ -193,7 +193,7 @@ test('exact populated #207 upgrade: wrappers remain named v2 with immutable cano
  assert.equal((await editor(ctx,owner,2,'withdraw',cmd(id(6),3))).body.receipt?.action,'withdraw');
  await fail(catalog(ctx,teacher,2,'item',{id:id(6),revision:1}),404,'item_not_found');
 });
-test('canonical XOR, no nested group or refs/media, exact structured witness and SQL matching order',async t=>{
+test('canonical XOR, no nested group, missing stimulus schema fails closed, exact structured witness and SQL matching order',async t=>{
  const ctx=await context(t);await ctx.installPredecessor();await ctx.installPrimitives();await ctx.upgrade();
  const owner=await ctx.token('mapped-owner'),item=id(8);
  const mixed=structuredClone(group);mixed.content.response=questionText.content.response;
@@ -201,7 +201,12 @@ test('canonical XOR, no nested group or refs/media, exact structured witness and
  const floating=structuredClone(group);floating.content.children[0].stimulus={id:'stimulus-fixture',revision:1};
  const rootRef=structuredClone(questionText);rootRef.content.stimulus={id:'stimulus-fixture',revision:1};
  const media=structuredClone(questionText);media.content.interpretation.push({kind:'image',assetId:'unavailable',sha256:'0'.repeat(64),alt:'Imagem de teste'});
- for(const q of [mixed,nested,floating,rootRef,media])await fail(editor(ctx,owner,2,'create',cmd(item,0,{question:q})),400,'invalid_editorial_question');
+ // Stimulus references are now valid structure (migration 0007), unlike 0006.
+ // The historical rejection remains tested on the exact #208 archive.
+ for(const q of [mixed,nested,media])await fail(editor(ctx,owner,2,'create',cmd(item,0,{question:q})),400,'invalid_editorial_question');
+ const before=await count(ctx);
+ for(const q of [floating,rootRef])await fail(editor(ctx,owner,2,'create',cmd(item,0,{question:q})),503,'editor_unavailable');
+ assert.equal(await count(ctx),before,'No editorial event may be appended without the stimulus schema');
  const started=await editor(ctx,owner,2,'create',cmd(item,0,{question:group}));assert.equal(started.status,200);
  const changed=structuredClone(group);changed.content.children.reverse();
  await fail(editor(ctx,owner,2,'review',cmd(item,1,{witnessId:await witness(ctx,changed,item,1)})),409,'editor_rights_or_pointer_unverified');
