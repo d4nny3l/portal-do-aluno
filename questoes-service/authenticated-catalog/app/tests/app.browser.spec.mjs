@@ -898,3 +898,45 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
   }
  });
 }
+
+// QUEST-P1-01: browser-side filters must use the real authenticated v2 catalog.
+for(const engine of enginesForQuestP1()){
+ test(engine+' combined filters, viewport and accessibility in integrated catalog',async t=>{
+   const browser=await browsers[engine].launch();t.after(()=>browser.close());
+   const stage=await startApp({enabled:true,optIn:true});t.after(()=>stage.close());
+   const {c,p,errors}=await opened(browser,stage,'teacher-b',390);t.after(()=>c.close());
+   await activate(p);
+   await p.locator('#qapp-filters summary').click();
+   await p.locator('#qapp-query').fill('Equações');
+   await p.locator('#qapp-filter-id').fill('q-009');
+   await p.locator('#qapp-filter-stage').selectOption('ef');
+   await p.locator('#qapp-filter-topic').fill('equacoes');
+   await p.locator('#qapp-filter-difficulty').selectOption('facil');
+   await p.locator('#qapp-filter-bncc').fill('ef08ma07');
+   await b(p,'Pesquisar').click();
+   await b(p,'Equações de outra instituição').waitFor();
+   assert.equal(await p.locator('#qapp-results li').count(),1);
+   await p.locator('#qapp-filter-difficulty').selectOption('media');
+   assert.equal(await p.locator('#qapp-results li').count(),0);
+   await b(p,'Pesquisar').click();
+   await p.waitForFunction(()=>!document.querySelector('#qapp-search-status').textContent.includes('Pesquisando'));
+   assert.equal(await p.locator('#qapp-results li').count(),0);
+   for(const width of [320,390,768,1440,1920]){
+     await p.setViewportSize({width,height:900});
+     const layout=await p.locator('#qapp-root').evaluate(n=>({width:n.clientWidth,scroll:n.scrollWidth,viewport:innerWidth,document:document.documentElement.scrollWidth}));
+     assert(layout.scroll<=layout.width+1,JSON.stringify(layout));
+     assert(layout.document<=layout.viewport+1,JSON.stringify(layout));
+     if(output){await mkdir(output,{recursive:true});await p.screenshot({path:join(output,engine+'-catalog-filters-'+width+'.png'),animations:'disabled'});}
+   }
+   await p.addScriptTag({path:requireAxeForQuestP1()});
+   const violations=await p.evaluate(async()=>{const r=await window.axe.run(document.querySelector('#qapp-root'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}});return r.violations.map(x=>({id:x.id,impact:x.impact,nodes:x.nodes.map(n=>n.target)}));});
+   assert.deepEqual(violations,[]);
+   await p.getByLabel('Instituição, turma e período',{exact:true}).selectOption({label:another});
+   assert.equal(await p.locator('#qapp-filter-id').inputValue(),'');
+   assert.equal(await p.locator('#qapp-query').inputValue(),'');
+   assert.equal(await p.locator('#qapp-results li').count(),0);
+   assert.deepEqual(errors,[]);
+ });
+}
+function enginesForQuestP1(){return (process.env.SALTA_BROWSERS??'chromium,webkit,firefox').split(',');}
+function requireAxeForQuestP1(){return createRequire(import.meta.url).resolve('axe-core/axe.min.js');}

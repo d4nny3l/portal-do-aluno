@@ -90,10 +90,12 @@ export function catalog({ui,api,scope,attach,mayAttach,composerV2,onDetail}){
  async function findItems(after=null,focus=false){
    const here=scope();if(!here)return;
    const query=ui('query').value.trim(),run=++seq;
+   const filters=Object.fromEntries(['id','stage','topic','difficulty','bncc'].map(k=>[k,ui('filter-'+k).value.trim()]).filter(([,v])=>v));
+   if(filters.bncc)filters.bncc=filters.bncc.toUpperCase();
    find?.abort();find=new AbortController();
    ui('results').replaceChildren();ui('next').hidden=true;ui('search-status').textContent='Pesquisando…';clearDetail();
    try{
-     const r=await api('catalog/search',{params:{...here,limit:5,...(query?{q:query}:{}),...(after?{cursor:after}:{})},signal:find.signal});
+     const r=await api('catalog/search',{params:{...here,limit:5,...(query?{q:query}:{}),...filters,...(after?{cursor:after}:{})},signal:find.signal});
      if(run!==seq)return;
      if(!compare(here,r?.scope)||!Array.isArray(r.items))throw Error('catalog_protocol');
      for(const x of r.items){
@@ -158,7 +160,9 @@ export function catalog({ui,api,scope,attach,mayAttach,composerV2,onDetail}){
    }catch(e){if(ticket===itemSeq&&e.name!=='AbortError')reset('Esta revisão não está mais ativa. Pesquise novamente.');}
  }
  ui('search').addEventListener('submit',e=>{e.preventDefault();void findItems();});
- ui('query').addEventListener('input',()=>reset('Pesquise com os filtros atuais.'));
+ for(const field of ['query','filter-id','filter-stage','filter-topic','filter-difficulty','filter-bncc']){
+   ui(field).addEventListener('input',()=>reset('Pesquise com os filtros atuais.'));
+ }
  ui('next').addEventListener('click',()=>{if(nextCursor)void findItems(nextCursor,true);});
  ui('attach').addEventListener('click',()=>{if(current?.attachment&&mayAttach()&&(current.attachment!=='text-v2'||composerV2()))attach(current.q,current.attachment);});
  return {reset,clearDetail,update,verify,openReference:(pin,trigger)=>openItem(pin,trigger)};

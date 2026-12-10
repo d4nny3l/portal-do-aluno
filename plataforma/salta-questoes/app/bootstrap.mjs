@@ -22,10 +22,10 @@ function start(){
  const state=text=>spellStatus(ui('status'),text);
  function wipe(){
    stamp++;selection=null;scopes=[];proof=null;paused=false;extended=false;recovery=false;referenceFlag=false;autoFlag=false;authorFlag=false;historyFlag=false;versionsFlag=false;recipesFlag=false;host.removeAttribute('data-suspended');ui('scope').replaceChildren();ui('selected').textContent='';
-   listing.reset();draft.reset();refs.reset();assembly?.reset();author?.reset();timeline?.reset();preview?.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;entry?.remove();entry=null;
+   listing.reset();draft.reset();refs.reset();assembly?.reset();author?.reset();timeline?.reset();preview?.reset();ui('search').reset();ui('filters').open=false;active=false;host.hidden=true;tools.hidden=false;entry?.remove();entry=null;
  }
  function deactivate(restore=false){
-   stamp++;listing.reset();draft.reset();refs.reset();assembly?.reset();author?.reset();timeline?.reset();preview?.reset();ui('query').value='';active=false;host.hidden=true;tools.hidden=false;
+   stamp++;listing.reset();draft.reset();refs.reset();assembly?.reset();author?.reset();timeline?.reset();preview?.reset();ui('search').reset();ui('filters').open=false;active=false;host.hidden=true;tools.hidden=false;
    selection=null;ui('scope').value='';ui('selected').textContent='';
    if(location.hash==='#questoes')history.replaceState(null,'','#inicio');
    if(restore)entry?.focus();
@@ -110,6 +110,7 @@ function start(){
    }
    stamp++;selection=ui('scope').value===''?null:scopes[Number(ui('scope').value)];
    ui('selected').textContent=selection?'Escopo em uso: '+label(selection):'';
+   ui('search').reset();ui('filters').open=false;
    listing.reset(selection?'Escopo selecionado. Pesquise para consultar as questões.':undefined);
    draft.reset();refs.reset();assembly.reset();author.reset();timeline.reset();preview.reset();draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();preview?.sync();
  });
