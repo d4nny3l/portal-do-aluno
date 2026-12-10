@@ -940,3 +940,23 @@ for(const engine of enginesForQuestP1()){
 }
 function enginesForQuestP1(){return (process.env.SALTA_BROWSERS??'chromium,webkit,firefox').split(',');}
 function requireAxeForQuestP1(){return createRequire(import.meta.url).resolve('axe-core/axe.min.js');}
+
+for(const engine of enginesForQuestP1()){
+ test(engine+' default Professor visual regression against exact main',async t=>{
+  const browser=await browsers[engine].launch();t.after(()=>browser.close());
+  for(const width of [390,1440]){
+   const shots=[];
+   for(const baseline of [true,false]){
+    const stage=await startApp({baseline,optIn:false});t.after(()=>stage.close());
+    const {c,p}=await opened(browser,stage,'teacher-b',width);
+    await p.locator('#appShell').waitFor();
+    const grid=p.locator('#appShell .modules-grid');await grid.waitFor();
+    await p.evaluate(()=>document.fonts.ready);
+    shots.push(await grid.screenshot({animations:'disabled',caret:'hide'}));
+    if(output){await mkdir(output,{recursive:true});await writeFile(join(output,engine+'-legacy-'+width+'-'+(baseline?'base':'candidate')+'.png'),shots.at(-1));}
+    await c.close();
+   }
+   assert(shots[0].equals(shots[1]),'existing Professor tool grid pixels changed at '+width);
+  }
+ });
+}

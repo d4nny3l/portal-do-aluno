@@ -1,0 +1,178 @@
+name: QUEST-P1-01 | catalog and draft candidate
+on:
+  push:
+    branches: [feat/quest-p1-01-catalog-drafts]
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  scope:
+    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/quest-p1-01-catalog-drafts')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check exact baseline, isolated files and no emission
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          git merge-base --is-ancestor c6dd566b30c7dbd2e841b0cdf5dca60d7f18ef23 HEAD
+          git diff --check c6dd566b30c7dbd2e841b0cdf5dca60d7f18ef23 HEAD
+          git diff --exit-code c6dd566b30c7dbd2e841b0cdf5dca60d7f18ef23 HEAD -- auth-worker stats-worker assessments-service corretor plataforma/admin-shell.mjs plataforma/corretor-v2.html
+          test "$(git rev-parse HEAD:.github/workflows/test-salta-questoes-catalogo-resposta.yml)" = 77ef2f5c1adabef8402dfe686018a641bca97282
+          node --input-type=module - <<'NODE'
+          import {execFileSync} from 'node:child_process';
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const base='c6dd566b30c7dbd2e841b0cdf5dca60d7f18ef23';
+          const paths=execFileSync('git',['diff','--name-only',base,'HEAD'],{encoding:'utf8'}).trim().split('\n');
+          const allowed=p=>p==='plataforma/professor.html'||p.startsWith('plataforma/salta-questoes/app/')||['contract.mjs','assembly.mjs','version-plan.mjs'].some(x=>p==='plataforma/salta-questoes/core/'+x)||p.startsWith('questoes-service/authenticated-catalog/')&&!p.includes('/a4/')||p.startsWith('docs/questoes/')||['.github/workflows/test-salta-questoes-catalogo-resposta.yml','.github/workflows/test-quest-p1-01.yml'].includes(p);
+          assert(paths.every(allowed),paths.filter(p=>!allowed(p)).join('\n'));
+          const old=execFileSync('git',['show',base+':plataforma/professor.html'],{encoding:'utf8'});
+          assert.equal(readFileSync('plataforma/professor.html','utf8').replace('      <section data-salta-questoes-app hidden aria-label="Questões"></section>\n',''),old);
+          const worker=readFileSync('questoes-service/authenticated-catalog/app/worker.mjs','utf8');
+          assert(!/a4\/|native-first-issue|\/issue['"]|\/export['"]|\/print['"]/.test(worker));
+          NODE
+          find questoes-service/authenticated-catalog plataforma/salta-questoes/app -name '*.mjs' -print0 | xargs -0 -n1 node --check
+  services:
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install local synthetic runtime
+        run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+      - name: Exact historical source worktrees
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/archive-APP" c6dd566b30c7dbd2e841b0cdf5dca60d7f18ef23
+          echo "SALTA_APP_ARCHIVED_TREE=$RUNNER_TEMP/archive-APP" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-COMPOSER" 21c1e6c2083bfae4def1a6d69a54f81a66fae107
+          echo "SALTA_COMPOSER_ARCHIVED_TREE=$RUNNER_TEMP/archive-COMPOSER" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-RECOVERY" 31bccbf7be3afd76d4c0012ca0d3962e17f560a2
+          echo "SALTA_RECOVERY_ARCHIVED_TREE=$RUNNER_TEMP/archive-RECOVERY" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-REFS" d77b342ee8abb8696f92ce4109da241ce71b0dd3
+          echo "SALTA_REFS_ARCHIVED_TREE=$RUNNER_TEMP/archive-REFS" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-AUTO" 5b3ae486707fe6c4355af772d2d571cc6bd4e8d1
+          echo "SALTA_AUTO_ARCHIVED_TREE=$RUNNER_TEMP/archive-AUTO" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-RECIPES" 07e8753942c65bf784e9fe614f969dd51b8c24a8
+          echo "SALTA_RECIPES_ARCHIVED_TREE=$RUNNER_TEMP/archive-RECIPES" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-VERSIONS" 5e0c4c871aa1316eafb1898dac48a1dd318b5356
+          echo "SALTA_VERSIONS_ARCHIVED_TREE=$RUNNER_TEMP/archive-VERSIONS" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-HISTORY" 563ddd93f35aae4f6b32cb2db5149f405879e856
+          echo "SALTA_HISTORY_ARCHIVED_TREE=$RUNNER_TEMP/archive-HISTORY" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-AUTHOR" 3dc093aa21badd7cc979ee508635f30d60dfc7e9
+          echo "SALTA_AUTHOR_ARCHIVED_TREE=$RUNNER_TEMP/archive-AUTHOR" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-LEGACY" dad0480975dd94b6ecc76a9bca6cbb4c9fe83a96
+          echo "SALTA_QUESTOES_LEGACY_TREE=$RUNNER_TEMP/archive-LEGACY" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_206" d11218ba7b4ad5bc58c483828d8b88262c9ab1b0
+          echo "SALTA_QUESTOES_PREDECESSOR_206_TREE=$RUNNER_TEMP/archive-PREDECESSOR_206" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_207" 6b531882428a6068e613306b502a694ff657e5cc
+          echo "SALTA_QUESTOES_PREDECESSOR_207_TREE=$RUNNER_TEMP/archive-PREDECESSOR_207" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_208" 3113973228bf1c6fae79a9ed4f3a130fafb8cdd6
+          echo "SALTA_QUESTOES_PREDECESSOR_208_TREE=$RUNNER_TEMP/archive-PREDECESSOR_208" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_210" d41f4071f662c27a7d0cfc43f8b0bb27891d14f4
+          echo "SALTA_QUESTOES_PREDECESSOR_210_TREE=$RUNNER_TEMP/archive-PREDECESSOR_210" >> "$GITHUB_ENV"
+      - name: Catalog, authoring, draft, media, scope and recovery contracts
+        run: |
+          node --test $(find questoes-service/authenticated-catalog -name '*.integration.test.mjs' -print | sort)
+  browsers:
+    needs: scope
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit, firefox]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install disposable local services and browser
+        run: |
+          npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/qa" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.62.1 axe-core@4.10.3
+          "$RUNNER_TEMP/qa/node_modules/.bin/playwright" install --with-deps ${{ matrix.browser }}
+          mkdir -p "$RUNNER_TEMP/captures"
+      - name: Historical Professor and draft migrations
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/archive-APP" c6dd566b30c7dbd2e841b0cdf5dca60d7f18ef23
+          echo "SALTA_APP_ARCHIVED_TREE=$RUNNER_TEMP/archive-APP" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-COMPOSER" 21c1e6c2083bfae4def1a6d69a54f81a66fae107
+          echo "SALTA_COMPOSER_ARCHIVED_TREE=$RUNNER_TEMP/archive-COMPOSER" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-RECOVERY" 31bccbf7be3afd76d4c0012ca0d3962e17f560a2
+          echo "SALTA_RECOVERY_ARCHIVED_TREE=$RUNNER_TEMP/archive-RECOVERY" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-REFS" d77b342ee8abb8696f92ce4109da241ce71b0dd3
+          echo "SALTA_REFS_ARCHIVED_TREE=$RUNNER_TEMP/archive-REFS" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-AUTO" 5b3ae486707fe6c4355af772d2d571cc6bd4e8d1
+          echo "SALTA_AUTO_ARCHIVED_TREE=$RUNNER_TEMP/archive-AUTO" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-RECIPES" 07e8753942c65bf784e9fe614f969dd51b8c24a8
+          echo "SALTA_RECIPES_ARCHIVED_TREE=$RUNNER_TEMP/archive-RECIPES" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-VERSIONS" 5e0c4c871aa1316eafb1898dac48a1dd318b5356
+          echo "SALTA_VERSIONS_ARCHIVED_TREE=$RUNNER_TEMP/archive-VERSIONS" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-HISTORY" 563ddd93f35aae4f6b32cb2db5149f405879e856
+          echo "SALTA_HISTORY_ARCHIVED_TREE=$RUNNER_TEMP/archive-HISTORY" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-AUTHOR" 3dc093aa21badd7cc979ee508635f30d60dfc7e9
+          echo "SALTA_AUTHOR_ARCHIVED_TREE=$RUNNER_TEMP/archive-AUTHOR" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-LEGACY" dad0480975dd94b6ecc76a9bca6cbb4c9fe83a96
+          echo "SALTA_QUESTOES_LEGACY_TREE=$RUNNER_TEMP/archive-LEGACY" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_206" d11218ba7b4ad5bc58c483828d8b88262c9ab1b0
+          echo "SALTA_QUESTOES_PREDECESSOR_206_TREE=$RUNNER_TEMP/archive-PREDECESSOR_206" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_207" 6b531882428a6068e613306b502a694ff657e5cc
+          echo "SALTA_QUESTOES_PREDECESSOR_207_TREE=$RUNNER_TEMP/archive-PREDECESSOR_207" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_208" 3113973228bf1c6fae79a9ed4f3a130fafb8cdd6
+          echo "SALTA_QUESTOES_PREDECESSOR_208_TREE=$RUNNER_TEMP/archive-PREDECESSOR_208" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_210" d41f4071f662c27a7d0cfc43f8b0bb27891d14f4
+          echo "SALTA_QUESTOES_PREDECESSOR_210_TREE=$RUNNER_TEMP/archive-PREDECESSOR_210" >> "$GITHUB_ENV"
+      - name: Integrated synthetic journeys, three engines, responsive and accessibility
+        env:
+          NODE_PATH: ${{ runner.temp }}/qa/node_modules
+          SALTA_BROWSERS: ${{ matrix.browser }}
+          SALTA_QUESTOES_STAGE_CAPTURES: ${{ runner.temp }}/captures
+        run: |
+          # The original A4 technical test from #237 is retained in source, not a P1 requirement.
+          node --test --test-name-pattern='^(?!.*measures the saved B recipe in actual A4).*' questoes-service/authenticated-catalog/app/tests/app.browser.spec.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quest-p1-01-${{ matrix.browser }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/captures/*.png
+          if-no-files-found: warn
+          retention-days: 7
+  existing-regression:
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Existing Corretor, Professor, Stats and Diario
+        run: node --test corretor/v2/tests/*.test.mjs plataforma/tests/*.test.mjs stats-worker/tests/*.test.mjs
+      - name: Existing local Diario integration
+        run: |
+          npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+          node --test stats-worker/tests/diario-d04.integration.mjs
