@@ -149,10 +149,11 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/qa/node_modules
           SALTA_BROWSERS: ${{ matrix.browser }}
+          SALTA_QUEST_P1_ONLY: '1'
           SALTA_QUESTOES_STAGE_CAPTURES: ${{ runner.temp }}/captures
         run: |
           # The original A4 technical test from #237 is retained in source, not a P1 requirement.
-          node --test --test-name-pattern='^(?!.*measures the saved B recipe in actual A4).*' questoes-service/authenticated-catalog/app/tests/app.browser.spec.mjs
+          node --test questoes-service/authenticated-catalog/app/tests/app.browser.spec.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

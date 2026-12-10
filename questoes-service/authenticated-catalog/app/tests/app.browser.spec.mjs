@@ -753,7 +753,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
 }
 
 for(const engine of (process.env.SALTA_BROWSERS??'chromium,webkit').split(',')){
- test(engine+' measures the saved B recipe in actual A4 on screen with no printable release',async t=>{
+ test(engine+' measures the saved B recipe in actual A4 on screen with no printable release',{skip:process.env.SALTA_QUEST_P1_ONLY==='1'?'Outside QUEST-P1-01: A4 technical feature not imported':false},async t=>{
   const browser=await browsers[engine].launch();t.after(()=>browser.close());
   const stage=await startApp({enabled:true,optIn:true,composerV2:true,versionPreview:true,versionRecipes:true,technicalA4:true,
    populatedA4:true,privateAuthoring:true});t.after(()=>stage.close());
