@@ -43,7 +43,7 @@ const BASE=`WITH verified_candidates AS NOT MATERIALIZED (
  ), matched_candidates AS MATERIALIZED (
  SELECT v.* FROM verified_candidates v
  WHERE NOT EXISTS(SELECT 1 FROM json_each(?) skip WHERE skip.value=v.id)
- AND EXISTS(SELECT 1 FROM json_each(?) quota 
+ AND EXISTS(SELECT 1 FROM json_each(?) quota
   JOIN json_each(v.question,'$.classifications') c
   WHERE (json_type(quota.value,'$.filter.topic') IS NULL OR json_extract(quota.value,'$.filter.topic')=json_extract(c.value,'$.topic'))
    AND (json_type(quota.value,'$.filter.difficulty') IS NULL OR json_extract(quota.value,'$.filter.difficulty')=json_extract(v.question,'$.difficulty'))
