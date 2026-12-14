@@ -1,0 +1,48 @@
+name: SALTA Worker validation (no deploy)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'auth-worker/**'
+      - 'stats-worker/**'
+      - 'plataforma/diario-teste.html'
+      - '.github/workflows/**'
+  push:
+    branches: [main]
+    paths:
+      - 'auth-worker/**'
+      - 'stats-worker/**'
+      - 'plataforma/diario-teste.html'
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Worker syntax and Diário regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact event commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Validate exact candidate without publication
+        shell: bash
+        run: |
+          test "$(git rev-parse --verify HEAD)" = "$GITHUB_SHA"
+          git show --format= --check HEAD
+          node --check auth-worker/worker.js
+          node --check stats-worker/worker.js
+          node --test stats-worker/tests/diario-periods.test.mjs

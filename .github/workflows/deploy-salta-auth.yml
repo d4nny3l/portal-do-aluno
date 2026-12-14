@@ -1,12 +1,6 @@
 name: Deploy SALTA Auth Worker
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "auth-worker/**"
-      - ".github/workflows/deploy-salta-auth.yml"
   workflow_dispatch:
 
 permissions:
