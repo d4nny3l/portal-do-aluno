@@ -1,0 +1,36 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {parseLcov,summarizeCoverage,coverageGaps,sourceDomain} from './coverage-report.mjs';
+const root=process.cwd();
+const tracked=new Set(['plataforma/sample.mjs','plataforma/other.mjs','stats-worker/sample.js','plataforma/tests/sample.test.mjs']);
+const rec=(file,lf,lh,bf,bh)=>'SF:'+file+'\nLF:'+lf+'\nLH:'+lh+'\nBRF:'+bf+'\nBRH:'+bh+'\nend_of_record\n';
+test('cobertura usa contagens ponderadas, não médias de percentuais, e exclui testes',()=>{
+  const parsed=parseLcov(rec('plataforma/sample.mjs',10,8,4,2)+rec('plataforma/other.mjs',30,3,0,0)+rec('plataforma/tests/sample.test.mjs',90,90,90,90),root,tracked);
+  assert.deepEqual(summarizeCoverage(parsed)['portal-e-atelie'],{files:2,lines:{covered:11,total:40,percent:27.5},branches:{covered:2,total:4,percent:50}});
+  assert.deepEqual(coverageGaps(tracked,new Set(parsed.keys()))['diario-e-estatisticas'],{tracked:1,measured:0,unmeasured:['stats-worker/sample.js']});
+  assert.equal(sourceDomain('stats-worker/vendor/a.js'),null);
+});
+test('recusa LCOV ausente, truncado, duplicado ou impossível',()=>{
+  for (const data of ['', 'SF:plataforma/sample.mjs\nLF:1',rec('plataforma/sample.mjs',1,2,0,0),rec('plataforma/sample.mjs',1,1,1,2),rec('plataforma/sample.mjs',1,1,0,0).repeat(2)]) assert.throws(()=>parseLcov(data,root,tracked),/LCOV/);
+});
+test('ramificações sem denominador são não aplicáveis, não 100%',()=>{
+  const report=summarizeCoverage(parseLcov(rec('stats-worker/sample.js',1,1,0,0),root,tracked));
+  assert.equal(report['diario-e-estatisticas'].branches.percent,null);
+});
+test('Node gera LCOV real e identifica ramo não exercitado em fonte sintética',()=>{
+  const dir=mkdtempSync(path.join(tmpdir(),'salta-cov-fixture-'));
+  try {
+    writeFileSync(path.join(dir,'calc.mjs'),'export const calc = flag => flag ? 2 : 3;\n');
+    writeFileSync(path.join(dir,'calc.test.mjs'),"import {test} from 'node:test';import assert from 'node:assert/strict';import {calc} from './calc.mjs';test('ramo',()=>assert.equal(calc(true),2));\n");
+    const out=path.join(dir,'coverage.info');
+    const run=spawnSync(process.execPath,['--test','--experimental-test-coverage','--test-reporter=tap','--test-reporter-destination=stdout','--test-reporter=lcov','--test-reporter-destination='+out,'calc.test.mjs'],{cwd:dir,encoding:'utf8',timeout:15000,env:{PATH:process.env.PATH}});
+    assert.equal(run.status,0,run.stderr);
+    const parsed=parseLcov(readFileSync(out,'utf8'),dir,new Set(['calc.mjs','calc.test.mjs']));
+    assert.equal(parsed.size,1);
+    assert.ok(parsed.get('calc.mjs').BRH<parsed.get('calc.mjs').BRF);
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});
