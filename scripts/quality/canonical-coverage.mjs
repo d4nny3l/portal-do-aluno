@@ -53,6 +53,50 @@ export function readV8(dir){
   assert.ok(files.length,'V8: arquivos brutos ausentes');
   return files.map(f=>JSON.parse(readFileSync(path.join(dir,f),'utf8')));
 }
+
+// The Istanbul LCOV reporter emits (line, branchMap ID, location index).
+// Reconcile every row, including the actual hit count; reject duplicate
+// physical locations rather than counting the same measured region twice.
+export function verifyBranchLocations(lcov,json,root,manifest){
+  const result=new Map();
+  for(const chunk of lcov.split('end_of_record')){
+    const sf=/^SF:(.+)$/m.exec(chunk);
+    if(!sf)continue;
+    const file=path.relative(root,path.resolve(root,sf[1])).split(path.sep).join('/');
+    if(!manifest.has(file))continue;
+    assert.ok(!result.has(file),'LCOV: fonte duplicada '+file);
+    const data=json[path.join(root,file)]??json[file];
+    assert.ok(data,'Istanbul: fonte ausente '+file);
+    assert.deepEqual(sorted(Object.keys(data.branchMap)),sorted(Object.keys(data.b)),'Istanbul: chaves divergentes '+file);
+    const source=readFileSync(path.join(root,file),'utf8');
+    assert.equal(hash(Buffer.from(source)),manifest.get(file).sha256,'Istanbul: fonte divergente '+file);
+    const lines=source.split(/\r?\n/);
+    const expected=new Map(),locations=new Set();
+    for(const [id,branch] of Object.entries(data.branchMap)){
+      const counts=data.b[id];
+      assert.ok(Array.isArray(branch.locations)&&Array.isArray(counts)&&branch.locations.length===counts.length,'Istanbul: inventário divergente '+file);
+      for(const [i,loc] of branch.locations.entries()){
+        for(const point of [loc.start,loc.end])assert.ok(Number.isSafeInteger(point.line)&&point.line>=1&&point.line<=lines.length&&Number.isSafeInteger(point.column)&&point.column>=0&&point.column<=lines[point.line-1].length+1,'Istanbul: posição inválida '+file);
+        assert.ok(loc.end.line>loc.start.line||loc.end.line===loc.start.line&&loc.end.column>=loc.start.column,'Istanbul: posição invertida '+file);
+        assert.ok(Number.isSafeInteger(counts[i])&&counts[i]>=0,'Istanbul: contagem inválida '+file);
+        const key=JSON.stringify([loc.start.line,loc.start.column,loc.end.line,loc.end.column]);
+        assert.ok(!locations.has(key),'Istanbul: localização repetida '+file);
+        locations.add(key);
+        expected.set([branch.line,id,i].join(','),counts[i]);
+      }
+    }
+    const actual=new Map();
+    for(const [,line,block,branch,taken] of chunk.matchAll(/^BRDA:(\d+),([^,\r\n]+),([^,\r\n]+),(\d+|-)$/gm)){
+      const key=[line,block,branch].join(',');
+      assert.ok(!actual.has(key),'LCOV: ramo duplicado '+file);
+      actual.set(key,taken==='-'?0:Number(taken));
+    }
+    assert.deepEqual(actual,expected,'LCOV: identidade/contagem de ramo divergente '+file);
+    result.set(file,{branches:actual.size,locations:locations.size,inventorySha256:hash(JSON.stringify(sorted(locations)))});
+  }
+  return Object.fromEntries(result);
+}
+
 export function canonicalReport({processes,root,manifest,tracked,nativeLcov,work,cli}){
   const normalized=normalizeV8(processes,root,manifest);
   const native=coverageEvidence({native:nativeLcov},root,tracked,manifest);
@@ -94,5 +138,8 @@ export function canonicalReport({processes,root,manifest,tracked,nativeLcov,work
     assert.equal(r.BRF,total,'LCOV: denominador de ramos divergente '+file);
     assert.equal(r.BRH,covered,'LCOV: numerador de ramos divergente '+file);
   }
+  const branchIdentity=verifyBranchLocations(lcov,json,root,manifest);
+  assert.deepEqual(sorted(Object.keys(branchIdentity)),sorted(records.keys()),'LCOV: identidade incompleta');
+  for(const [file,identity] of Object.entries(branchIdentity))normalized.sourceEvidence[file].branchIdentity=identity;
   return {lcov,records,evidence,sourceEvidence:normalized.sourceEvidence,istanbul:json,normalized:normalized.normalized};
 }

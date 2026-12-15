@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {normalizeV8,readV8,canonicalReport} from './canonical-coverage.mjs';
+import {normalizeV8,readV8,canonicalReport,verifyBranchLocations} from './canonical-coverage.mjs';
 
 function fixture(t){
   const root=mkdtempSync(path.join(tmpdir(),'dec65-canonical-'));
@@ -52,4 +52,15 @@ test('DEC65-A LCOV canônico exercita ramos complementares de imports versionado
   assert.ok(one.BRH<one.BRF,'um ramo deve permanecer não exercitado');
   assert.equal(both.BRH,both.BRF,'ramos complementares devem ser exercitados');
   assert.ok(both.BRF>=one.BRF,'não encolher denominador para simular cobertura');
+});
+
+test('DEC66-A detecta troca de hits entre ramos mesmo com os totais iguais',t=>{
+  const {root,file,manifest}=fixture(t);
+  const loc=(start,end)=>({start:{line:1,column:start},end:{line:1,column:end}});
+  const data={[path.join(root,file)]:{branchMap:{0:{line:1,locations:[loc(0,5)]},1:{line:1,locations:[loc(5,10)]}},b:{0:[1],1:[0]}}};
+  const lcov='SF:'+file+'\nBRDA:1,0,0,1\nBRDA:1,1,0,0\nend_of_record\n';
+  assert.equal(verifyBranchLocations(lcov,data,root,manifest)[file].branches,2);
+  assert.throws(()=>verifyBranchLocations(lcov.replace('1,0,0,1','1,0,0,0').replace('1,1,0,0','1,1,0,1'),data,root,manifest),/identidade/);
+  data[path.join(root,file)].branchMap[1].locations=[loc(0,5)];
+  assert.throws(()=>verifyBranchLocations(lcov,data,root,manifest),/repetida/);
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inlineEvidence,usedRanges,scriptOffset} from './inline-coverage.mjs';
+import {inlineEvidence,usedRanges,scriptOffset,consolidateInline} from './inline-coverage.mjs';
 test('DEC64-A associa intervalos de navegador à fonte HTML exata sem duplicar cobertura',()=>{
   const code='let a=1; let b=2;',url='http://127.0.0.1:1234/a.html',html='<html><script>'+code+'</script><script>let z=0;</script></html>';
   const result=inlineEvidence(html,url,[{url,text:code,ranges:[{start:0,end:8},{start:4,end:8}]}]);
@@ -27,4 +27,15 @@ test('DEC64-A script offsets use normalized HTML and prevent incorrect source at
   const offset=scriptOffset(html,1,8);
   assert.equal(inlineEvidence(html,url,[{url,text:code,sourceOffset:offset,ranges:[{start:0,end:code.length}]}]).scripts[0].status,'EXERCISED');
   assert.equal(inlineEvidence(html,url,[{url,text:code,sourceOffset:offset+1,ranges:[{start:0,end:code.length}]}]).scripts[0].status,'NOT_INSTRUMENTED');
+});
+
+test('DEC66-A une visitas complementares sem somar denominadores inline',()=>{
+  const file='a.html',url='http://localhost/a.html',code='let a=1;let b=2;',html='<script>'+code+'</script>';
+  const a=inlineEvidence(html,url,[{url,text:code,ranges:[{start:0,end:8}]}]);
+  const b=inlineEvidence(html,url,[{url,text:code,ranges:[{start:8,end:code.length}]}]);
+  const merged=consolidateInline({[file]:html,'other.html':'<script>let c=3;</script>'},[{file,...a},{file,...b},{file,...a}]);
+  assert.equal(merged.files[file].percent,100);
+  assert.equal(merged.files[file].totalMeasuredCodeUnits,a.scripts[0].totalCodeUnits);
+  assert.equal(merged.files['other.html'].percent,null);
+  assert.throws(()=>consolidateInline({[file]:html},[{file,...a,htmlSha256:'bad'}]),/documento divergente/);
 });

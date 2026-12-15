@@ -17,7 +17,7 @@ export function inlineEvidence(html,documentUrl,entries){
     const offset=m.index+m[0].indexOf('>')+1;
     const candidates=entries.filter(e=>e.url===documentUrl&&e.text===source&&(e.sourceOffset===undefined||e.sourceOffset===offset));
     const identical=html.split(source).length-1;
-    let status='NOT_INSTRUMENTED',covered=null,total=null;
+    let status='NOT_INSTRUMENTED',covered=null,total=null,executedRanges=[];
     if(identical!==1)status='AMBIGUOUS_SOURCE';
     else if(candidates.length){
       const flags=new Uint8Array(source.length);
@@ -25,11 +25,12 @@ export function inlineEvidence(html,documentUrl,entries){
         assert.ok(Number.isSafeInteger(range.start)&&Number.isSafeInteger(range.end)&&range.start>=0&&range.end<=source.length&&range.start<=range.end,'Invalid Chromium coverage range');
         flags.fill(1,range.start,range.end);
       }
+      for(let i=0;i<flags.length;){if(!flags[i]){i++;continue;}const start=i;while(i<flags.length&&flags[i])i++;executedRanges.push({start,end:i});}
       covered=0;total=0;
       for(let i=0;i<source.length;i++)if(!/\s/.test(source[i])){total++;covered+=flags[i];}
       status=covered?'EXERCISED':'MEASURED_UNEXERCISED';
     }
-    scripts.push({offsetUtf16:offset,sourceSha256:hash(source),status,coveredCodeUnits:covered,totalCodeUnits:total,percent:total?Number((100*covered/total).toFixed(2)):null});
+    scripts.push({offsetUtf16:offset,sourceSha256:hash(source),lengthUtf16:source.length,executedRanges,status,coveredCodeUnits:covered,totalCodeUnits:total,percent:total?Number((100*covered/total).toFixed(2)):null});
   }
   return {documentUrl,htmlSha256,metric:'non-whitespace UTF-16 code units in inline scripts; not LCOV lines/branches',scripts};
 }
@@ -56,4 +57,39 @@ export function scriptOffset(html,line,column){
   let offset=column;
   for(let i=0;i<line;i++)offset+=lines[i].length+1;
   return offset;
+}
+
+// Union actual executed intervals across visits, never percentages. Retain
+// unobserved files and scripts with null coverage; different viewport results
+// remain available in the original per-visit evidence.
+export function consolidateInline(documents,visits){
+  const result={metric:'non-whitespace UTF-16 code units; not LCOV',files:{},measuredFiles:0,unmeasuredFiles:0,coveredCodeUnits:0,totalMeasuredCodeUnits:0};
+  for(const [file,html] of Object.entries(documents)){
+    const matching=visits.filter(v=>v.file===file);
+    const url='http://127.0.0.1/'+file;
+    const baseline=inlineEvidence(html,url,[]);
+    const normalized=html.replace(/\r\n?/g,'\n');
+    const entries=[];
+    for(const v of matching){
+      assert.equal(v.htmlSha256,baseline.htmlSha256,'Inline: documento divergente '+file);
+      for(const s of v.scripts){
+        const original=baseline.scripts.find(o=>o.offsetUtf16===s.offsetUtf16&&o.sourceSha256===s.sourceSha256&&o.lengthUtf16===s.lengthUtf16);
+        assert.ok(original,'Inline: script divergente '+file);
+        if(!['EXERCISED','MEASURED_UNEXERCISED'].includes(s.status))continue;
+        const text=normalized.slice(s.offsetUtf16,s.offsetUtf16+s.lengthUtf16);
+        const observed=inlineEvidence(html,url,[{url,text,sourceOffset:s.offsetUtf16,ranges:s.executedRanges}]).scripts.find(o=>o.offsetUtf16===s.offsetUtf16);
+        assert.equal(observed.coveredCodeUnits,s.coveredCodeUnits,'Inline: numerador divergente '+file);
+        assert.equal(observed.totalCodeUnits,s.totalCodeUnits,'Inline: denominador divergente '+file);
+        entries.push({url,text,sourceOffset:s.offsetUtf16,ranges:s.executedRanges});
+      }
+    }
+    const merged=inlineEvidence(html,url,entries);
+    const measured=merged.scripts.filter(s=>s.totalCodeUnits!==null);
+    const covered=measured.reduce((n,s)=>n+s.coveredCodeUnits,0),total=measured.reduce((n,s)=>n+s.totalCodeUnits,0);
+    result.files[file]={htmlSha256:merged.htmlSha256,visits:matching.length,scripts:merged.scripts,status:!merged.scripts.length?'NO_INLINE_SCRIPT_IDENTIFIED':!measured.length?'NOT_INSTRUMENTED':measured.length===merged.scripts.length?'MEASURED':'PARTIAL',coveredCodeUnits:measured.length?covered:null,totalMeasuredCodeUnits:measured.length?total:null,percent:total?Number((100*covered/total).toFixed(2)):null};
+    if(measured.length)result.measuredFiles++;
+    else result.unmeasuredFiles++;
+    result.coveredCodeUnits+=covered;result.totalMeasuredCodeUnits+=total;
+  }
+  return result;
 }

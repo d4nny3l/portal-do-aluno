@@ -162,3 +162,38 @@ CI 49539689973; evidência browser da DEC64-A: 49542498124.
 E303: oito falhas institucionais no candidato ba37287328d7367df35aeea2c3b31aab6763cfb8,
 CI 49542498113; nenhuma tentativa de modificar guard ou caminhos protegidos.
 Nenhum merge, deploy, branch ou PR adicional. Separação exclusivamente conceitual.
+
+## DEC66-A — baseline canônica auditável
+
+Artefato 16882665830, CI 49544481157, candidato ad18365987b1e97a7cf919c3324dc2fd5452c8b2,
+árvore 70a7796bd087ce7da1f722039b741d966868db61, Node 24.22.3.
+785 testes: 775 PASS, 8 FAIL E303, 2 TODO OMR. Sem falha de contabilização.
+95/173 fontes instrumentadas, 78 não instrumentadas. c8 consolidado: 11765/15245
+linhas, 7005/8507 ramos; 23739 entradas BRDA conferidas em nove relatórios.
+Nenhuma divergência de identificadores, contagens ou duplicação de localização
+no combinado. A baseline anterior Node não possui ramos únicos para seis
+domínios; não comparar os percentuais como ganho funcional.
+
+| Domínio | Linhas c8 | Ramos c8 | Arquivos medidos/total |
+| --- | ---: | ---: | ---: |
+| Biblioteca/Avaliações | 1281/1437 | 978/1192 | 17/26 |
+| Corretor/PDF | 4834/5206 | 3330/3849 | 42/47 |
+| Laboratórios OMR | 1891/2207 | 948/1095 | 19/34 |
+| Portal/Ateliê | 1257/1496 | 781/999 | 8/16 |
+| Ferramentas | 626/845 | 317/363 | 2/41 |
+| QUALITY | 451/607 | 254/285 | 5/7 |
+| Auth | 128/272 | 36/49 | 1/1 |
+| Diário/Stats | 1297/3175 | 361/675 | 1/1 |
+
+Matriz de escopo: Corretor, Auth, Stats, assessments-service, laboratórios
+e demais pins E303 congelados; cobertura somente por execução de testes
+existentes e jornadas externas autorizadas. Não modificar essas fontes.
+Sem homologação óptica física, autenticação real, consulta pública com
+Turnstile real, exportação XLSX real, Banco de Questões ausente da árvore
+integrada, nem workerd isolado medido pelo Node. CSS não é JS executável.
+Inline: inventário de HTML rastreado; união de intervalos por hash e posição;
+arquivos sem instrumentação não recebem 100% ou zero presumido. O módulo
+de relatórios públicos legado e o Diário possuem conjuntos de dados
+distintos; a fixture compartilhada testa as interfaces existentes sem
+afirmar sincronização automática. Unidade STATS preservada, oito falhas
+institucionais não são alvo de correção. QUALITY em preparação para auditoria.

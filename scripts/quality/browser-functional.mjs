@@ -6,7 +6,7 @@ import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import worker from '../../stats-worker/worker.js';
 import {fixture} from '../../stats-worker/tests/support/d04-fixture.mjs';
-import {inlineEvidence,usedRanges,scriptOffset} from './inline-coverage.mjs';
+import {inlineEvidence,usedRanges,scriptOffset,consolidateInline} from './inline-coverage.mjs';
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const out=process.env.SALTA_FUNCTIONAL_OUT,modulePath=process.env.SALTA_PLAYWRIGHT_MODULE;
@@ -34,8 +34,9 @@ try{
   for(const width of [390,1440]){
     const f=fixture();
     const db=f.db;
-    db.sqlite.exec('CREATE TABLE alunos(codigo TEXT PRIMARY KEY,nome TEXT,turma TEXT,bimestre1_avaliacoes TEXT,bimestre2_avaliacoes TEXT,bimestre3_avaliacoes TEXT,bimestre4_avaliacoes TEXT)');
-    db.sqlite.prepare('INSERT INTO alunos VALUES(?,?,?,?,?,?,?)').run('2026SYN','Aluno Sintético','Turma sintética A','[]','[]','[]','[]');
+    db.sqlite.exec('CREATE TABLE alunos(codigo TEXT PRIMARY KEY,nome TEXT,turma TEXT,ultima_atualizacao TEXT,'+Array.from({length:4},(_,i)=>['status TEXT','media REAL','vistos REAL','avaliacoes TEXT'].map(field=>'bimestre'+(i+1)+'_'+field).join(',')).join(',')+')');
+    const seedStudent=(code,name,cls,grades)=>db.sqlite.prepare('INSERT INTO alunos VALUES('+Array(20).fill('?').join(',')+')').run(code,name,cls,'2026-11-10',...Array.from({length:4},(_,i)=>[grades[i]===null?'nao_iniciado':'concluido',grades[i],grades[i]===null?null:i+1,JSON.stringify(grades[i]===null?[]:[{nome:'Avaliação sintética '+(i+1),pontos:grades[i]}])]).flat());
+    seedStudent('2026SYN','Aluno Sintético','Turma sintética A',[6,7,8,9]);
     const env={...f.env,DB:db,PROFESSOR_DISPLAY_NAME:'Professor Sintético'};
     // Seed academic data through the real Diary API, not its report formula.
     // Values are synthetic and this memory database is created per viewport.
@@ -76,9 +77,9 @@ try{
         if(u.pathname==='/auth/logout'&&method==='POST'){signedIn=false;return json({ok:true});}
         if(u.pathname==='/public/student-lookup'&&method==='POST'){
           const b=req.postDataJSON();if(b.codigo!=='2026SYN'||b.turnstileToken!=='synthetic-token')return json({error:'Fixture inválida'},400);
-          return json({codigo:'2026SYN',nome:'Aluno Sintético',turma:'Turma sintética A',bimestre1_media:7,bimestre1_status:'concluido'});
+          return json(db.sqlite.prepare('SELECT * FROM alunos WHERE codigo=?').get(b.codigo));
         }
-        const permitted=new Set(['GET /diario/resumo','GET /diario/alunos','GET /diario/frequencia/ocorrencias','GET /diario/frequencia/contrato','GET /diario/frequencia/ocorrencias/rascunho','POST /diario/frequencia/ocorrencias','GET /diario/relatorios','GET /comms/teacher/announcements','POST /comms/teacher/announcement','GET /comms/student','POST /comms/student/read','GET /public/grade-rule','GET /comms/teacher/announcement-readers']);
+        const permitted=new Set(['GET /diario/resumo','GET /diario/alunos','GET /diario/frequencia/ocorrencias','GET /diario/frequencia/contrato','GET /diario/frequencia/ocorrencias/rascunho','POST /diario/frequencia/ocorrencias','GET /diario/relatorios','GET /comms/teacher/announcements','POST /comms/teacher/announcement','GET /comms/student','POST /comms/student/read','GET /public/grade-rule','GET /comms/teacher/announcement-readers','GET /admin/turmas','GET /admin/alunos','GET /admin/aluno','GET /admin/turma-estatistica','GET /admin/estatistica-global','GET /admin/acessos-alunos']);
         if(!permitted.has(method+' '+u.pathname)){blocked.push(method+' '+u.pathname);return route.abort();}
         const response=await worker.fetch(new Request('https://salta-functional.test'+u.pathname+u.search,{method,headers:{Origin:'https://d4nny3l.github.io','Content-Type':'application/json',...(signedIn?{Cookie:'synthetic=valid'}:{})},...(req.postData()?{body:req.postData()}:{})}),env);
         return route.fulfill({status:response.status,headers:{...cors,'content-type':'application/json'},body:await response.text()});
@@ -188,6 +189,46 @@ try{
         await page.locator('body.auth-ready').waitFor();
         assert.ok(await page.locator('a.reports-card').count()>=3);
       });
+      // The legacy public portal dataset and Diary have distinct stores.
+      // Exercise the real statistics contracts using a shared synthetic
+      // public fixture; no claim of automatic Diary-to-legacy synchronization.
+      seedStudent('2026SYNB','Aluno Sintético B','Turma sintética A',[4,5,6,7]);
+      seedStudent('2026SYNE','Aluno Sintético EJA','Turma sintética EJA',[5,7,null,null]);
+      db.sqlite.prepare("INSERT INTO salta_student_access_logs(student_code,accessed_at) VALUES(?,datetime('now'))").run('2026SYN');
+      db.sqlite.prepare("INSERT INTO salta_student_access_logs(student_code,accessed_at) VALUES(?,datetime('now'))").run('2026SYNB');
+      await inspect('plataforma/estatistica-individual.html',async()=>{
+        await page.locator('#turma option[value="Turma sintética A"]').waitFor({state:'attached'});
+        await page.locator('#turma').selectOption('Turma sintética A');
+        await page.locator('#alunoSelect').selectOption('2026SYN');
+        await page.waitForFunction(()=>document.querySelector('#pFinal')?.textContent==='7,5');
+        assert.equal(await page.locator('#bimTabs button').count(),4);
+        await page.locator('#bimTabs button').nth(3).click();
+        assert.equal(await page.locator('#bim4 .summary-card strong').first().textContent(),'9,0');
+        await page.locator('#bim4').getByText('Avaliação sintética 4',{exact:true}).waitFor();
+      });
+      await inspect('plataforma/estatistica-turma.html',async()=>{
+        await page.locator('#turma option[value="Turma sintética A"]').waitFor({state:'attached'});
+        await page.locator('#periodo').selectOption('final');
+        await page.locator('#turma').selectOption('Turma sintética A');
+        await page.waitForFunction(()=>document.querySelector('#mMedia')?.textContent==='6,5');
+        assert.equal(await page.locator('#mTotal').textContent(),'2');
+        assert.equal(await page.locator('#students tr').count(),2);
+        assert.equal(await page.locator('#mMaior').textContent(),'7,5');
+        assert.equal(await page.locator('#mMenor').textContent(),'5,5');
+        await page.locator('#turma').selectOption('__GLOBAL__');
+        await page.waitForFunction(()=>document.querySelector('#gTotal')?.textContent==='3');
+        assert.equal(await page.locator('#globalClasses tr').count(),2);
+        assert.equal(await page.locator('#globalStudents tr').count(),3);
+        assert.equal(await page.locator('#gMedia').textContent(),'6,3');
+      });
+      await inspect('plataforma/estatistica-acessos.html',async()=>{
+        await page.waitForFunction(()=>document.querySelector('#totalAccesses')?.textContent==='2');
+        assert.equal(await page.locator('#rows tr').count(),2);
+        await page.locator('#classFilter').selectOption('Turma sintética A');
+        await page.locator('#studentFilter').selectOption('2026SYN');
+        await page.waitForFunction(()=>document.querySelectorAll('#rows tr').length===1);
+        assert.equal(await page.locator('#rows tr td').first().textContent(),'Aluno Sintético');
+      });
       // Persistence after a fresh student lookup, not merely button state.
       await inspect('index.html',async()=>{
         await page.locator('#studentCode').fill('2026SYN');
@@ -220,7 +261,8 @@ try{
 finally{
   if(browser)await browser.close();
   await new Promise(resolve=>server.close(resolve));
+  try{report.inlineConsolidated=consolidateInline(Object.fromEntries([...tracked].filter(f=>f.endsWith('.html')).sort().map(f=>[f,readFileSync(path.join(root,f),'utf8')])),report.inlineCoverage);}catch(e){report.failures.push({error:e.message});}
   writeFileSync(path.join(out,'functional-browser-report.json'),JSON.stringify(report,null,2)+'\n');
-  console.log(JSON.stringify(report,null,2));
+  console.log(JSON.stringify({...report,inlineConsolidated:report.inlineConsolidated?{...report.inlineConsolidated,files:Object.fromEntries(Object.entries(report.inlineConsolidated.files).map(([f,v])=>[f,{status:v.status,coveredCodeUnits:v.coveredCodeUnits,totalMeasuredCodeUnits:v.totalMeasuredCodeUnits,percent:v.percent}]))}:null,inlineCoverage:report.inlineCoverage.map(v=>({...v,scripts:v.scripts.map(({executedRanges,...s})=>s)}))},null,2));
 }
 if(report.failures.length)process.exitCode=1;
