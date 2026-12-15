@@ -10,7 +10,16 @@ function setup(t){
   insert.run('2026SYN','Pessoa Sintética Um','Turma sintética A','[]','[]','[]','[]');
   insert.run('2026SYNT','Pessoa Sintética Dois','Turma sintética A','[]','[]','[]','[]');
   insert.run('2026EJA','Pessoa Sintética Três','EJA sintética','[]','[]','[]','[]');
-  const env={DB:db,AUTH:{fetch:async()=>Response.json({authenticated:true})},PROFESSOR_DISPLAY_NAME:'Professor Sintético'};
+  // D1 real devolve promises. O adaptador SQLite compartilhado é síncrono;
+  // preservar o contrato assíncrono inclusive nas migrações que usam .catch().
+  const wrap=statement=>({
+    statement,bind:(...args)=>wrap(statement.bind(...args)),
+    async run(){return statement.run();},
+    async first(){return statement.first();},
+    async all(){return statement.all();}
+  });
+  const asyncD1={prepare:sql=>wrap(db.prepare(sql)),batch:statements=>db.batch(statements.map(s=>s.statement))};
+  const env={DB:asyncD1,AUTH:{fetch:async()=>Response.json({authenticated:true})},PROFESSOR_DISPLAY_NAME:'Professor Sintético'};
   const call=async(route,{method='GET',body}={})=>{
     const r=await worker.fetch(new Request('https://salta-journey.test'+route,{method,headers:{Origin:'https://d4nny3l.github.io','Content-Type':'application/json',Cookie:'synthetic=valid'},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
     return {status:r.status,body:await r.json()};
