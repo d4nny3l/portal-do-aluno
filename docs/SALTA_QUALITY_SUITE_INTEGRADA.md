@@ -73,3 +73,10 @@ inalterados. Não é certificação visual integral, nem cobertura quantitativa
 de linhas/branches. Diário, Estatísticas, Corretor e Biblioteca autenticados,
 jornadas de edição e persistência em navegador e as referências definitivas
 continuam pendentes. Os dois TODO históricos do OMR permanecem explícitos.
+
+A execução DEC61 #49537508214 bloqueou antes dos testes: o evento trouxe a
+base histórica 196e7d0, mas o merge sintético b51c5a2 tinha pai 91ce01a
+(main atual). O portão agora exige HEAD igual ao SHA do evento, segundo pai
+igual ao PR HEAD, primeiro pai igual a origin/main e base informada pelo evento
+ancestral desse primeiro pai. A retenção de regressões usa o primeiro pai real.
+Se main avançar durante o checkout, a execução falha em vez de certificar base antiga.

@@ -32,8 +32,12 @@ jobs:
           set -eu
           test "$(git rev-parse HEAD)" = "$EVENT_SHA"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            test "$(git rev-parse HEAD^1)" = "$PR_BASE"
+            BASE_ACTUAL="$(git rev-parse HEAD^1)"
+            test "$BASE_ACTUAL" = "$(git rev-parse refs/remotes/origin/main)"
             test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+            git merge-base --is-ancestor "$PR_BASE" "$BASE_ACTUAL"
+            echo "Base do evento: $PR_BASE; base combinada e atual: $BASE_ACTUAL"
+            echo "SALTA_QUALITY_BASE=$BASE_ACTUAL" >> "$GITHUB_ENV"
           fi
           git log -1 --format='Testando %H, árvore %T'
       - name: Recuperar referências auditadas que podem faltar no checkout
@@ -44,8 +48,6 @@ jobs:
       - name: Instalar as dependências do laboratório
         run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
       - name: Rodar as regressões e integrações sintéticas
-        env:
-          SALTA_QUALITY_BASE: ${{ github.event.pull_request.base.sha }}
         run: node scripts/quality/run.mjs integrada
 
   visual-candidato:
@@ -69,8 +71,12 @@ jobs:
           set -eu
           test "$(git rev-parse HEAD)" = "$EVENT_SHA"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            test "$(git rev-parse HEAD^1)" = "$PR_BASE"
+            BASE_ACTUAL="$(git rev-parse HEAD^1)"
+            test "$BASE_ACTUAL" = "$(git rev-parse refs/remotes/origin/main)"
             test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+            git merge-base --is-ancestor "$PR_BASE" "$BASE_ACTUAL"
+            echo "Base do evento: $PR_BASE; base combinada e atual: $BASE_ACTUAL"
+            echo "SALTA_QUALITY_BASE=$BASE_ACTUAL" >> "$GITHUB_ENV"
           fi
       - name: Instalar navegadores na área temporária
         run: |
