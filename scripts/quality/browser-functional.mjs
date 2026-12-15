@@ -37,6 +37,21 @@ try{
     db.sqlite.exec('CREATE TABLE alunos(codigo TEXT PRIMARY KEY,nome TEXT,turma TEXT,bimestre1_avaliacoes TEXT,bimestre2_avaliacoes TEXT,bimestre3_avaliacoes TEXT,bimestre4_avaliacoes TEXT)');
     db.sqlite.prepare('INSERT INTO alunos VALUES(?,?,?,?,?,?,?)').run('2026SYN','Aluno Sintético','Turma sintética A','[]','[]','[]','[]');
     const env={...f.env,DB:db,PROFESSOR_DISPLAY_NAME:'Professor Sintético'};
+    // Seed academic data through the real Diary API, not its report formula.
+    // Values are synthetic and this memory database is created per viewport.
+    const academic=async(route,body,method,status)=>{
+      const r=await f.call(route,{method,body});
+      assert.equal(r.status,status,JSON.stringify(r.body));return r.body;
+    };
+    for(const item of [
+      {title:'Prova sintética DEC64',component:'prova',max_score:5,score:4},
+      {title:'Estudo sintético DEC64',component:'estudo_dirigido',max_score:3,score:1},
+      {title:'Recuperação sintética DEC64',component:'recuperacao_estudo',max_score:3,score:3},
+      {title:'Visto sintético DEC64',component:'caderno',max_score:0,kind:'visto',completed:true}
+    ]){
+      const created=await academic('/itens',{class_id:1,period:4,title:item.title,component:item.component,max_score:item.max_score,kind:item.kind||'avaliacao',...(item.kind==='visto'?{activity_date:'2026-11-09'}:{})},'POST',201);
+      await academic('/notas',{item_id:created.id,registros:[{student_id:1,...(item.kind==='visto'?{completed:true}:{score:item.score})}]},'PUT',200);
+    }
     const ctx=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block',reducedMotion:'reduce',locale:'pt-BR',timezoneId:'UTC'});
     const calls=[],blocked=[],errors=[];
     let signedIn=false;
@@ -46,7 +61,7 @@ try{
         const req=route.request(),u=new URL(req.url()),method=req.method();
         if(u.origin===origin)return route.continue();
         if(u.hostname==='challenges.cloudflare.com'&&u.pathname==='/turnstile/v0/api.js')return route.fulfill({contentType:'application/javascript',body:'window.turnstile={render:(s,o)=>{window.__fixture=o;return 1},execute:()=>window.__fixture.callback("synthetic-token"),reset:()=>{}}'});
-        // Exporting XLSX is outside this read-only Diary journey.
+        // Exporting XLSX is outside this Diary journey.
         if(u.href==='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js')return route.fulfill({contentType:'application/javascript',body:'/* XLSX export not exercised in this isolated journey */'});
         if(u.origin!=='https://salta-stats.dannyel-moises.workers.dev'){blocked.push(u.origin+u.pathname);return route.abort();}
         if(method==='OPTIONS')return route.fulfill({status:204,headers:cors});
@@ -63,7 +78,7 @@ try{
           const b=req.postDataJSON();if(b.codigo!=='2026SYN'||b.turnstileToken!=='synthetic-token')return json({error:'Fixture inválida'},400);
           return json({codigo:'2026SYN',nome:'Aluno Sintético',turma:'Turma sintética A',bimestre1_media:7,bimestre1_status:'concluido'});
         }
-        const permitted=new Set(['GET /diario/resumo','GET /comms/teacher/announcements','POST /comms/teacher/announcement','GET /comms/student','POST /comms/student/read','GET /public/grade-rule','GET /comms/teacher/announcement-readers']);
+        const permitted=new Set(['GET /diario/resumo','GET /diario/alunos','GET /diario/frequencia/ocorrencias','GET /diario/frequencia/contrato','GET /diario/frequencia/ocorrencias/rascunho','POST /diario/frequencia/ocorrencias','GET /diario/relatorios','GET /comms/teacher/announcements','POST /comms/teacher/announcement','GET /comms/student','POST /comms/student/read','GET /public/grade-rule','GET /comms/teacher/announcement-readers']);
         if(!permitted.has(method+' '+u.pathname)){blocked.push(method+' '+u.pathname);return route.abort();}
         const response=await worker.fetch(new Request('https://salta-functional.test'+u.pathname+u.search,{method,headers:{Origin:'https://d4nny3l.github.io','Content-Type':'application/json',...(signedIn?{Cookie:'synthetic=valid'}:{})},...(req.postData()?{body:req.postData()}:{})}),env);
         return route.fulfill({status:response.status,headers:{...cors,'content-type':'application/json'},body:await response.text()});
@@ -132,9 +147,42 @@ try{
         await page.getByRole('button',{name:'Ver quem leu'}).click();
         await page.locator('.reader-list').getByText('Aluno Sintético',{exact:false}).waitFor();
       });
+      await page.clock.setFixedTime(new Date('2026-11-10T12:00:00Z'));
       await inspect('plataforma/diario-teste.html',async()=>{
         await page.waitForFunction(()=>document.querySelector('#metricStudents')?.textContent==='60');
         assert.equal(await page.locator('#metricClasses').textContent(),'3');
+        await page.locator('#quickClasses [data-open-class="1"]').click();
+        await page.locator('#section-turma [data-class-action="frequencia"]').click();
+        await page.locator('#entryPeriodTabs [data-period="4"]').click();
+        const occurrence=page.locator('#attendanceCalendar [data-open-occurrence*="2026-11-09"]').filter({hasText:'08:00–08:50'});
+        await occurrence.waitFor();
+        await occurrence.click();
+        const editor=page.locator('#attendanceEditor');
+        await editor.locator('[data-confirm-attendance]').first().waitFor();
+        assert.deepEqual(f.counts(),{sessions:0,records:0,receipts:0});
+        for(const id of [4,12,27]){
+          const mark=editor.locator('[data-toggle-attendance][data-student="'+id+'"]').first();
+          await mark.click();
+          await page.waitForFunction(id=>document.querySelector('#attendanceEditor [data-toggle-attendance][data-student="'+id+'"]')?.textContent==='F',id);
+        }
+        assert.deepEqual(f.counts(),{sessions:0,records:0,receipts:0});
+        await editor.locator('[data-confirm-attendance]').first().click();
+        await page.getByText('Chamada confirmada: 27 presente(s), 3 falta(s).',{exact:true}).waitFor();
+        assert.deepEqual(f.counts(),{sessions:1,records:30,receipts:1});
+        assert.deepEqual(db.sqlite.prepare('SELECT student_id FROM salta_diario_lesson_records WHERE present=0 ORDER BY student_id').all().map(r=>r.student_id),[4,12,27]);
+        await page.locator('#attendanceBack').click();
+        await occurrence.getByText('Lançada · 27 de 30',{exact:true}).waitFor();
+        await page.locator('#section-lancamentos [data-open-section="turma"]').click();
+        await page.locator('#section-turma [data-open-section="inicio"]').click();
+        await page.locator('#section-inicio [data-open-section="relatorios"]').click();
+        await page.locator('#reportClasses [data-report-class="1"]').click();
+        await page.locator('#reportPeriod').selectOption('4');
+        await page.waitForFunction(()=>{
+          const row=[...document.querySelectorAll('#reportTable tbody tr')].find(r=>r.cells[0]?.textContent==='Pessoa Sintética 1');
+          return row?.cells[row.cells.length-1]?.textContent==='9,0';
+        });
+        assert.equal(await page.locator('#reportTable tbody tr').count(),30);
+        assert.equal(await page.locator('#reportTable tbody').getByText('Pessoa Sintética 31',{exact:true}).count(),0);
       });
       await inspect('plataforma/estatistica.html',async()=>{
         await page.locator('body.auth-ready').waitFor();
