@@ -1,5 +1,6 @@
 import {execFileSync, spawnSync} from 'node:child_process';
-import {existsSync, mkdtempSync, rmSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {parseLcov, summarizeCoverage, coverageGaps} from './coverage-report.mjs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -69,7 +70,8 @@ function main(args) {
   if (rest.length||!['integrada','base','inventario','historico'].includes(profile)) {
     throw Error('Uso: node scripts/quality/run.mjs [integrada|base|inventario|historico]');
   }
-  const groups=classify(git(['ls-files','-z']).split('\0').filter(Boolean));
+  const tracked=new Set(git(['ls-files','-z']).split('\0').filter(Boolean));
+  const groups=classify([...tracked]);
   const omitted=new Set(profile==='historico'?[...groups.keys()].filter(name=>name!==historical)
     :[historical,...(profile==='base'?[runtime]:[])]);
   for (const [name,files] of groups) {
@@ -105,6 +107,9 @@ function main(args) {
   };
   const total=Object.fromEntries(labels.map(label=>[label,0]));
   const failures=[];
+  const measure=profile==='integrada';
+  const coverageByGroup={};
+  const measured=new Set();
   try {
     for (const [name,files] of groups) {
       if (omitted.has(name)) continue;
@@ -123,7 +128,9 @@ function main(args) {
           continue;
         }
       }
-      const result=spawnSync(process.execPath,['--test','--test-reporter=tap','--test-concurrency=1',
+      const coverageFile=path.join(home,name+'.info');
+      const coverageArgs=measure?['--experimental-test-coverage','--test-reporter-destination=stdout','--test-reporter=lcov','--test-reporter-destination='+coverageFile]:[];
+      const result=spawnSync(process.execPath,['--test','--test-reporter=tap',...coverageArgs,'--test-concurrency=1',
         '--test-timeout=120000',...files],{cwd:root,env,encoding:'utf8',
         maxBuffer:20*1024*1024,timeout:name===runtime?600_000:180_000});
       const {ok,counts,allowed}=report(result,name);
@@ -133,6 +140,16 @@ function main(args) {
         for (const line of result.stdout.split('\n')) if (/^\s*(?:not )?ok .*# (?:TODO|SKIP)/i.test(line)) console.log(line.trim());
       }
       if (counts && !allowed) console.error("Omissão de testes não aprovada em "+name);
+      if (measure&&ok) {
+        try {
+          const records=parseLcov(readFileSync(coverageFile,'utf8'),root,tracked);
+          coverageByGroup[name]=summarizeCoverage(records);
+          for (const file of records.keys()) measured.add(file);
+        } catch(error) {
+          failures.push(name+':cobertura');
+          console.error('FALHOU medição de cobertura '+name+': '+error.message);
+        }
+      }
       if (!ok) {
         failures.push(name);
         if (result.error) console.error(result.error.message);
@@ -146,6 +163,10 @@ function main(args) {
   }
   console.log('SALTA Quality | '+profile+' | '+git(['rev-parse','HEAD']).trim()+' | Node '+process.version);
   console.log(JSON.stringify({total,failures,omitted:[...omitted]}));
+  if (measure) {
+    console.log('COBERTURA NODE: resultados por execução; não somar denominadores entre grupos. Sem cobertura de browser/Workers isolados/HTML ou TS não instrumentado.');
+    console.log(JSON.stringify({coverageStatus:failures.length?'PARCIAL':'EXECUCAO_CONCLUIDA',coverageByGroup,coverageGaps:coverageGaps(tracked,measured)}));
+  }
   if (failures.length) process.exitCode=1;
 }
 
