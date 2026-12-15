@@ -105,3 +105,35 @@ especializada validou as cinco jornadas no HEAD 7252eba, 36/36 testes e 1/1
 integração D1 local. O guard E303 ainda bloqueia alterações no diretório
 stats-worker, inclusive testes novos. Não mudar o guard nem autorizar
 publicação enquanto o conflito de escopo não for deliberado.
+
+## DEC64-A — fronteiras, evidência e continuidade
+
+Checkpoint imutável por SHA: correção de calendário 164e787753b2407b65ad3189c7fd1c21ac61aa29;
+CI especializada 49539689973 (falha antes em 49539519915; 33/33 e D1 local depois).
+Nenhuma nova alteração em stats-worker, auth-worker, assessments-service,
+corretor/v2, laboratorio ou caminhos fixados E303 nesta decisão. Não reverter
+a correção, não modificar o guard, não promover à produção.
+
+A CI 49540742968 (candidato 27b11878cbefd2350fd98fa90794c3fde598cd52)
+registrou 768 aprovações, 8 falhas de guards, 2 TODO históricos; visual e
+Worker passaram; LCOV estrito reprovou Biblioteca e D1 por identidade de ramos.
+O artefato 16880720327 preserva as medições. O novo relatório sourceCoverage
+liga fontes rastreadas ao blob do índice e SHA-256, valida limites de linhas,
+separa instrumentado/exercitado/não instrumentado/inválido, conserva cada
+observação de ramos e não calcula percentual único quando a identidade é
+ambígua. Não altera nem dispensa a validação estrita anterior.
+
+Workflow funcional independente: Chromium em 390 e 1440, servidor localhost,
+sessão e Turnstile sintéticos, Worker real e SQLite em memória para Diário,
+Avisos e regra acadêmica. Ficha inicial de aluno é fixture, não prova de Auth
+nem da consulta real protegida pelo Turnstile. HTML inline medido por ranges
+Chromium associados ao texto exato e hash do documento; métrica de unidades
+UTF-16 não brancas, não LCOV linha/ramificação. Exportação XLSX, Corretor,
+campanhas nativas e referências visuais não são exercitados nem modificados.
+
+Banco de Questões: árvore main 91ce01ac7b7c78fe3683166d56305f57ffb8eddf
+sem caminhos próprios do módulo. Dossiês #170 e #235; PRs de prova #198,
+#199, #221, #222, #223, #224 fechados sem merge. Fontes identificadas somente
+nesses candidatos históricos: plataforma/salta-questoes, questoes-service,
+testes de PDF/DOCX, versões e prévia A4. Não integram a cobertura do PR #234;
+nenhuma reconstrução, reabertura ou importação. #235 registra Q2.2 bloqueada.

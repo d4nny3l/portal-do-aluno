@@ -1,4 +1,6 @@
 import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 
 // Restrict coverage to tracked executable source files; test files, fixtures,
 // generated assets and vendored dependencies do not inflate the denominator.
@@ -142,4 +144,70 @@ export function diagnoseCoverage(rawByGroup,root,tracked){
     d.branchUnique=d.ambiguousBranchFiles.length?null:{...d.branchUnique,percent:percent(d.branchUnique.covered,d.branchUnique.total)};
   }
   return {status:errors.length?'PARTIAL_INVALID_RECORDS':'DIAGNOSTIC_ONLY',domains,perFile,errors,limitations:['Inclui medições de grupos reprovados: não equivale a homologação.','Linhas são união de DA por arquivo e número na mesma árvore, apenas para fontes instrumentadas.','Observações BRF/BRH ponderadas não são cobertura de ramos únicos; ramo único fica nulo quando há registros repetidos.']};
+}
+
+// Bind each measured source to its actual tracked blob. LCOV ordinals alone
+// do not establish branch identity across V8 observations.
+export function sourceManifest(root, tracked, indexEntries){
+  const result=new Map();
+  for(const row of indexEntries.split('\0').filter(Boolean)){
+    const m=/^100(?:644|755) ([a-f0-9]{40}) 0\t(.+)$/.exec(row);
+    if(!m||!tracked.has(m[2])||!sourceDomain(m[2]))continue;
+    const bytes=readFileSync(path.join(root,m[2]));
+    const blob=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+    if(blob!==m[1])throw Error('Fonte diverge do índice Git: '+m[2]);
+    result.set(m[2],{blob,sha256:createHash('sha256').update(bytes).digest('hex'),physicalLines:bytes.toString('utf8').split(/\r?\n/).length});
+  }
+  for(const file of tracked)if(sourceDomain(file)&&!result.has(file))throw Error('Fonte sem identidade de blob: '+file);
+  return result;
+}
+
+// Every record is independently validated. Lines are identified by source
+// blob and line number. Branch observations remain separate, not deduplicated
+// by the local BRDA ordinal. The strict parser/gate is deliberately unchanged.
+export function coverageEvidence(rawByGroup,root,tracked,manifest){
+  const base=diagnoseCoverage(rawByGroup,root,tracked);
+  const invalid=new Set(),details=new Map(),errors=[...base.errors];
+  for(const [group,raw] of Object.entries(rawByGroup)){
+    const records=raw.split('end_of_record');records.pop();
+    for(const [ordinal,chunk] of records.entries()){
+      const sf=/^SF:(.+)$/m.exec(chunk);if(!sf)continue;
+      const file=path.relative(root,path.resolve(root,sf[1].trim())).split(path.sep).join('/');
+      if(!tracked.has(file)||!sourceDomain(file))continue;
+      try{
+        const identity=manifest.get(file);if(!identity)throw Error('Fonte não identificada');
+        const rec=parseLcov(chunk+'end_of_record\n',root,tracked).get(file);
+        const da=[...chunk.matchAll(/^DA:(\d+),(\d+)(?:,[^\r\n]+)?$/gm)];
+        const br=[...chunk.matchAll(/^BRDA:(\d+),([^,\r\n]+),([^,\r\n]+),(\d+|-)$/gm)];
+        if(!rec||da.length!==rec.LF||br.length!==rec.BRF||new Set(da.map(r=>r[1])).size!==da.length||da.some(r=>Number(r[1])<1||Number(r[1])>identity.physicalLines)||br.some(r=>Number(r[1])<1||Number(r[1])>identity.physicalLines))throw Error('Inventário fora da fonte identificada');
+        const item=details.get(file)??{lines:new Map(),branches:[]};
+        for(const [,line,hits] of da){const n=Number(line);item.lines.set(n,Boolean(item.lines.get(n)||Number(hits)>0));}
+        item.branches.push({group,ordinal,covered:rec.BRH,total:rec.BRF,inventorySha256:createHash('sha256').update(JSON.stringify(br.map(r=>r.slice(1,4)))).digest('hex')});
+        details.set(file,item);
+      }catch(e){invalid.add(file);errors.push({file,group,ordinal,error:e.message});}
+    }
+  }
+  const perFile={},domains={};
+  const pct=(covered,total)=>total?Number((100*covered/total).toFixed(2)):null;
+  for(const [file,identity] of manifest){
+    const domain=sourceDomain(file);
+    const d=domains[domain]??={tracked:0,exercised:0,measuredUnexercised:0,unmeasured:0,invalid:0,lines:{covered:0,total:0},branchObservations:{covered:0,total:0},branchUnique:{covered:0,total:0},ambiguous:[]};
+    d.tracked++;
+    const item=details.get(file);
+    if(invalid.has(file)){d.invalid++;perFile[file]={...identity,status:'INVALID_RECORD'};continue;}
+    if(!item){d.unmeasured++;perFile[file]={...identity,status:'NOT_INSTRUMENTED'};continue;}
+    const lines={covered:[...item.lines.values()].filter(Boolean).length,total:item.lines.size};
+    const state=lines.covered?'EXERCISED':'MEASURED_UNEXERCISED';
+    d[lines.covered?'exercised':'measuredUnexercised']++;
+    d.lines.covered+=lines.covered;d.lines.total+=lines.total;
+    for(const b of item.branches){d.branchObservations.covered+=b.covered;d.branchObservations.total+=b.total;}
+    if(item.branches.length===1){d.branchUnique.covered+=item.branches[0].covered;d.branchUnique.total+=item.branches[0].total;}
+    else d.ambiguous.push(file);
+    perFile[file]={...identity,status:state,lines:{...lines,percent:pct(lines.covered,lines.total)},branchObservations:item.branches,branchIdentity:item.branches.length===1?'SINGLE_OBSERVATION':'AMBIGUOUS'};
+  }
+  for(const d of Object.values(domains)){
+    for(const key of ['lines','branchObservations'])d[key].percent=pct(d[key].covered,d[key].total);
+    d.branchUnique=d.ambiguous.length||d.invalid?null:{...d.branchUnique,percent:pct(d.branchUnique.covered,d.branchUnique.total)};
+  }
+  return {status:errors.length?'INVALID_RECORDS':Object.values(domains).some(d=>d.ambiguous.length)?'LINES_VALID_BRANCH_IDENTITY_PENDING':'OBSERVATIONS_VALID',domains,perFile,errors,limitations:['Apenas fontes JS rastreadas e linhas observadas; sem inventar denominadores de arquivos não instrumentados.','Ramos repetidos têm identidade não comprovada; percentuais observacionais não certificam cobertura única.','Inclui grupos reprovados, não é aprovação funcional.']};
 }
