@@ -211,3 +211,13 @@ posição e hits e identifica fontes indisponíveis; não inclui funções não
 instrumentadas no denominador. Na primeira rodada de navegador, a própria
 consulta de avisos registrou o acesso: o teste duplicava esse registro
 na preparação. Corrigida exclusivamente a fixture, sem alterar o Worker.
+
+### Convenção de coordenadas c8
+O artefato original 16882665830 contém 1215 localizações iniciadas na coluna
+-1 (limite anterior da linha); nenhuma coluna negativa de término. A
+validação inicial da DEC66-A rejeitou indevidamente essa representação
+na CI 49550805666. O verificador preserva o valor emitido, aceita -1
+somente como início após a primeira linha, rejeita -2, mantém a distinção
+da coluna zero e verifica a identidade BRDA, hits e localizações repetidas.
+A jornada de relatórios ampliada e o lock foram validados na CI funcional
+49551224791, dois tamanhos, sem falhas. Sem alteração de produto.

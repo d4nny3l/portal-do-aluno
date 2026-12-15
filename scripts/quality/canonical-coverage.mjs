@@ -72,11 +72,18 @@ export function verifyBranchLocations(lcov,json,root,manifest){
     assert.equal(hash(Buffer.from(source)),manifest.get(file).sha256,'Istanbul: fonte divergente '+file);
     const lines=source.split(/\r?\n/);
     const expected=new Map(),locations=new Set();
+    let boundaryStarts=0;
     for(const [id,branch] of Object.entries(data.branchMap)){
       const counts=data.b[id];
       assert.ok(Array.isArray(branch.locations)&&Array.isArray(counts)&&branch.locations.length===counts.length,'Istanbul: inventário divergente '+file);
       for(const [i,loc] of branch.locations.entries()){
-        for(const point of [loc.start,loc.end])assert.ok(Number.isSafeInteger(point.line)&&point.line>=1&&point.line<=lines.length&&Number.isSafeInteger(point.column)&&point.column>=0&&point.column<=lines[point.line-1].length+1,'Istanbul: posição inválida '+file);
+        // v8-to-istanbul reports a start column of -1 at a preceding
+        // newline. Keep the exact emitted identity; never clamp it to zero.
+        for(const [side,point] of [['start',loc.start],['end',loc.end]]){
+          const boundary=side==='start'&&point.column===-1&&point.line>1;
+          assert.ok(Number.isSafeInteger(point.line)&&point.line>=1&&point.line<=lines.length&&Number.isSafeInteger(point.column)&&(point.column>=0||boundary)&&point.column<=lines[point.line-1].length+1,'Istanbul: posição inválida '+file+' '+side+' '+JSON.stringify(point));
+          if(boundary)boundaryStarts++;
+        }
         assert.ok(loc.end.line>loc.start.line||loc.end.line===loc.start.line&&loc.end.column>=loc.start.column,'Istanbul: posição invertida '+file);
         assert.ok(Number.isSafeInteger(counts[i])&&counts[i]>=0,'Istanbul: contagem inválida '+file);
         const key=JSON.stringify([loc.start.line,loc.start.column,loc.end.line,loc.end.column]);
@@ -92,7 +99,7 @@ export function verifyBranchLocations(lcov,json,root,manifest){
       actual.set(key,taken==='-'?0:Number(taken));
     }
     assert.deepEqual(actual,expected,'LCOV: identidade/contagem de ramo divergente '+file);
-    result.set(file,{branches:actual.size,locations:locations.size,inventorySha256:hash(JSON.stringify(sorted(locations)))});
+    result.set(file,{branches:actual.size,locations:locations.size,boundaryStarts,inventorySha256:hash(JSON.stringify(sorted(locations)))});
   }
   return Object.fromEntries(result);
 }

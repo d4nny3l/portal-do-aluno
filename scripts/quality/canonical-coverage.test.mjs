@@ -77,3 +77,17 @@ test('DEC66-A matriz de funções não confunde fonte ausente com função não 
   delete j[path.join(root,file)].f[1];
   assert.throws(()=>functionCoverageMatrix(j,root,manifest),/sem identidade/);
 });
+
+test('DEC66-A preserva coordenada c8 de início no limite entre linhas sem confundi-la com coluna zero',t=>{
+  const {root,file,manifest}=fixture(t);
+  const loc=column=>({start:{line:2,column},end:{line:2,column:0}});
+  const j={[path.join(root,file)]:{branchMap:{0:{line:2,locations:[loc(-1)]},1:{line:2,locations:[loc(0)]}},b:{0:[1],1:[0]}}};
+  const raw='SF:'+file+'\nBRDA:2,0,0,1\nBRDA:2,1,0,0\nend_of_record\n';
+  const v=verifyBranchLocations(raw,j,root,manifest)[file];
+  assert.equal(v.locations,2);
+  assert.equal(v.boundaryStarts,1);
+  j[path.join(root,file)].branchMap[0].locations=[loc(-2)];
+  assert.throws(()=>verifyBranchLocations(raw,j,root,manifest),/posição inválida/);
+  j[path.join(root,file)].branchMap[0].locations=[{start:{line:1,column:-1},end:{line:1,column:0}}];
+  assert.throws(()=>verifyBranchLocations(raw,j,root,manifest),/posição inválida/);
+});
