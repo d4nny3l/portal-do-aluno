@@ -6,7 +6,7 @@ import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import worker from '../../stats-worker/worker.js';
 import {fixture} from '../../stats-worker/tests/support/d04-fixture.mjs';
-import {inlineEvidence} from './inline-coverage.mjs';
+import {inlineEvidence,usedRanges,scriptOffset} from './inline-coverage.mjs';
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const out=process.env.SALTA_FUNCTIONAL_OUT,modulePath=process.env.SALTA_PLAYWRIGHT_MODULE;
@@ -70,13 +70,37 @@ try{
       });
       const page=await ctx.newPage();page.setDefaultTimeout(12000);page.on('pageerror',e=>errors.push(e.message));
       async function inspect(file,action,nav){
-        await page.coverage.startJSCoverage({resetOnNavigation:true,reportAnonymousScripts:false});
-        if(nav)await nav();else await page.goto(origin+'/'+file);
-        await action();
-        const entries=await page.coverage.stopJSCoverage();
-        const result=inlineEvidence(readFileSync(path.join(root,file),'utf8'),page.url(),entries);
-        assert.ok(result.scripts.some(s=>s.status==='EXERCISED'),'No inline source identified: '+file);
-        report.inlineCoverage.push({width,file,...result});
+        const cdp=await ctx.newCDPSession(page);
+        const parsed=new Map();
+        cdp.on('Debugger.scriptParsed',event=>parsed.set(event.scriptId,event));
+        await cdp.send('Debugger.enable');
+        await cdp.send('Profiler.enable');
+        await cdp.send('Profiler.startPreciseCoverage',{callCount:true,detailed:true});
+        try{
+          if(nav)await nav();else await page.goto(origin+'/'+file);
+          await action();
+          const html=readFileSync(path.join(root,file),'utf8');
+          const normalized=html.replace(/\r\n?/g,'\n');
+          const url=page.url();
+          const measured=await cdp.send('Profiler.takePreciseCoverage');
+          const entries=[],sourceDiagnostics=[];
+          for(const entry of measured.result){
+            const meta=parsed.get(entry.scriptId);
+            if(!meta||meta.url!==url)continue;
+            const {scriptSource:text}=await cdp.send('Debugger.getScriptSource',{scriptId:entry.scriptId});
+            if(typeof text!=='string')continue;
+            const sourceOffset=scriptOffset(normalized,meta.startLine,meta.startColumn);
+            const exact=normalized.slice(sourceOffset,sourceOffset+text.length)===text;
+            sourceDiagnostics.push({startLine:meta.startLine,startColumn:meta.startColumn,length:text.length,exact});
+            if(exact)entries.push({url,text,sourceOffset,ranges:usedRanges(entry.functions,text.length)});
+          }
+          const result=inlineEvidence(html,url,entries);
+          report.inlineCoverage.push({width,file,...result,sourceDiagnostics});
+          assert.ok(result.scripts.some(s=>s.status==='EXERCISED'),'No inline source identified: '+file+' '+JSON.stringify(sourceDiagnostics));
+        }finally{
+          await cdp.send('Profiler.stopPreciseCoverage');
+          await cdp.detach();
+        }
       }
       await inspect('plataforma/professor.html',async()=>{
         await page.locator('#loginForm').waitFor();
