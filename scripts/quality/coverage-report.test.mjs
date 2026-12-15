@@ -4,7 +4,7 @@ import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {parseLcov,summarizeCoverage,coverageGaps,sourceDomain} from './coverage-report.mjs';
+import {parseLcov,summarizeCoverage,coverageGaps,sourceDomain,diagnoseCoverage} from './coverage-report.mjs';
 const root=process.cwd();
 const tracked=new Set(['plataforma/sample.mjs','plataforma/other.mjs','stats-worker/sample.js','plataforma/tests/sample.test.mjs']);
 const rec=(file,lf,lh,bf,bh)=>'SF:'+file+'\nLF:'+lf+'\nLH:'+lh+'\nBRF:'+bf+'\nBRH:'+bh+'\nend_of_record\n';
@@ -46,4 +46,24 @@ test('reporter sem resumo de ramos só aceita inventário sem ramos e não inven
   const data='SF:stats-worker/sample.js\nDA:1,1\nLF:1\nLH:1\nend_of_record\n';
   assert.equal(summarizeCoverage(parseLcov(data,root,tracked))['diario-e-estatisticas'].branches.percent,null);
   assert.throws(()=>parseLcov(data.replace('end_of_record','BRF:1\nend_of_record'),root,tracked),/LCOV/);
+});
+
+test('diagnóstico une linhas sem somar denominadores e não inventa ramos únicos',()=>{
+  const a='SF:plataforma/sample.mjs\nDA:1,1\nDA:2,0\nLF:2\nLH:1\nBRDA:1,0,0,1\nBRF:1\nBRH:1\nend_of_record\n';
+  const b='SF:plataforma/sample.mjs\nDA:1,0\nDA:2,1\nLF:2\nLH:1\nBRDA:1,0,0,0\nBRDA:2,1,0,1\nBRF:2\nBRH:1\nend_of_record\n';
+  const d=diagnoseCoverage({one:a,two:b},root,tracked).domains['portal-e-atelie'];
+  assert.deepEqual(d.lines,{covered:2,total:2,percent:100});
+  assert.deepEqual(d.branchObservations,{covered:2,total:3,percent:66.67});
+  assert.equal(d.branchUnique,null);
+  assert.deepEqual(d.ambiguousBranchFiles,['plataforma/sample.mjs']);
+  assert.deepEqual(d.unmeasured,['plataforma/other.mjs']);
+  // The strict parser remains unchanged: ambiguous identities still fail.
+  assert.throws(()=>parseLcov(a+b,root,tracked),/identidade/);
+});
+test('diagnóstico não trata LCOV malformado nem fontes não exercitadas como cobertura',()=>{
+  const r=diagnoseCoverage({bad:'SF:plataforma/sample.mjs\nDA:1,1\nLF:2\nLH:1\nBRF:0\nBRH:0\nend_of_record\n'},root,tracked);
+  assert.equal(r.status,'PARTIAL_INVALID_RECORDS');
+  assert.equal(r.errors.length,1);
+  assert.equal(r.domains['portal-e-atelie'].measured,0);
+  assert.equal(r.domains['portal-e-atelie'].lines.percent,null);
 });

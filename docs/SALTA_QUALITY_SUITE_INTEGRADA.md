@@ -80,3 +80,28 @@ base histórica 196e7d0, mas o merge sintético b51c5a2 tinha pai 91ce01a
 igual ao PR HEAD, primeiro pai igual a origin/main e base informada pelo evento
 ancestral desse primeiro pai. A retenção de regressões usa o primeiro pai real.
 Se main avançar durante o checkout, a execução falha em vez de certificar base antiga.
+
+## DEC63 — cobertura funcional e evidência diagnóstica
+
+O runner preserva LCOV bruto e coverage-report.json como artefato do SHA
+combinado. A medição estrita permanece obrigatória e reprova registros
+repetidos cujas identidades não sejam verificáveis. A CI #49539690072
+comprovou que o reporter Node emite, para um mesmo caminho, variantes com
+quantidades distintas de ramos (por exemplo definition.mjs: 116 e 1 em uma
+execução anterior). Não somar esses ramos como se fossem únicos.
+
+O diagnóstico adicional une exclusivamente linhas DA por caminho e número
+na mesma árvore e informa todos os arquivos rastreados medidos e não medidos.
+Para ramos, expõe contagens por observação, sem equivalência a cobertura
+única; em domínios com registros repetidos, branchUnique é nulo. Inclui
+medições de grupos reprovados com rótulo DIAGNOSTIC_ONLY, sem enfraquecer o
+gate estrito, sem excluir arquivos para aumentar percentuais.
+
+Jornadas DEC63: agenda/calendário/chamada/histórico; avaliação/nota/relatório;
+avisos/recibos/relatório; critérios públicos DF/GO/EJA; configurações de
+Festival e Mostra inativas. A jornada de calendário reproduziu ReferenceError
+no retorno da variável ocorrencias; correção mantém a chave da API. A CI
+especializada validou as cinco jornadas no HEAD 7252eba, 36/36 testes e 1/1
+integração D1 local. O guard E303 ainda bloqueia alterações no diretório
+stats-worker, inclusive testes novos. Não mudar o guard nem autorizar
+publicação enquanto o conflito de escopo não for deliberado.

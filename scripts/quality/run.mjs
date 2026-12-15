@@ -1,6 +1,6 @@
 import {execFileSync, spawnSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync, copyFileSync} from 'node:fs';
-import {parseLcov, summarizeCoverage, coverageGaps} from './coverage-report.mjs';
+import {parseLcov, summarizeCoverage, coverageGaps, diagnoseCoverage} from './coverage-report.mjs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -112,6 +112,7 @@ function main(args) {
   if(measure&&output)mkdirSync(output,{recursive:true});
   const coverageByGroup={};
   const filesByGroup={};
+  const rawByGroup={};
   const measured=new Set();
   try {
     for (const [name,files] of groups) {
@@ -143,10 +144,13 @@ function main(args) {
         for (const line of result.stdout.split('\n')) if (/^\s*(?:not )?ok .*# (?:TODO|SKIP)/i.test(line)) console.log(line.trim());
       }
       if (counts && !allowed) console.error("Omissão de testes não aprovada em "+name);
-      if(measure&&output&&existsSync(coverageFile))copyFileSync(coverageFile,path.join(output,name+'.info'));
+      if(measure&&existsSync(coverageFile)){
+        rawByGroup[name]=readFileSync(coverageFile,'utf8');
+        if(output)copyFileSync(coverageFile,path.join(output,name+'.info'));
+      }
       if (measure&&ok) {
         try {
-          const records=parseLcov(readFileSync(coverageFile,'utf8'),root,tracked);
+          const records=parseLcov(rawByGroup[name],root,tracked);
           coverageByGroup[name]=summarizeCoverage(records);
           filesByGroup[name]=Object.fromEntries(records);
           for (const file of records.keys()) measured.add(file);
@@ -170,7 +174,7 @@ function main(args) {
   console.log(JSON.stringify({total,failures,omitted:[...omitted]}));
   if (measure) {
     console.log('COBERTURA NODE: resultados por execução; não somar denominadores entre grupos. Sem cobertura de browser/Workers isolados/HTML ou TS não instrumentado.');
-    const coverageReport={candidate:git(['rev-parse','HEAD']).trim(),tree:git(['rev-parse','HEAD^{tree}']).trim(),node:process.version,coverageStatus:failures.length?'PARCIAL':'EXECUCAO_CONCLUIDA',total,failures,omitted:[...omitted],coverageByGroup,filesByGroup,coverageGaps:coverageGaps(tracked,measured),outsideNodeInstrumentation:[...tracked].filter(f=>/\.(?:html|tsx?|css)$/.test(f)).sort(),limitations:['LCOV Node não mede diretamente código inline HTML, estilos, navegador ou workerd em processo separado.','Arquivos JS sem medição não são contabilizados como cobertos.','Não somar denominadores entre grupos.']};
+    const coverageReport={candidate:git(['rev-parse','HEAD']).trim(),tree:git(['rev-parse','HEAD^{tree}']).trim(),node:process.version,coverageStatus:failures.length?'PARCIAL':'EXECUCAO_CONCLUIDA',total,failures,omitted:[...omitted],coverageByGroup,filesByGroup,diagnosticCoverage:diagnoseCoverage(rawByGroup,root,tracked),coverageGaps:coverageGaps(tracked,measured),outsideNodeInstrumentation:[...tracked].filter(f=>/\.(?:html|tsx?|css)$/.test(f)).sort(),limitations:['LCOV Node não mede diretamente código inline HTML, estilos, navegador ou workerd em processo separado.','Arquivos JS sem medição não são contabilizados como cobertos.','Não somar denominadores entre grupos.']};
     if(output)writeFileSync(path.join(output,'coverage-report.json'),JSON.stringify(coverageReport,null,2)+'\n');
     console.log(JSON.stringify(coverageReport));
   }

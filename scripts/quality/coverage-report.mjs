@@ -92,3 +92,54 @@ export function coverageGaps(tracked, measured) {
   }
   return gaps;
 }
+
+// Diagnostic only: LCOV branch ordinals depend on the instrumented variant.
+// Preserve each observation and never represent their weighted count as a
+// unique source-level branch percentage. Lines can be unioned by exact path
+// and line number because every input belongs to the same candidate tree.
+export function diagnoseCoverage(rawByGroup,root,tracked){
+  const files=new Map(),errors=[];
+  const percent=(covered,total)=>total?Number((100*covered/total).toFixed(2)):null;
+  for(const [group,raw] of Object.entries(rawByGroup)){
+    const chunks=raw.split('end_of_record');
+    if(chunks.pop().trim())errors.push({group,error:'LCOV diagnóstico: final incompleto'});
+    for(const chunk of chunks){
+      try{
+        const sources=[...chunk.matchAll(/^SF:(.+)$/gm)];
+        if(sources.length!==1)throw Error('LCOV diagnóstico: fonte ausente ou duplicada');
+        const file=path.relative(root,path.resolve(root,sources[0][1].trim())).split(path.sep).join('/');
+        if(!tracked.has(file)||!sourceDomain(file))continue;
+        const record=parseLcov(chunk+'end_of_record\n',root,tracked).get(file);
+        if(!record)throw Error('LCOV diagnóstico: fonte sem registro');
+        const lineRows=[...chunk.matchAll(/^DA:(\d+),(\d+)(?:,[^\r\n]+)?$/gm)];
+        const lines=new Map(lineRows.map(([,n,c])=>[Number(n),Number(c)>0]));
+        if(lineRows.length!==record.LF||lines.size!==record.LF||[...lines.values()].filter(Boolean).length!==record.LH)throw Error('LCOV diagnóstico: linhas inconsistentes '+file);
+        const item=files.get(file)??{lines:new Map(),observations:[],groups:new Set()};
+        for(const [line,covered] of lines)item.lines.set(line,Boolean(item.lines.get(line)||covered));
+        item.observations.push({group,covered:record.BRH,total:record.BRF});
+        item.groups.add(group);files.set(file,item);
+      }catch(error){errors.push({group,error:error.message});}
+    }
+  }
+  const domains={},perFile={};
+  for(const file of [...tracked].sort()){
+    const domain=sourceDomain(file);if(!domain)continue;
+    const d=domains[domain]??={tracked:0,measured:0,unmeasured:[],lines:{covered:0,total:0},branchObservations:{covered:0,total:0},branchUnique:{covered:0,total:0},ambiguousBranchFiles:[]};
+    d.tracked++;
+    const item=files.get(file);
+    if(!item){d.unmeasured.push(file);continue;}
+    d.measured++;
+    const lines={covered:[...item.lines.values()].filter(Boolean).length,total:item.lines.size};
+    d.lines.covered+=lines.covered;d.lines.total+=lines.total;
+    const observations=item.observations.reduce((acc,o)=>({covered:acc.covered+o.covered,total:acc.total+o.total}),{covered:0,total:0});
+    d.branchObservations.covered+=observations.covered;d.branchObservations.total+=observations.total;
+    if(item.observations.length===1){d.branchUnique.covered+=observations.covered;d.branchUnique.total+=observations.total;}
+    else d.ambiguousBranchFiles.push(file);
+    perFile[file]={lines:{...lines,percent:percent(lines.covered,lines.total)},branchObservations:item.observations,groups:[...item.groups]};
+  }
+  for(const d of Object.values(domains)){
+    for(const key of ['lines','branchObservations'])d[key].percent=percent(d[key].covered,d[key].total);
+    d.branchUnique=d.ambiguousBranchFiles.length?null:{...d.branchUnique,percent:percent(d.branchUnique.covered,d.branchUnique.total)};
+  }
+  return {status:errors.length?'PARTIAL_INVALID_RECORDS':'DIAGNOSTIC_ONLY',domains,perFile,errors,limitations:['Inclui medições de grupos reprovados: não equivale a homologação.','Linhas são união de DA por arquivo e número na mesma árvore, apenas para fontes instrumentadas.','Observações BRF/BRH ponderadas não são cobertura de ramos únicos; ramo único fica nulo quando há registros repetidos.']};
+}
