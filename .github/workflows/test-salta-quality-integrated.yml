@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
   schedule:
     - cron: '17 6 * * *' # 03h17 de Brasília, UTC-3
   workflow_dispatch:
@@ -45,3 +47,44 @@ jobs:
         env:
           SALTA_QUALITY_BASE: ${{ github.event.pull_request.base.sha }}
         run: node scripts/quality/run.mjs integrada
+
+  visual-candidato:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verificar candidato combinado
+        env:
+          EVENT_SHA: ${{ github.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EVENT_SHA"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            test "$(git rev-parse HEAD^1)" = "$PR_BASE"
+            test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+          fi
+      - name: Instalar navegadores na área temporária
+        run: |
+          npm install --prefix "$RUNNER_TEMP/salta-quality-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.65.1
+          node "$RUNNER_TEMP/salta-quality-browser/node_modules/playwright/cli.js" install --with-deps chromium webkit
+      - name: Capturas e responsividade sem acesso à produção
+        run: |
+          SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-quality-browser/node_modules/playwright/index.mjs" \
+          SALTA_VISUAL_OUT="$RUNNER_TEMP/salta-quality-visual" \
+          node scripts/quality/visual.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: salta-quality-visual-candidate
+          path: ${{ runner.temp }}/salta-quality-visual/
+          if-no-files-found: error
+          retention-days: 14

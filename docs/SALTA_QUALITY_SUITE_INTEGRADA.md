@@ -45,3 +45,31 @@ de OMR, com o mesmo cenário de folha distante nos dois laboratórios, continuam
 visíveis e não contam como aprovação. Em um PR, a suíte também reprova a remoção
 de arquivos de regressão em relação à base. Mudanças legítimas de inventário
 devem ter tratamento explícito, não mover ou excluir o teste silenciosamente.
+
+## DEC61 — validação visual inicial do candidato
+
+O job separado visual-candidato verifica Chromium e WebKit em 390×844 e
+1440×900, com 5 superfícies (entrada, login professor, acesso aluno, Avisos
+bloqueado, Ateliê), total esperado de 20 capturas. Usa servidor localhost com
+arquivos rastreados e respostas sintéticas de sessão não autenticada;
+não envia requisições ao backend oficial. Verifica overflow, recursos locais,
+erros de execução e solicitações externas inesperadas. Não testa login
+real, dados acadêmicos ou telas autenticadas dos módulos nesta etapa.
+O job publica PNGs e report.json para inspeção. Não altera o produto.
+
+O manifesto scripts/quality/visual-references.json começa pendente, sem
+hashes homologados. O estado PENDING_OWNER_APPROVAL significa zero
+comparações visuais aprovadas, mesmo se o smoke test verde. Após homologação
+expressa, registrar a origem da aprovação e os 20 SHA-256 de PNGs aprovados
+em PR revisado. A comparação é estrita e bloqueia divergências; nenhuma
+referência é atualizada automaticamente. Mudanças de ambiente ou aparência
+exigem revisão, não aumento de tolerância por conveniência. O artefato da
+CI não é por si só uma referência homologada. Conservar as imagens aprovadas
+fora de artefatos temporários antes de aprovar hashes.
+
+A suíte integrada também passa a rodar em push na main (quando este workflow
+estiver integrado), sem deploy. Os workflows especializados continuam
+inalterados. Não é certificação visual integral, nem cobertura quantitativa
+de linhas/branches. Diário, Estatísticas, Corretor e Biblioteca autenticados,
+jornadas de edição e persistência em navegador e as referências definitivas
+continuam pendentes. Os dois TODO históricos do OMR permanecem explícitos.
