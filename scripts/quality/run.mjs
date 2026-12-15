@@ -2,6 +2,7 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync, copyFileSync} from 'node:fs';
 import {parseLcov, summarizeCoverage, coverageGaps, diagnoseCoverage, sourceManifest, coverageEvidence} from './coverage-report.mjs';
 import {tmpdir} from 'node:os';
+import {canonicalReport,readV8} from './canonical-coverage.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -103,6 +104,7 @@ function main(args) {
   const env={
     PATH:process.env.PATH??'/usr/bin:/bin',TMPDIR:home,HOME:home,
     XDG_CONFIG_HOME:home,XDG_CACHE_HOME:home,TZ:'UTC',LANG:'C',CI:'true',
+    SALTA_C8_CLI:process.env.SALTA_C8_CLI??'',
     WRANGLER_SEND_METRICS:'false',WRANGLER_WRITE_LOGS:'false',SALTA_WRANGLER_PATH:wrangler
   };
   const total=Object.fromEntries(labels.map(label=>[label,0]));
@@ -115,6 +117,9 @@ function main(args) {
   const filesByGroup={};
   const rawByGroup={};
   const measured=new Set();
+  const canonicalByGroup={},rawProcesses=[],canonicalEvidenceByGroup={};
+  const cli=process.env.SALTA_C8_CLI;
+  if(measure&&!cli)throw Error('SALTA_C8_CLI obrigatório para cobertura canônica');
   try {
     for (const [name,files] of groups) {
       if (omitted.has(name)) continue;
@@ -134,9 +139,11 @@ function main(args) {
         }
       }
       const coverageFile=path.join(home,name+'.info');
+      const v8dir=path.join(home,name+'-v8');
+      if(measure)mkdirSync(v8dir,{recursive:true});
       const coverageArgs=measure?['--experimental-test-coverage','--test-reporter-destination=stdout','--test-reporter=lcov','--test-reporter-destination='+coverageFile]:[];
       const result=spawnSync(process.execPath,['--test','--test-reporter=tap',...coverageArgs,'--test-concurrency=1',
-        '--test-timeout=120000',...files],{cwd:root,env,encoding:'utf8',
+        '--test-timeout=120000',...files],{cwd:root,env:measure?{...env,NODE_V8_COVERAGE:v8dir}:env,encoding:'utf8',
         maxBuffer:20*1024*1024,timeout:name===runtime?600_000:180_000});
       const {ok,counts,allowed}=report(result,name);
       if (counts) for (const label of labels) total[label]+=counts[label];
@@ -149,12 +156,19 @@ function main(args) {
         rawByGroup[name]=readFileSync(coverageFile,'utf8');
         if(output)copyFileSync(coverageFile,path.join(output,name+'.info'));
       }
-      if (measure&&ok) {
+      if (measure) {
         try {
-          const records=parseLcov(rawByGroup[name],root,tracked);
+          const processes=readV8(v8dir);
+          const c=canonicalReport({processes,root,manifest,tracked,nativeLcov:rawByGroup[name],work:path.join(home,name+'-canonical'),cli});
+          const records=c.records;
+          canonicalByGroup[name]=c.lcov;
+          canonicalEvidenceByGroup[name]={functionalStatus:ok?'PASS':'FAIL',sources:c.sourceEvidence};
+          rawProcesses.push(...processes);
           coverageByGroup[name]=summarizeCoverage(records);
           filesByGroup[name]=Object.fromEntries(records);
           for (const file of records.keys()) measured.add(file);
+          if(output){writeFileSync(path.join(output,name+'.canonical.info'),c.lcov);writeFileSync(path.join(output,name+'.source-evidence.json'),JSON.stringify(c.sourceEvidence));writeFileSync(path.join(output,name+'.istanbul.json'),JSON.stringify(c.istanbul));}
+          console.log('LCOV CANONICO '+name+': '+JSON.stringify(coverageByGroup[name]));
         } catch(error) {
           failures.push(name+':cobertura');
           console.error('FALHOU medição de cobertura '+name+': '+error.message);
@@ -169,15 +183,22 @@ function main(args) {
       }
     }
   } finally {
+    if(measure&&rawProcesses.length){
+      try{
+        const c=canonicalReport({processes:rawProcesses,root,manifest,tracked,nativeLcov:Object.values(rawByGroup).join('\n'),work:path.join(home,'combined-canonical'),cli});
+        canonicalEvidenceByGroup.combined={evidence:c.evidence,sources:c.sourceEvidence};
+        if(output){writeFileSync(path.join(output,'combined.canonical.info'),c.lcov);writeFileSync(path.join(output,'combined.istanbul.json'),JSON.stringify(c.istanbul));writeFileSync(path.join(output,'combined.v8-normalized.json'),JSON.stringify(c.normalized));}
+      }catch(error){failures.push('cobertura:consolidacao-canonica');console.error('FALHOU consolidação canônica '+error.message);}
+    }
     rmSync(home,{recursive:true,force:true});
   }
   console.log('SALTA Quality | '+profile+' | '+git(['rev-parse','HEAD']).trim()+' | Node '+process.version);
   console.log(JSON.stringify({total,failures,omitted:[...omitted]}));
   if (measure) {
-    console.log('COBERTURA NODE: resultados por execução; não somar denominadores entre grupos. Sem cobertura de browser/Workers isolados/HTML ou TS não instrumentado.');
+    console.log('COBERTURA NODE: LCOV nativo preservado; LCOV canônico c8 consolida ranges V8 antes de emitir ordinais. Métricas distintas; não somar denominadores entre grupos.');
     const evidence=coverageEvidence(rawByGroup,root,tracked,manifest);
     if(evidence.errors.length)failures.push('cobertura:identidade-de-fontes');
-    const coverageReport={candidate:git(['rev-parse','HEAD']).trim(),tree:git(['rev-parse','HEAD^{tree}']).trim(),node:process.version,coverageStatus:failures.length?'PARCIAL':'EXECUCAO_CONCLUIDA',total,failures,omitted:[...omitted],coverageByGroup,filesByGroup,diagnosticCoverage:diagnoseCoverage(rawByGroup,root,tracked),sourceCoverage:evidence,coverageGaps:coverageGaps(tracked,measured),outsideNodeInstrumentation:[...tracked].filter(f=>/\.(?:html|tsx?|css)$/.test(f)).sort(),limitations:['LCOV Node não mede diretamente código inline HTML, estilos, navegador ou workerd em processo separado.','Arquivos JS sem medição não são contabilizados como cobertos.','Não somar denominadores entre grupos.']};
+    const coverageReport={candidate:git(['rev-parse','HEAD']).trim(),tree:git(['rev-parse','HEAD^{tree}']).trim(),node:process.version,coverageStatus:failures.length?'PARCIAL':'EXECUCAO_CONCLUIDA',total,failures,omitted:[...omitted],coverageByGroup,filesByGroup,diagnosticCoverage:diagnoseCoverage(rawByGroup,root,tracked),sourceCoverage:evidence,canonicalCoverage:canonicalEvidenceByGroup,coverageGaps:coverageGaps(tracked,measured),outsideNodeInstrumentation:[...tracked].filter(f=>/\.(?:html|tsx?|css)$/.test(f)).sort(),limitations:['LCOV Node não mede diretamente código inline HTML, estilos, navegador ou workerd em processo separado.','Arquivos JS sem medição não são contabilizados como cobertos.','Não somar denominadores entre grupos.']};
     if(output)writeFileSync(path.join(output,'coverage-report.json'),JSON.stringify(coverageReport,null,2)+'\n');
     console.log(JSON.stringify(coverageReport));
   }

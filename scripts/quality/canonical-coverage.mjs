@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {readFileSync,readdirSync,mkdirSync,writeFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {parseLcov,coverageEvidence} from './coverage-report.mjs';
+
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const sorted=values=>[...values].sort();
+const relative=(root,url)=>path.relative(root,fileURLToPath(url)).split(path.sep).join('/');
+
+// Only normalize the *coverage data*: runtime imports and all product bytes
+// stay unchanged. The URL query/hash are retained in the evidence manifest.
+export function normalizeV8(processes,root,manifest){
+  const sources=new Map(),normalized=[];
+  for(const [ordinal,process] of processes.entries()){
+    assert.ok(Array.isArray(process.result),'V8: result ausente');
+    const result=[];
+    for(const script of process.result){
+      if(typeof script.url!=='string'||!script.url.startsWith('file:'))continue;
+      const file=relative(root,script.url);
+      const identity=manifest.get(file);
+      if(!identity)continue; // tracked executable inventory only, as before
+      const bytes=readFileSync(path.join(root,file));
+      assert.equal(hash(bytes),identity.sha256,'V8: blob divergente '+file);
+      const text=bytes.toString('utf8');
+      const canonical=pathToFileURL(path.join(root,file)).href;
+      assert.ok(!process['source-map-cache']?.[script.url]&&!process['source-map-cache']?.[canonical],'V8: source map requer validação própria '+file);
+      assert.ok(Array.isArray(script.functions)&&script.functions.length,'V8: funções ausentes '+file);
+      const top=script.functions.find(f=>f.functionName===''&&f.ranges?.[0]?.startOffset===0&&f.ranges[0].endOffset===text.length);
+      assert.ok(top,'V8: extensão da fonte não confere '+file);
+      for(const f of script.functions){
+        assert.ok(typeof f.isBlockCoverage==='boolean'&&Array.isArray(f.ranges)&&f.ranges.length,'V8: função inválida '+file);
+        const parent=f.ranges[0];
+        for(const r of f.ranges){
+          assert.ok(Number.isSafeInteger(r.startOffset)&&Number.isSafeInteger(r.endOffset)&&Number.isSafeInteger(r.count)&&r.count>=0&&r.startOffset>=parent.startOffset&&r.endOffset<=parent.endOffset&&r.startOffset>=0&&r.endOffset<=text.length&&r.startOffset<r.endOffset,'V8: intervalo inválido '+file);
+        }
+      }
+      const entry=sources.get(file)??{...identity,urls:new Set(),observations:0};
+      entry.urls.add(script.url);entry.observations++;sources.set(file,entry);
+      // Separate occurrences into process records, so equal normalized URLs
+      // are merged by the coverage tool at range level, not LCOV ordinal.
+      result.push({...script,url:canonical});
+    }
+    for(const script of result)normalized.push({result:[script]});
+  }
+  assert.ok(normalized.length,'V8: nenhuma fonte rastreada');
+  return {normalized,sourceEvidence:Object.fromEntries([...sources].sort(([a],[b])=>a.localeCompare(b)).map(([file,s])=>[file,{...s,urls:sorted(s.urls)}]))};
+}
+export function readV8(dir){
+  const files=readdirSync(dir).filter(f=>/^coverage-.*\.json$/.test(f)).sort();
+  assert.ok(files.length,'V8: arquivos brutos ausentes');
+  return files.map(f=>JSON.parse(readFileSync(path.join(dir,f),'utf8')));
+}
+export function canonicalReport({processes,root,manifest,tracked,nativeLcov,work,cli}){
+  const normalized=normalizeV8(processes,root,manifest);
+  const native=coverageEvidence({native:nativeLcov},root,tracked,manifest);
+  assert.deepEqual(native.errors,[],'LCOV nativo: registros inválidos');
+  const nativeFiles=Object.entries(native.perFile).filter(([,v])=>v.status==='EXERCISED'||v.status==='MEASURED_UNEXERCISED').map(([f])=>f);
+  assert.ok(nativeFiles.length,'LCOV nativo: fontes ausentes');
+  for(const file of nativeFiles)assert.ok(Object.hasOwn(normalized.sourceEvidence,file),'V8: fonte LCOV sem evidência '+file);
+  const rawDir=path.join(work,'normalized'),reportDir=path.join(work,'report');
+  mkdirSync(rawDir,{recursive:true});mkdirSync(reportDir,{recursive:true});
+  // One file per normalized script avoids versioned duplicates inside a
+  // single process record. c8 merges V8 ranges before converting to LCOV.
+  for(const [i,p] of normalized.normalized.entries())writeFileSync(path.join(rawDir,'coverage-'+i+'.json'),JSON.stringify(p));
+  const config=path.join(work,'c8-config.json');
+  writeFileSync(config,JSON.stringify({all:false,include:['**/*'],exclude:[],extension:['.js','.mjs','.cjs'],excludeNodeModules:false,excludeAfterRemap:false}));
+  const run=spawnSync(process.execPath,[cli,'report','--config',config,'--temp-directory',rawDir,'--reports-dir',reportDir,'--reporter=lcovonly','--reporter=json'],{cwd:root,encoding:'utf8',timeout:120000,maxBuffer:8*1024*1024,env:{PATH:process.env.PATH,HOME:work,TZ:'UTC',LANG:'C'}});
+  assert.equal(run.status,0,'c8: '+(run.error?.message??run.stderr??'')+' '+run.stdout);
+  const lcov=readFileSync(path.join(reportDir,'lcov.info'),'utf8');
+  const records=parseLcov(lcov,root,tracked);
+  assert.deepEqual(sorted(records.keys()),sorted(Object.keys(normalized.sourceEvidence)),'LCOV canônico: fontes omitidas ou extras');
+  const evidence=coverageEvidence({canonical:lcov},root,tracked,manifest);
+  assert.deepEqual(evidence.errors,[],'LCOV canônico: registros inválidos');
+  assert.equal(evidence.status,'OBSERVATIONS_VALID','LCOV canônico: identidade ambígua');
+  const json=JSON.parse(readFileSync(path.join(reportDir,'coverage-final.json'),'utf8'));
+  // Validate the concrete Istanbul location inventory, not just totals.
+  for(const [file,r] of records){
+    const data=json[path.join(root,file)]??json[file];
+    assert.ok(data,'Istanbul: fonte ausente '+file);
+    const ids=Object.keys(data.branchMap);
+    assert.deepEqual(sorted(ids),sorted(Object.keys(data.b)),'Istanbul: ramos sem localização '+file);
+    let total=0,covered=0;
+    for(const id of ids){
+      const locations=data.branchMap[id].locations,counts=data.b[id];
+      assert.ok(Array.isArray(locations)&&Array.isArray(counts)&&locations.length===counts.length,'Istanbul: localização divergente '+file);
+      for(const [i,loc] of locations.entries()){
+        assert.ok(Number.isSafeInteger(loc.start.line)&&loc.start.line>=1&&loc.start.line<=manifest.get(file).physicalLines&&Number.isSafeInteger(counts[i])&&counts[i]>=0,'Istanbul: ramo inválido '+file);
+        total++;covered+=Number(counts[i]>0);
+      }
+    }
+    assert.equal(r.BRF,total,'LCOV: denominador de ramos divergente '+file);
+    assert.equal(r.BRH,covered,'LCOV: numerador de ramos divergente '+file);
+  }
+  return {lcov,records,evidence,sourceEvidence:normalized.sourceEvidence,istanbul:json,normalized:normalized.normalized};
+}

@@ -188,6 +188,28 @@ try{
         await page.locator('body.auth-ready').waitFor();
         assert.ok(await page.locator('a.reports-card').count()>=3);
       });
+      // Persistence after a fresh student lookup, not merely button state.
+      await inspect('index.html',async()=>{
+        await page.locator('#studentCode').fill('2026SYN');
+        await page.locator('#lookupButton').click();
+        await page.getByRole('button',{name:'Lido ✓',exact:true}).waitFor();
+        assert.equal(await page.locator('#noticeUnreadCount').textContent(),'0');
+        assert.equal(db.sqlite.prepare('SELECT COUNT(*) n FROM salta_comms_announcement_reads').get().n,1);
+      });
+      // Explicit logout and ordinary unauthenticated navigation; no real auth.
+      await inspect('plataforma/professor.html',async()=>{
+        await page.locator('#appShell').waitFor();
+        await page.locator('#sair').click();
+        await page.locator('#loginForm').waitFor();
+        assert.equal(signedIn,false);
+        assert.equal(await page.locator('#appShell').isVisible(),false);
+      });
+      const beforeLocked=calls.filter(c=>c==='GET /comms/teacher/announcements').length;
+      await inspect('plataforma/mensagens.html',async()=>{
+        await page.locator('#lockedPanel').waitFor();
+        assert.equal(await page.locator('#app').isVisible(),false);
+        assert.equal(calls.filter(c=>c==='GET /comms/teacher/announcements').length,beforeLocked);
+      });
       assert.deepEqual(errors,[],'Unexpected browser exceptions');
       assert.deepEqual(blocked,[],'Unexpected routes were blocked');
       report.cases.push({width,status:'PASS',calls});

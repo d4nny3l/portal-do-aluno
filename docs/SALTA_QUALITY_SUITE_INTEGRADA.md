@@ -137,3 +137,28 @@ sem caminhos próprios do módulo. Dossiês #170 e #235; PRs de prova #198,
 nesses candidatos históricos: plataforma/salta-questoes, questoes-service,
 testes de PDF/DOCX, versões e prévia A4. Não integram a cobertura do PR #234;
 nenhuma reconstrução, reabertura ou importação. #235 registra Q2.2 bloqueada.
+
+## DEC65-A — duas unidades rastreáveis, sem separar o PR
+
+**QUALITY:** alterações em scripts/quality, workflows próprios e este documento.
+Inclui LCOV nativo, evidência de fonte, normalização de URLs exclusivamente
+nos dados de cobertura V8, conversão c8 10.1.3 e regressão de imports com
+e sem query. O LCOV canônico usa ranges V8 e inventário Istanbul; não é
+diretamente comparável ao percentual do reporter Node. Guard estrito
+continua aplicado ao relatório canônico; a fonte original é preservada,
+cada registro nativo é validado, nenhum arquivo originalmente medido
+pode desaparecer e os ramos são conferidos com o inventário de locais.
+Arquivos não instrumentados continuam explícitos. Cobertura de workerd
+isolado não é presumida. Resultados de grupos reprovados são diagnósticos.
+
+**STATS:** commits 396590abcc5eedd29928eaf6d5769193b1bbee05 (jornadas),
+164e787753b2407b65ad3189c7fd1c21ac61aa29 (correção calendário),
+ff0a62a3bbc85b149740192f06f10f795df503ad e
+7252eba39f3b0bdab68f7271c254c482f8bd83bc (comunicação/eventos).
+Os arquivos stats-worker/worker.js, stats-worker/tests/dec63-academic-journeys.test.mjs
+e stats-worker/tests/dec63-portal-comms-journeys.test.mjs ficam intocados.
+Evidência cinco jornadas: CI 49540143024; evidência de calendário:
+CI 49539689973; evidência browser da DEC64-A: 49542498124.
+E303: oito falhas institucionais no candidato ba37287328d7367df35aeea2c3b31aab6763cfb8,
+CI 49542498113; nenhuma tentativa de modificar guard ou caminhos protegidos.
+Nenhum merge, deploy, branch ou PR adicional. Separação exclusivamente conceitual.
