@@ -2,7 +2,7 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync, copyFileSync} from 'node:fs';
 import {parseLcov, summarizeCoverage, coverageGaps, diagnoseCoverage, sourceManifest, coverageEvidence} from './coverage-report.mjs';
 import {tmpdir} from 'node:os';
-import {canonicalReport,readV8} from './canonical-coverage.mjs';
+import {canonicalReport,readV8,functionCoverageMatrix} from './canonical-coverage.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -186,7 +186,9 @@ function main(args) {
     if(measure&&rawProcesses.length){
       try{
         const c=canonicalReport({processes:rawProcesses,root,manifest,tracked,nativeLcov:Object.values(rawByGroup).join('\n'),work:path.join(home,'combined-canonical'),cli});
-        canonicalEvidenceByGroup.combined={evidence:c.evidence,sources:c.sourceEvidence};
+        const matrix=functionCoverageMatrix(c.istanbul,root,manifest);
+        canonicalEvidenceByGroup.combined={evidence:c.evidence,sources:c.sourceEvidence,functionDomains:matrix.domains};
+        if(output)writeFileSync(path.join(output,'combined.function-matrix.json'),JSON.stringify(matrix));
         if(output){writeFileSync(path.join(output,'combined.canonical.info'),c.lcov);writeFileSync(path.join(output,'combined.istanbul.json'),JSON.stringify(c.istanbul));writeFileSync(path.join(output,'combined.v8-normalized.json'),JSON.stringify(c.normalized));}
       }catch(error){failures.push('cobertura:consolidacao-canonica');console.error('FALHOU consolidação canônica '+error.message);}
     }

@@ -4,7 +4,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {readFileSync,readdirSync,mkdirSync,writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {parseLcov,coverageEvidence} from './coverage-report.mjs';
+import {parseLcov,coverageEvidence,sourceDomain} from './coverage-report.mjs';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const sorted=values=>[...values].sort();
@@ -142,4 +142,24 @@ export function canonicalReport({processes,root,manifest,tracked,nativeLcov,work
   assert.deepEqual(sorted(Object.keys(branchIdentity)),sorted(records.keys()),'LCOV: identidade incompleta');
   for(const [file,identity] of Object.entries(branchIdentity))normalized.sourceEvidence[file].branchIdentity=identity;
   return {lcov,records,evidence,sourceEvidence:normalized.sourceEvidence,istanbul:json,normalized:normalized.normalized};
+}
+
+export function functionCoverageMatrix(istanbul,root,manifest){
+  const files={},domains={};
+  for(const [file,identity] of manifest){
+    const data=istanbul[path.join(root,file)]??istanbul[file];
+    const domain=sourceDomain(file);
+    const d=domains[domain]??={measuredFiles:0,unmeasuredFiles:0,covered:0,total:0};
+    if(!data){d.unmeasuredFiles++;files[file]={...identity,status:'NOT_INSTRUMENTED',functions:null};continue;}
+    assert.deepEqual(Object.keys(data.fnMap).sort(),Object.keys(data.f).sort(),'Istanbul: funções sem identidade '+file);
+    const functions=Object.entries(data.fnMap).map(([id,fn])=>{
+      const hits=data.f[id];
+      assert.ok(Number.isSafeInteger(hits)&&hits>=0&&fn.loc?.start?.line>=1&&fn.loc?.end?.line<=identity.physicalLines,'Istanbul: função inválida '+file);
+      return {id,name:fn.name,location:fn.loc,hits,status:hits>0?'EXERCISED':'MEASURED_UNEXERCISED'};
+    });
+    const covered=functions.filter(f=>f.hits>0).length;
+    d.measuredFiles++;d.covered+=covered;d.total+=functions.length;
+    files[file]={...identity,status:'MEASURED',covered,total:functions.length,functions};
+  }
+  return {metric:'Istanbul function inventory; measured sources only',domains,files};
 }

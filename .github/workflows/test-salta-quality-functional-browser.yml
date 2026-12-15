@@ -40,13 +40,13 @@ jobs:
       - name: Preparar navegador isolado
         run: |
           mkdir -p "$RUNNER_TEMP/salta-functional-browser"
-          cp scripts/quality/instrumentation/package.json "$RUNNER_TEMP/salta-functional-browser/"
-          npm install --prefix "$RUNNER_TEMP/salta-functional-browser" --package-lock-only --ignore-scripts --no-audit --no-fund
-          node -e 'const p=process.argv[1];console.log("SALTA_LOCK_JSON="+JSON.stringify(require(p)))' "$RUNNER_TEMP/salta-functional-browser/package-lock.json"
+          cp scripts/quality/instrumentation/package.json scripts/quality/instrumentation/package-lock.json "$RUNNER_TEMP/salta-functional-browser/"
           npm ci --prefix "$RUNNER_TEMP/salta-functional-browser" --ignore-scripts --no-audit --no-fund
           node "$RUNNER_TEMP/salta-functional-browser/node_modules/playwright/cli.js" install chromium
       - name: Executar jornadas e cobertura inline
         run: |
+          mkdir -p "$RUNNER_TEMP/salta-quality-functional"
+          cp scripts/quality/instrumentation/package-lock.json "$RUNNER_TEMP/salta-quality-functional/instrumentation-package-lock.json"
           SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-functional-browser/node_modules/playwright/index.mjs" \
           SALTA_FUNCTIONAL_OUT="$RUNNER_TEMP/salta-quality-functional" \
           node scripts/quality/browser-functional.mjs

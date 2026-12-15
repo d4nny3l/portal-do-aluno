@@ -44,17 +44,22 @@ jobs:
         run: git fetch --no-tags origin 7309f448a48d5e522232080b613b157d3caa1503 7080d2de0b5a01bbe417b71732221a869e7a4d42
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.22.3'
       - name: Instalar as dependências do laboratório
         run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
       - name: Preparar conversor de cobertura versionado
         run: |
-          npm install --prefix "$RUNNER_TEMP/salta-quality-c8" --no-save --ignore-scripts --no-audit --no-fund c8@10.1.3
+          mkdir -p "$RUNNER_TEMP/salta-quality-c8"
+          cp scripts/quality/instrumentation/package.json scripts/quality/instrumentation/package-lock.json "$RUNNER_TEMP/salta-quality-c8/"
+          npm ci --prefix "$RUNNER_TEMP/salta-quality-c8" --ignore-scripts --no-audit --no-fund
           echo "SALTA_C8_CLI=$RUNNER_TEMP/salta-quality-c8/node_modules/c8/bin/c8.js" >> "$GITHUB_ENV"
       - name: Rodar as regressões e integrações sintéticas
         env:
           SALTA_QUALITY_OUT: ${{ runner.temp }}/salta-quality-coverage
-        run: node scripts/quality/run.mjs integrada
+        run: |
+          mkdir -p "$SALTA_QUALITY_OUT"
+          cp scripts/quality/instrumentation/package-lock.json "$SALTA_QUALITY_OUT/instrumentation-package-lock.json"
+          node scripts/quality/run.mjs integrada
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -74,7 +79,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.22.3'
       - name: Verificar candidato combinado
         env:
           EVENT_SHA: ${{ github.sha }}
@@ -93,7 +98,9 @@ jobs:
           fi
       - name: Instalar navegadores na área temporária
         run: |
-          npm install --prefix "$RUNNER_TEMP/salta-quality-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.65.1
+          mkdir -p "$RUNNER_TEMP/salta-quality-browser"
+          cp scripts/quality/instrumentation/package.json scripts/quality/instrumentation/package-lock.json "$RUNNER_TEMP/salta-quality-browser/"
+          npm ci --prefix "$RUNNER_TEMP/salta-quality-browser" --ignore-scripts --no-audit --no-fund
           node "$RUNNER_TEMP/salta-quality-browser/node_modules/playwright/cli.js" install --with-deps chromium webkit
       - name: Capturas e responsividade sem acesso à produção
         run: |

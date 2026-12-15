@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {normalizeV8,readV8,canonicalReport,verifyBranchLocations} from './canonical-coverage.mjs';
+import {normalizeV8,readV8,canonicalReport,verifyBranchLocations,functionCoverageMatrix} from './canonical-coverage.mjs';
 
 function fixture(t){
   const root=mkdtempSync(path.join(tmpdir(),'dec65-canonical-'));
@@ -63,4 +63,17 @@ test('DEC66-A detecta troca de hits entre ramos mesmo com os totais iguais',t=>{
   assert.throws(()=>verifyBranchLocations(lcov.replace('1,0,0,1','1,0,0,0').replace('1,1,0,0','1,1,0,1'),data,root,manifest),/identidade/);
   data[path.join(root,file)].branchMap[1].locations=[loc(0,5)];
   assert.throws(()=>verifyBranchLocations(lcov,data,root,manifest),/repetida/);
+});
+
+test('DEC66-A matriz de funções não confunde fonte ausente com função não exercitada',t=>{
+  const {root,file,manifest}=fixture(t);
+  manifest.set('other.mjs',{sha256:'0'.repeat(64),blob:'0'.repeat(40),physicalLines:1});
+  const loc={start:{line:1,column:0},end:{line:1,column:5}};
+  const j={[path.join(root,file)]:{fnMap:{0:{name:'a',loc},1:{name:'b',loc}},f:{0:1,1:0}}};
+  const m=functionCoverageMatrix(j,root,manifest);
+  assert.deepEqual(m.domains['outros-js-rastreados'],{measuredFiles:1,unmeasuredFiles:1,covered:1,total:2});
+  assert.equal(m.files[file].functions[1].status,'MEASURED_UNEXERCISED');
+  assert.equal(m.files['other.mjs'].functions,null);
+  delete j[path.join(root,file)].f[1];
+  assert.throws(()=>functionCoverageMatrix(j,root,manifest),/sem identidade/);
 });

@@ -194,7 +194,9 @@ try{
       // public fixture; no claim of automatic Diary-to-legacy synchronization.
       seedStudent('2026SYNB','Aluno Sintético B','Turma sintética A',[4,5,6,7]);
       seedStudent('2026SYNE','Aluno Sintético EJA','Turma sintética EJA',[5,7,null,null]);
-      db.sqlite.prepare("INSERT INTO salta_student_access_logs(student_code,accessed_at) VALUES(?,datetime('now'))").run('2026SYN');
+      // The real /comms/student request from the earlier journey already
+      // persisted one visit. Preserve it and seed only the second student.
+      assert.equal(db.sqlite.prepare('SELECT COUNT(*) n FROM salta_student_access_logs WHERE student_code=?').get('2026SYN').n,1);
       db.sqlite.prepare("INSERT INTO salta_student_access_logs(student_code,accessed_at) VALUES(?,datetime('now'))").run('2026SYNB');
       await inspect('plataforma/estatistica-individual.html',async()=>{
         await page.locator('#turma option[value="Turma sintética A"]').waitFor({state:'attached'});
@@ -224,7 +226,9 @@ try{
       await inspect('plataforma/estatistica-acessos.html',async()=>{
         await page.waitForFunction(()=>document.querySelector('#totalAccesses')?.textContent==='2');
         assert.equal(await page.locator('#rows tr').count(),2);
+        await page.locator('#classFilter option[value="Turma sintética A"]').waitFor({state:'attached'});
         await page.locator('#classFilter').selectOption('Turma sintética A');
+        await page.locator('#studentFilter option[value="2026SYN"]').waitFor({state:'attached'});
         await page.locator('#studentFilter').selectOption('2026SYN');
         await page.waitForFunction(()=>document.querySelectorAll('#rows tr').length===1);
         assert.equal(await page.locator('#rows tr td').first().textContent(),'Aluno Sintético');
@@ -254,7 +258,7 @@ try{
       assert.deepEqual(errors,[],'Unexpected browser exceptions');
       assert.deepEqual(blocked,[],'Unexpected routes were blocked');
       report.cases.push({width,status:'PASS',calls});
-    }catch(e){report.failures.push({width,error:e.message,errors,blocked,calls});}
+    }catch(e){report.failures.push({width,error:e.message,stack:e.stack?.split('\n').slice(0,5),errors,blocked,calls});}
     finally{await ctx.close();db.sqlite.close();}
   }
 }catch(e){report.failures.push({error:e.message});}

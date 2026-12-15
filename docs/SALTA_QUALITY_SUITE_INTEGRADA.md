@@ -197,3 +197,17 @@ de relatórios públicos legado e o Diário possuem conjuntos de dados
 distintos; a fixture compartilhada testa as interfaces existentes sem
 afirmar sincronização automática. Unidade STATS preservada, oito falhas
 institucionais não são alvo de correção. QUALITY em preparação para auditoria.
+
+### Dependências e funções
+Manifesto/lock de instrumentação em scripts/quality/instrumentation,
+resolução gerada na CI 49550805770, c8 10.1.3, Playwright 1.65.1,
+Node 24.22.3; instalação por npm ci em área temporária. Lock copiado
+aos artefatos de cobertura e navegador. Não se altera referência visual.
+A baseline Istanbul do artefato 16882665830 registra 997/1176 funções
+instrumentadas exercitadas: Biblioteca 139/153, Corretor 435/478,
+laboratórios 127/141, Portal 160/184, ferramentas 48/77, QUALITY 27/30,
+Auth 8/17, Diário/Stats 53/96. A matriz de funções por fonte contém
+posição e hits e identifica fontes indisponíveis; não inclui funções não
+instrumentadas no denominador. Na primeira rodada de navegador, a própria
+consulta de avisos registrou o acesso: o teste duplicava esse registro
+na preparação. Corrigida exclusivamente a fixture, sem alterar o Worker.
