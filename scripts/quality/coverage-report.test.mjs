@@ -34,3 +34,16 @@ test('Node gera LCOV real e identifica ramo não exercitado em fonte sintética'
     assert.ok(parsed.get('calc.mjs').BRH<parsed.get('calc.mjs').BRF);
   } finally {rmSync(dir,{recursive:true,force:true});}
 });
+
+test('combina somente inventários detalhados idênticos, por união de linhas e ramos',()=>{
+  const one='SF:plataforma/sample.mjs\nDA:1,1\nDA:2,0\nLF:2\nLH:1\nBRDA:1,0,0,1\nBRDA:1,0,1,0\nBRF:2\nBRH:1\nend_of_record\n';
+  const two=one.replace('DA:1,1','DA:1,0').replace('DA:2,0','DA:2,1').replace('BRDA:1,0,0,1','BRDA:1,0,0,0').replace('BRDA:1,0,1,0','BRDA:1,0,1,1');
+  assert.deepEqual(parseLcov(one+two,root,tracked).get('plataforma/sample.mjs'),{file:'plataforma/sample.mjs',LF:2,LH:2,BRF:2,BRH:2});
+  assert.throws(()=>parseLcov(one+two.replace('BRDA:1,0,1,1','BRDA:2,0,1,1'),root,tracked),/identidade/);
+  assert.throws(()=>parseLcov(one.replace('LH:1','LH:2'),root,tracked),/incompatível/);
+});
+test('reporter sem resumo de ramos só aceita inventário sem ramos e não inventa percentual',()=>{
+  const data='SF:stats-worker/sample.js\nDA:1,1\nLF:1\nLH:1\nend_of_record\n';
+  assert.equal(summarizeCoverage(parseLcov(data,root,tracked))['diario-e-estatisticas'].branches.percent,null);
+  assert.throws(()=>parseLcov(data.replace('end_of_record','BRF:1\nend_of_record'),root,tracked),/LCOV/);
+});

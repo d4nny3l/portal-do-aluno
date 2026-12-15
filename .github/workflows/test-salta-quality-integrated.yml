@@ -48,7 +48,16 @@ jobs:
       - name: Instalar as dependências do laboratório
         run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
       - name: Rodar as regressões e integrações sintéticas
+        env:
+          SALTA_QUALITY_OUT: ${{ runner.temp }}/salta-quality-coverage
         run: node scripts/quality/run.mjs integrada
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: salta-quality-coverage
+          path: ${{ runner.temp }}/salta-quality-coverage/
+          if-no-files-found: error
+          retention-days: 14
 
   visual-candidato:
     runs-on: ubuntu-24.04
