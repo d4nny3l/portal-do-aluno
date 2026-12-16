@@ -221,3 +221,8 @@ somente como início após a primeira linha, rejeita -2, mantém a distinção
 da coluna zero e verifica a identidade BRDA, hits e localizações repetidas.
 A jornada de relatórios ampliada e o lock foram validados na CI funcional
 49551224791, dois tamanhos, sem falhas. Sem alteração de produto.
+
+
+## 16/12/2026 — delimitação da entrega QUALITY
+
+O proprietário determinou concluir a suíte global antes da entrega funcional do Diário. A unidade DEC63/STATS completa permanece preservada na referência histórica `archive/diario-dec63-quality-234-20261216`, commit `1696eb55cbda4a7333bd21ba1aab297b36481866`. A correção de calendário e os dois arquivos de testes adicionais, com cinco cenários, serão retomados juntos na fase do Diário; não foram publicados nem descartados. A versão de produto da main permanece intocada nesta entrega. Todos os testes já presentes na main, verificadores de integridade e contraprovas permanecem obrigatórios; nenhuma falha é tratada como aprovação, nenhum teste existente é removido ou desativado. A nova suíte, jornadas de navegador e verificações especializadas permanecem no candidato QUALITY. Eventuais falhas reais deste novo escopo devem ser investigadas antes da integração. A referência visual homologada de 20 capturas permanece estrita. Não há autorização para merge ou deploy antes da CI integral e das auditorias aplicáveis no mesmo SHA.

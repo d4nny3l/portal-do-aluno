@@ -2550,7 +2550,7 @@ async function handleDiarioRequest(request, env, url) {
       occurrences.push({date:session.attendance_date,weekday:Number(session.weekday),shift_id:Number(session.shift_id),lesson_number:Number(session.lesson_number),class_id:classId,class_name:session.class_name,start_time:session.start_time,end_time:session.end_time,session_id:Number(session.id),registros,total:registros.length,presentes:registros.filter(row=>row.present).length,future:false});
     }
     occurrences.sort((a,b)=>a.date.localeCompare(b.date)||a.start_time.localeCompare(b.start_time)||a.lesson_number-b.lesson_number);
-    return json({configurado:true,periodo,turma:{id:Number(turma.id),nome:turma.name},ocorrencias:occurrences},request);
+    return json({configurado:true,periodo,turma:{id:Number(turma.id),nome:turma.name},ocorrencias},request);
   }
 
   if (method === "GET" && path === "/diario/frequencia") {
