@@ -34,3 +34,17 @@ test('Diário: fonte real mantém a ordem e a duração das duas aulas da agenda
     [[1,1,'08:00','08:50'],[1,2,'08:50','09:40']]);
   assert.deepEqual(f.counts(),{sessions:0,records:0,receipts:0});
 });
+
+test('Diário: frequência retorna as ocorrências ordenadas da turma e preserva os registros',async t=>{
+  const {f,call}=setup(t);
+  const body=await call('/frequencia/ocorrencias?turma=1&bimestre=4&inicio=2026-11-09&fim=2026-11-09');
+  assert.equal(body.configurado,true);
+  assert.equal(body.turma.id,1);
+  assert.deepEqual(body.ocorrencias.map(o=>[
+    o.date,o.class_id,o.lesson_number,o.start_time,o.end_time,o.session_id,o.total
+  ]),[
+    ['2026-11-09',1,1,'08:00','08:50',null,0],
+    ['2026-11-09',1,2,'08:50','09:40',null,0]
+  ]);
+  assert.deepEqual(f.counts(),{sessions:0,records:0,receipts:0});
+});
