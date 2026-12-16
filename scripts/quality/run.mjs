@@ -39,6 +39,7 @@ export function classify(paths) {
     const row = prefixes.find(([,start])=>start.some(prefix=>file.startsWith(prefix)));
     if (!row) { unknown.push(file); continue; }
     const group = file==='assessments-service/tests/build.test.mjs' ? historical
+      : file==='scripts/quality/diario-source.test.mjs' ? 'diario-e-estatisticas'
       : file.endsWith('.integration.mjs') ? runtime : row[0];
     groups.get(group).push(file);
   }

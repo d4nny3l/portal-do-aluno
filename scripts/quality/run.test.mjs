@@ -19,6 +19,16 @@ test('classifica fontes únicas, integrações locais e guard histórico sem dup
   assert.equal([...groups.values()].flat().length,3);
 });
 
+test('classifica teste de fonte real do Diário exatamente uma vez, sem alterar os testes existentes',()=>{
+  const existing='stats-worker/tests/diario.test.mjs';
+  const added='scripts/quality/diario-source.test.mjs';
+  const runner='scripts/quality/run.test.mjs';
+  const groups=classify([added,existing,runner,added]);
+  assert.deepEqual(groups.get('diario-e-estatisticas'),[added,existing]);
+  assert.deepEqual(groups.get('orquestrador'),[runner]);
+  assert.equal([...groups.values()].flat().length,3);
+});
+
 test('recusa novos arquivos de teste sem classificação em vez de ignorá-los',()=>{
   assert.throws(()=>classify(['modulo-novo/foo.test.mjs']),/Testes sem grupo revisado/);
 });
