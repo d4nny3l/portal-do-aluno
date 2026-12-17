@@ -124,4 +124,18 @@ function start(){
  window.addEventListener('pageshow',e=>{if(e.persisted)void refresh();});
  void refresh();setInterval(()=>{if(document.visibilityState==='visible')void refresh();},3000);
 }
-start();
+
+// The native Professor shell owns sign-in. Mount once, only after it opens.
+// Visibility never grants access. refresh() still requires the server capability.
+function mountWhenSignedIn(){
+ const shell=document.getElementById('appShell');
+ if(!shell)return;
+ if(!shell.hidden){start();return;}
+ const watcher=new MutationObserver(()=>{
+   if(shell.hidden)return;
+   watcher.disconnect();
+   start();
+ });
+ watcher.observe(shell,{attributes:true,attributeFilter:['hidden']});
+}
+mountWhenSignedIn();

@@ -1,3 +1,4 @@
+import {nativeLoginFixture} from './native-login.mjs';
 import {createServer} from 'node:https';
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
@@ -30,7 +31,7 @@ const allowfiles={
 };
 const mime={css:'text/css; charset=utf-8',mjs:'text/javascript; charset=utf-8',woff2:'font/woff2',svg:'image/svg+xml'};
 const options={format:'esm',bundle:true,write:false,platform:'browser',target:'es2022'};
-export async function startApp({enabled=false,optIn=false,baseline=false,composerV2=false,populatedUpgrade=false,draftRecovery=false,populatedRecovery=false,teacherReferences=false,populatedReferences=false,automaticAssembly=false,populatedAssembly=false,privateAuthoring=false,populatedAuthoring=false,draftHistory=false,populatedHistory=false,versionPreview=false,populatedVersions=false,versionRecipes=false,populatedRecipes=false}={}){
+export async function startApp({nativeLogin=false,enabled=false,optIn=false,baseline=false,composerV2=false,populatedUpgrade=false,draftRecovery=false,populatedRecovery=false,teacherReferences=false,populatedReferences=false,automaticAssembly=false,populatedAssembly=false,privateAuthoring=false,populatedAuthoring=false,draftHistory=false,populatedHistory=false,versionPreview=false,populatedVersions=false,versionRecipes=false,populatedRecipes=false}={}){
  const dir=await mkdtemp(join(tmpdir(),'salta-app-native-'));let server,mf,origin,on=enabled===true,hold=null,media=null,laneOn=composerV2,recoveryOn=draftRecovery,refsOn=teacherReferences,autoOn=automaticAssembly,authorOn=privateAuthoring;
  const pending=new Map(),calls=[];
  const close=async()=>{
@@ -47,18 +48,21 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
    execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=127.0.0.1',
      '-addext','subjectAltName=IP:127.0.0.1','-keyout',key,'-out',cert],{stdio:'ignore',timeout:15000});
    const html=await readFile(baseline?join(process.env.SALTA_APP_ARCHIVED_TREE,'plataforma/professor.html'):join(root,'plataforma/professor.html'),'utf8');
+   const login=nativeLogin?nativeLoginFixture(html,legacyOrigin):null;
    server=createServer({cert:await readFile(cert),key:await readFile(key)},async(req,res)=>{
     const reply=(b,s=200,h={})=>{res.writeHead(s,{'Cache-Control':'no-store',...h});res.end(b);};
     try{
       if(req.headers.host!==new URL(origin).host)return reply('',403);
       const u=new URL(req.url,origin);if(u.origin!==origin)return reply('',403);
-      if(req.method==='GET'&&u.pathname.startsWith('/__fixture/session/')){
+      if(login&&u.pathname.startsWith('/auth/'))return await login.serve(req,u,auth,reply);
+      if(!login&&req.method==='GET'&&u.pathname.startsWith('/__fixture/session/')){
         const nonce=u.pathname.split('/').at(-1),token=pending.get(nonce);pending.delete(nonce);
         if(!token)return reply('',404);
         return reply('',303,{Location:filePage,'Set-Cookie':'__Host-salta_session='+token+'; Path=/; HttpOnly; Secure; SameSite=Lax'});
       }
       if(req.method==='GET'&&u.pathname===filePage){
-        const boot=optIn&&!baseline?html.replace('</body>','<link rel="stylesheet" href="/salta-questoes/assets/app.css"><script type="module" src="/salta-questoes/assets/app.mjs"></script>\n</body>'):html;
+        const shell=login?.page??html;
+        const boot=optIn&&!baseline?shell.replace('</body>','<link rel="stylesheet" href="/salta-questoes/assets/app.css"><script type="module" src="/salta-questoes/assets/app.mjs"></script>\n</body>'):shell;
         return reply(boot,200,{'Content-Type':'text/html; charset=utf-8'});
       }
       if(req.method==='GET'&&optIn&&!baseline&&u.pathname==='/salta-questoes/assets/app.mjs')return reply(web,200,{'Content-Type':mime.mjs});
@@ -104,7 +108,7 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
    {...common,name:'composer-no-recovery',script:nativeComposer[0],bindings:{...flags,QUESTOES_DRAFT_RECOVERY_ENABLED:'false'}},
    {...common,name:'archived',script:nativeComposer[1]??nativeComposer[0],bindings:{...flags,QUESTOES_COMPOSER_V2_ENABLED:(populatedAuthoring||populatedHistory||populatedVersions||populatedRecipes)?'true':'false',QUESTOES_DRAFT_RECOVERY_ENABLED:'false'}},
    {...common,name:'editor',script:editor,bindings:flags},{...common,name:'stimulus',script:stimulus,bindings:flags},
-   {name:'auth',script:readFileSync(join(root,'auth-worker/worker.js'),'utf8'),modules:true,compatibilityDate:'2026-09-29',
+   {name:'auth',...login?.options,script:readFileSync(join(root,'auth-worker/worker.js'),'utf8'),modules:true,compatibilityDate:'2026-09-29',
     durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}}}]});
    opts.isolatedResourcePersistencePath=dir;opts.resourcePersistencePath=dir;mf=new Miniflare(opts);
    const db=await mf.getD1Database('QUESTOES_CATALOG_DB','app'),objects=await mf.getR2Bucket('QUESTOES_PRIVATE_PNG','app');
@@ -147,7 +151,7 @@ export async function startApp({enabled=false,optIn=false,baseline=false,compose
     return mf.dispatchFetch(url,{method:'POST',headers:{Cookie:cookie,Origin:virtual,'Content-Type':'application/json'},body:JSON.stringify(body)});
    };
    if(!baseline){await publishFixtures({db,actor,request:req});media=await seedMedia({db,objects,actor,request:req});}
-   return {origin,pageUrl:origin+filePage,close,db,calls:()=>calls.slice(),enable:v=>{on=v===true;},hold:fn=>{hold=fn;},...media,
+   return {account:login?.account,origin,pageUrl:origin+filePage,close,db,calls:()=>calls.slice(),enable:v=>{on=v===true;},hold:fn=>{hold=fn;},...media,
     token:newToken,applyRecipes,recipeKey:flags.QUESTOES_VERSION_RECIPE_KEY,applyAuthoring,authoringEnable:v=>{if(v&&!privateAuthoring)throw Error('not provisioned');authorOn=v===true;},assemblyKey:flags.QUESTOES_ASSEMBLY_KEY,assemblyEnable:v=>{if(v&&!automaticAssembly)throw Error('not provisioned');autoOn=v===true;},applyLane,applyRecovery,applyRefs,referencesEnable:v=>{refsOn=v===true;},recoveryEnable:v=>{recoveryOn=v===true;},composerEnable:v=>{laneOn=v===true;},
     editor:(verb,body,scope)=>req('/editor/'+verb,actor,scope,body),
     nativeComposer:(version,verb,cookie,params,body,{archived=false,enabled=true,recovery=true}={})=>{
