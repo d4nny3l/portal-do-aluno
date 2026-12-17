@@ -65,7 +65,7 @@ const audited='e9ad2b060b38da3388f0274069481f03e4dbee54';
 const publishedTree='49903f111734ae95764e120eb00ddedf153d88c4';
 const archivedGuard='8093476274a100213cfe38038c5d2bb0bfe214f8';
 // Freeze all permanent protected trees (including their historical test exceptions)
-// plus the nominal E3 paths. Only this checker can differ from the published tree.
+// plus the nominal E3 paths. Apply only the versioned transitions below.
 const publishedProtected=Object.freeze([...new Set([
  ...Object.keys(pins),'plataforma/salta-visual/corretor.css','corretor/v2','laboratorio',
  'auth-worker','stats-worker','assessments-service','plataforma/corretor-v2.css',
@@ -77,6 +77,23 @@ function onPublishedLineage(){
  try{publishedGit('merge-base','--is-ancestor',published,'HEAD');return true}
  catch(error){if(error.status===1)return false;throw error}
 }
+// DEC77-A (#233, PR #234): exact post-publication transitions, never a
+// path exemption. Historical pins and the nominal PR #180 lane stay intact.
+const dec77a=Object.freeze([
+ Object.freeze({path:'stats-worker/worker.js',
+  before:'b313daa6e73f91039f308ac44ec31222680eb195',after:'deef12b71ec7bd67fb4f4eddaa466229f637df2c'}),
+ Object.freeze({path:'corretor/v2/scan-safe/tests/protected-sources.test.mjs',
+  before:'dcb01eef6979edcf1ed414b414c3262a3563c153',after:'7e3a0abaa2d32bf6f5b9b79f851df9c8fbfba466'})
+]);
+function maintainedTree(archived){
+ const expected=[...archived];
+ for(const {path,before,after} of dec77a){
+  const index=expected.indexOf('100644 blob '+before+'\t'+path);
+  assert.notEqual(index,-1,'E303 DEC77-A historical entry missing: '+path);
+  expected[index]='100644 blob '+after+'\t'+path;
+ }
+ return expected;
+}
 function verifyPublishedScope(){
  const head=publishedGit('rev-parse','HEAD').trim();
  assert.equal(publishedGit('rev-list','--parents','-n','1',published).trim(),[published,E303_BASE,audited].join(' '),'E303 exact published merge parents');
@@ -85,7 +102,7 @@ function verifyPublishedScope(){
   assert.equal(publishedGit('rev-parse',revision+':'+self).trim(),archivedGuard,'E303 exact archived guard');
  }
  const tree=(revision,paths)=>recs(publishedGit('ls-tree','-r','-z',revision,'--',...paths));
- const baseline=tree(published,publishedProtected);
+ const baseline=maintainedTree(tree(published,publishedProtected));
  assert.deepEqual(tree(head,publishedProtected),baseline,'E303 published protected HEAD bytes or modes changed');
  const current=[...baseline,...tree(head,[self])];
  const indexExpected=current.map(entry=>{

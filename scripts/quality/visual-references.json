@@ -1,9 +1,9 @@
 {
   "status": "approved",
-  "approvedSource": "Homologação do proprietário em 15/12/2026, 20h07 BRT; 20 capturas do candidato combinado 0e985f172c61da73c9f5446cc24b61cd7c7ef977, CI 49551539205, artefato 16885632192; cinco superfícies, Chromium/WebKit, 390/1440.",
+  "approvedSource": "Homologação do proprietário em 15/12/2026, 20h07 BRT; 20 capturas do candidato combinado 0e985f172c61da73c9f5446cc24b61cd7c7ef977, CI 49551539205, artefato 16885632192; cinco superfícies, Chromium/WebKit, 390/1440. DEC77-A, homologação de 16/12/2026 por Dannyel Moisés: somente chromium-390-professor-login substituída pela captura B, confirmada na CI 49792379303, artefato 16997231345. Outras 19 mantidas.",
   "hashes": {
     "chromium-390-entrada": "343368ae699c6041e8f3d71ba68ff96d87262b288b0676949abd3b21f5d21fa7",
-    "chromium-390-professor-login": "16e738021d9d0f0226721e7d2e658ee873b179f15073fe693d03a4ed7ab99eb6",
+    "chromium-390-professor-login": "c97a79dc02f40706d3938c41db7a66b68eec1b8c94cf0ef9417b4240f49ecdf9",
     "chromium-390-aluno-acesso": "e72144ba6a720435358d4754dc41ba0e98c7a9046a8da25fe4add8e5e0bd6261",
     "chromium-390-avisos-bloqueado": "c368953d8814f0244c1dc80fb4b04aa99b7c4de1b8b4b8fb400a2c7a310b9421",
     "chromium-390-atelie": "8d67a5577ab6940360b0d0096d8aaf253abc8e72e9a0514d5f965465c47b4e29",
