@@ -77,3 +77,11 @@ test('uma execução Node verde que pula a regressão é reprovada pelo orquestr
     rmSync(temp,{recursive:true,force:true});
   }
 });
+
+test('Banco de Questões tem grupo próprio e não absorve serviços desconhecidos',()=>{
+  const file='questoes-service/authenticated-catalog/app/tests/app.integration.test.mjs';
+  const groups=classify([file,file]);
+  assert.deepEqual(groups.get('banco-de-questoes'),[file]);
+  assert.deepEqual([...groups.values()].flat(),[file]);
+  assert.throws(()=>classify(['questoes-service/outro/worker.test.mjs']),/sem grupo revisado/);
+});

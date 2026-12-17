@@ -1,3 +1,4 @@
+import {prepareQuestArchives} from './quest-archives.mjs';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync, copyFileSync} from 'node:fs';
 import {parseLcov, summarizeCoverage, coverageGaps, diagnoseCoverage, sourceManifest, coverageEvidence} from './coverage-report.mjs';
@@ -7,7 +8,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+const quest='banco-de-questoes';
 const prefixes = [
+  [quest, ['questoes-service/authenticated-catalog/']],
   ['orquestrador', ['scripts/quality/']],
   ['portal-e-atelie', ['plataforma/tests/']],
   ['diario-e-estatisticas', ['stats-worker/tests/']],
@@ -75,7 +78,7 @@ function main(args) {
   const tracked=new Set(git(['ls-files','-z']).split('\0').filter(Boolean));
   const groups=classify([...tracked]);
   const omitted=new Set(profile==='historico'?[...groups.keys()].filter(name=>name!==historical)
-    :[historical,...(profile==='base'?[runtime]:[])]);
+    :[historical,...(profile==='base'?[runtime,quest]:[])]);
   for (const [name,files] of groups) {
     if (!files.length) throw Error('Grupo sem arquivos no índice Git: '+name);
     console.log(name+': '+files.length+' arquivo(s)'+(omitted.has(name)&&profile!=='inventario'?' [fora deste perfil]':''));
@@ -121,6 +124,7 @@ function main(args) {
   const canonicalByGroup={},rawProcesses=[],canonicalEvidenceByGroup={};
   const cli=process.env.SALTA_C8_CLI;
   if(measure&&!cli)throw Error('SALTA_C8_CLI obrigatório para cobertura canônica');
+  const archives=[];
   try {
     for (const [name,files] of groups) {
       if (omitted.has(name)) continue;
@@ -139,13 +143,14 @@ function main(args) {
           continue;
         }
       }
+      const groupEnv=name===quest?{...env,...prepareQuestArchives(home,archives)}:env;
       const coverageFile=path.join(home,name+'.info');
       const v8dir=path.join(home,name+'-v8');
       if(measure)mkdirSync(v8dir,{recursive:true});
       const coverageArgs=measure?['--experimental-test-coverage','--test-reporter-destination=stdout','--test-reporter=lcov','--test-reporter-destination='+coverageFile]:[];
       const result=spawnSync(process.execPath,['--test','--test-reporter=tap',...coverageArgs,'--test-concurrency=1',
-        '--test-timeout=120000',...files],{cwd:root,env:measure?{...env,NODE_V8_COVERAGE:v8dir}:env,encoding:'utf8',
-        maxBuffer:20*1024*1024,timeout:name===runtime?600_000:180_000});
+        '--test-timeout=120000',...files],{cwd:root,env:measure?{...groupEnv,NODE_V8_COVERAGE:v8dir}:groupEnv,encoding:'utf8',
+        maxBuffer:20*1024*1024,timeout:(name===runtime||name===quest)?600_000:180_000});
       const {ok,counts,allowed}=report(result,name);
       if (counts) for (const label of labels) total[label]+=counts[label];
       console.log((ok?'PASSOU ':'FALHOU ')+name+': '+(counts?JSON.stringify(counts):'execução incompleta'));
@@ -193,6 +198,7 @@ function main(args) {
         if(output){writeFileSync(path.join(output,'combined.canonical.info'),c.lcov);writeFileSync(path.join(output,'combined.istanbul.json'),JSON.stringify(c.istanbul));writeFileSync(path.join(output,'combined.v8-normalized.json'),JSON.stringify(c.normalized));}
       }catch(error){failures.push('cobertura:consolidacao-canonica');console.error('FALHOU consolidação canônica '+error.message);}
     }
+    for (const dir of archives) git(['worktree','remove','--force',dir]);
     rmSync(home,{recursive:true,force:true});
   }
   console.log('SALTA Quality | '+profile+' | '+git(['rev-parse','HEAD']).trim()+' | Node '+process.version);

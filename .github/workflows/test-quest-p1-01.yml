@@ -33,7 +33,7 @@ jobs:
           import {readFileSync} from 'node:fs';
           const base='31afa5e128d677338414e68c897deba31e5cf810';
           const paths=execFileSync('git',['diff','--name-only',base,'HEAD'],{encoding:'utf8'}).trim().split('\n');
-          const allowed=p=>p==='plataforma/professor.html'||p.startsWith('plataforma/salta-questoes/app/')||['contract.mjs','assembly.mjs','version-plan.mjs'].some(x=>p==='plataforma/salta-questoes/core/'+x)||p.startsWith('questoes-service/authenticated-catalog/')&&!p.includes('/a4/')||p.startsWith('docs/questoes/')||['.github/workflows/test-salta-questoes-catalogo-resposta.yml','.github/workflows/test-quest-p1-01.yml'].includes(p);
+          const allowed=p=>['scripts/quality/run.mjs','scripts/quality/run.test.mjs','scripts/quality/quest-archives.mjs'].includes(p)||p==='plataforma/professor.html'||p.startsWith('plataforma/salta-questoes/app/')||['contract.mjs','assembly.mjs','version-plan.mjs'].some(x=>p==='plataforma/salta-questoes/core/'+x)||p.startsWith('questoes-service/authenticated-catalog/')&&!p.includes('/a4/')||p.startsWith('docs/questoes/')||['.github/workflows/test-salta-questoes-catalogo-resposta.yml','.github/workflows/test-quest-p1-01.yml'].includes(p);
           assert(paths.every(allowed),paths.filter(p=>!allowed(p)).join('\n'));
           const old=execFileSync('git',['show',base+':plataforma/professor.html'],{encoding:'utf8'});
           assert.equal(readFileSync('plataforma/professor.html','utf8').replace('      <section data-salta-questoes-app hidden aria-label="Questões"></section>\n',''),old);
@@ -58,34 +58,7 @@ jobs:
         run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
       - name: Exact historical source worktrees
         run: |
-          git worktree add --detach "$RUNNER_TEMP/archive-APP" c6dd566b30c7dbd2e841b0cdf5dca60d7f18ef23
-          echo "SALTA_APP_ARCHIVED_TREE=$RUNNER_TEMP/archive-APP" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-COMPOSER" 21c1e6c2083bfae4def1a6d69a54f81a66fae107
-          echo "SALTA_COMPOSER_ARCHIVED_TREE=$RUNNER_TEMP/archive-COMPOSER" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-RECOVERY" 31bccbf7be3afd76d4c0012ca0d3962e17f560a2
-          echo "SALTA_RECOVERY_ARCHIVED_TREE=$RUNNER_TEMP/archive-RECOVERY" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-REFS" d77b342ee8abb8696f92ce4109da241ce71b0dd3
-          echo "SALTA_REFS_ARCHIVED_TREE=$RUNNER_TEMP/archive-REFS" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-AUTO" 5b3ae486707fe6c4355af772d2d571cc6bd4e8d1
-          echo "SALTA_AUTO_ARCHIVED_TREE=$RUNNER_TEMP/archive-AUTO" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-RECIPES" 07e8753942c65bf784e9fe614f969dd51b8c24a8
-          echo "SALTA_RECIPES_ARCHIVED_TREE=$RUNNER_TEMP/archive-RECIPES" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-VERSIONS" 5e0c4c871aa1316eafb1898dac48a1dd318b5356
-          echo "SALTA_VERSIONS_ARCHIVED_TREE=$RUNNER_TEMP/archive-VERSIONS" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-HISTORY" 563ddd93f35aae4f6b32cb2db5149f405879e856
-          echo "SALTA_HISTORY_ARCHIVED_TREE=$RUNNER_TEMP/archive-HISTORY" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-AUTHOR" 3dc093aa21badd7cc979ee508635f30d60dfc7e9
-          echo "SALTA_AUTHOR_ARCHIVED_TREE=$RUNNER_TEMP/archive-AUTHOR" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-LEGACY" dad0480975dd94b6ecc76a9bca6cbb4c9fe83a96
-          echo "SALTA_QUESTOES_LEGACY_TREE=$RUNNER_TEMP/archive-LEGACY" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_206" d11218ba7b4ad5bc58c483828d8b88262c9ab1b0
-          echo "SALTA_QUESTOES_PREDECESSOR_206_TREE=$RUNNER_TEMP/archive-PREDECESSOR_206" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_207" 6b531882428a6068e613306b502a694ff657e5cc
-          echo "SALTA_QUESTOES_PREDECESSOR_207_TREE=$RUNNER_TEMP/archive-PREDECESSOR_207" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_208" 3113973228bf1c6fae79a9ed4f3a130fafb8cdd6
-          echo "SALTA_QUESTOES_PREDECESSOR_208_TREE=$RUNNER_TEMP/archive-PREDECESSOR_208" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_210" d41f4071f662c27a7d0cfc43f8b0bb27891d14f4
-          echo "SALTA_QUESTOES_PREDECESSOR_210_TREE=$RUNNER_TEMP/archive-PREDECESSOR_210" >> "$GITHUB_ENV"
+          node scripts/quality/quest-archives.mjs
       - name: Catalog, authoring, draft, media, scope and recovery contracts
         run: |
           # Preserve the exact earlier phase tests against their corresponding schema and source.
@@ -117,34 +90,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/captures"
       - name: Historical Professor and draft migrations
         run: |
-          git worktree add --detach "$RUNNER_TEMP/archive-APP" c6dd566b30c7dbd2e841b0cdf5dca60d7f18ef23
-          echo "SALTA_APP_ARCHIVED_TREE=$RUNNER_TEMP/archive-APP" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-COMPOSER" 21c1e6c2083bfae4def1a6d69a54f81a66fae107
-          echo "SALTA_COMPOSER_ARCHIVED_TREE=$RUNNER_TEMP/archive-COMPOSER" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-RECOVERY" 31bccbf7be3afd76d4c0012ca0d3962e17f560a2
-          echo "SALTA_RECOVERY_ARCHIVED_TREE=$RUNNER_TEMP/archive-RECOVERY" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-REFS" d77b342ee8abb8696f92ce4109da241ce71b0dd3
-          echo "SALTA_REFS_ARCHIVED_TREE=$RUNNER_TEMP/archive-REFS" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-AUTO" 5b3ae486707fe6c4355af772d2d571cc6bd4e8d1
-          echo "SALTA_AUTO_ARCHIVED_TREE=$RUNNER_TEMP/archive-AUTO" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-RECIPES" 07e8753942c65bf784e9fe614f969dd51b8c24a8
-          echo "SALTA_RECIPES_ARCHIVED_TREE=$RUNNER_TEMP/archive-RECIPES" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-VERSIONS" 5e0c4c871aa1316eafb1898dac48a1dd318b5356
-          echo "SALTA_VERSIONS_ARCHIVED_TREE=$RUNNER_TEMP/archive-VERSIONS" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-HISTORY" 563ddd93f35aae4f6b32cb2db5149f405879e856
-          echo "SALTA_HISTORY_ARCHIVED_TREE=$RUNNER_TEMP/archive-HISTORY" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-AUTHOR" 3dc093aa21badd7cc979ee508635f30d60dfc7e9
-          echo "SALTA_AUTHOR_ARCHIVED_TREE=$RUNNER_TEMP/archive-AUTHOR" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-LEGACY" dad0480975dd94b6ecc76a9bca6cbb4c9fe83a96
-          echo "SALTA_QUESTOES_LEGACY_TREE=$RUNNER_TEMP/archive-LEGACY" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_206" d11218ba7b4ad5bc58c483828d8b88262c9ab1b0
-          echo "SALTA_QUESTOES_PREDECESSOR_206_TREE=$RUNNER_TEMP/archive-PREDECESSOR_206" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_207" 6b531882428a6068e613306b502a694ff657e5cc
-          echo "SALTA_QUESTOES_PREDECESSOR_207_TREE=$RUNNER_TEMP/archive-PREDECESSOR_207" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_208" 3113973228bf1c6fae79a9ed4f3a130fafb8cdd6
-          echo "SALTA_QUESTOES_PREDECESSOR_208_TREE=$RUNNER_TEMP/archive-PREDECESSOR_208" >> "$GITHUB_ENV"
-          git worktree add --detach "$RUNNER_TEMP/archive-PREDECESSOR_210" d41f4071f662c27a7d0cfc43f8b0bb27891d14f4
-          echo "SALTA_QUESTOES_PREDECESSOR_210_TREE=$RUNNER_TEMP/archive-PREDECESSOR_210" >> "$GITHUB_ENV"
+          node scripts/quality/quest-archives.mjs
       - name: Integrated synthetic journeys, three engines, responsive and accessibility
         env:
           NODE_PATH: ${{ runner.temp }}/qa/node_modules

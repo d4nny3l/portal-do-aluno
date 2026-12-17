@@ -8,3 +8,11 @@ Seleção: domínio authenticated-catalog (catálogo, mídia, editor de fixture,
 A4 técnica do #222, emissão #223, exportação #199/#224 e código de impressão ficam de fora. O teste preservado de #237 contém uma jornada A4 fora do escopo; não é critério de aceite deste PR. O workflow histórico #237 mantém seu trigger/guard original; CI integradora separada deve executar as jornadas de catálogo/rascunho.
 A topologia de sessão produtiva permanece bloqueada: cookie Host-only do Auth e origem Pages distinta. O ambiente sintético HTTPS usa Auth real local e D1/R2 descartáveis, sem segredos, dados reais ou Cloudflare remoto. Não habilitar em produção.
 Checkpoint: após este commit, validar imports, testes, regressão visual, responsividade e acessibilidade em candidato isolado. Nenhum aceite antes da CI.
+
+## Retomada após a integração da suíte global (#240)
+
+A base atual é `31afa5e128d677338414e68c897deba31e5cf810`. O checkpoint acima descreve a origem histórica do #238. O escopo adicional cobre o registro de testes no orquestrador de qualidade e a preparação das mesmas 14 referências históricas para os serviços e navegadores.
+
+O perfil integrado executa o grupo `banco-de-questoes` com o runtime local do laboratório. O perfil base continua sem integrações D1. Para conferir os arquivos classificados, execute `node scripts/quality/run.mjs inventario`. São necessários o histórico completo e os commits fixados em `scripts/quality/quest-archives.mjs`. Uma referência ausente interrompe a preparação. O fluxo específico do Banco também verifica as migrações legadas e a interface em Chromium, Firefox e WebKit.
+
+A ativação no Professor depende da validação da sessão existente na origem de atendimento. A homologação sintética não habilita o uso de registros escolares reais.
