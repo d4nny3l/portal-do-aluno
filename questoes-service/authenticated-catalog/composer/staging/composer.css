@@ -1,0 +1,15 @@
+#composer{min-width:0}
+#composer h2:focus{scroll-margin-top:1rem}
+#composer label{display:block;color:var(--s6-navy);font-weight:650}
+#composer input,#composer select{display:block;min-height:44px;width:100%;min-width:0;margin:.25rem 0 .6rem;border:1px solid #8195A8;border-radius:var(--s6-control);padding:.5rem .6rem;background:var(--s6-white);color:var(--s6-navy);font:inherit}
+#composer select{max-width:34rem}
+#composer :is(#composer-scope,#draft-id,#picker,#draft-slots){overflow-wrap:anywhere;white-space:normal}
+.composer-start{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-top:.8rem}
+.composer-actions{display:flex;gap:.5rem;flex-wrap:wrap}
+#picker,#draft-slots{padding:0;list-style:none;margin:.6rem 0}
+#picker li,#draft-slots li{padding:.7rem 0;border-top:1px solid var(--s6-line)}
+#draft-slots :is(strong,label){display:block;margin:.3rem 0}
+#draft-slots input{max-width:12rem}
+#composer input[aria-invalid="true"]{border:2px solid var(--s6-navy)}
+#draft-slots li p{margin:.3rem 0}
+@media(max-width:600px){.composer-start{grid-template-columns:minmax(0,1fr)}}

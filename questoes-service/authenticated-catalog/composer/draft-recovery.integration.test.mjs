@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {startApp} from '../app/tests/shell-loopback.mjs';
+import {scopeB,scopeA} from '../tests/synthetic.mjs';
+import {cases} from '../formats/staging/synthetic.mjs';
+import {METADATA_SQL} from './draft-list.mjs';
+const oldSlot={slotId:randomUUID(),questionId:'q-009',revision:1,pointsMills:1500};
+const mutation=(title)=>({id:randomUUID(),requestId:randomUUID(),expectedVersion:0,title,slots:[]});
+const next=(d,version,title=d.title,slots=[])=>({...d,requestId:randomUUID(),expectedVersion:version,title,slots});
+test('authenticated draft library and autosave adopt one populated D1 without rewriting old receipts',async t=>{
+ const s=await startApp({enabled:true,composerV2:true,draftRecovery:true,populatedRecovery:true});t.after(()=>s.close());
+ const cookie=async who=>'__Host-salta_session='+await s.token(who);
+ const a=await cookie('teacher-b'),other=await cookie('teacher-a');
+ async function req(v,verb,body,opts={},scope=scopeB){
+   const r=await s.nativeComposer(v,verb,opts.cookie??a,scope,body,opts);
+   return [r.status,await r.json()];
+ }
+ const list=(filter={},opts={},scope=scopeB)=>req(1,'list',undefined,opts,{...scope,...filter});
+ const read=(v,id)=>req(v,'draft',undefined,{}, {...scopeB,id});
+ const old=mutation('Álgebra antiga');
+ assert.equal((await req(1,'create',old,{archived:true}))[0],200);
+ const oldSave=next(old,1,old.title,[oldSlot]);
+ const receipt=await req(1,'save',oldSave,{archived:true});assert.equal(receipt[0],200,JSON.stringify(receipt));
+ const sql='SELECT id,version,request_id,fingerprint,title,slots,lane FROM qcp_commits WHERE id=? AND version<=2 ORDER BY version';
+ const original=(await s.db.prepare(sql).bind(old.id).all()).results;
+ assert.equal(original.length,2);
+ assert.deepEqual(await list(),[503,{error:'draft_recovery_disabled'}]);
+ await s.applyRecovery();
+ assert.deepEqual((await s.db.prepare(sql).bind(old.id).all()).results,original);
+ assert.deepEqual(await req(1,'save',oldSave),receipt);
+ const oldProjection=[{id:old.id,version:2,title:old.title,itemCount:1,updatedAt:null,status:'draft'}];
+ assert.deepEqual(await list({q:'algebra',sort:'title'}),[200,{items:oldProjection,cursor:null}]);
+ assert.deepEqual(await list({}, {recovery:false}),[503,{error:'draft_recovery_disabled'}]);
+ assert.deepEqual(await list({}, {cookie:other}),[403,{error:'scope_denied'}]);
+ assert.equal((await list({}, {},scopeA))[0],403);
+
+ const stable=next(old,2,'Álgebra atualizada',[oldSlot]);
+ assert.deepEqual(await req(1,'autosave',stable,{recovery:false}),[503,{error:'draft_recovery_disabled'}]);
+ assert.equal((await read(1,old.id))[1].draft.version,2);
+ const autosaved=await req(1,'autosave',stable);
+ assert.equal(autosaved[0],200,JSON.stringify(autosaved));
+ assert.deepEqual(await req(1,'autosave',stable),autosaved);
+ assert.equal((await read(1,old.id))[1].draft.version,3);
+ const conflict=await req(1,'autosave',{...stable,requestId:randomUUID(),title:'Não sobrescrever'});
+ assert.deepEqual(conflict,[409,{error:'version_conflict'}]);
+ assert.equal((await list({q:'algebra'}))[1].items[0].updatedAt>0,true);
+
+ const newer=mutation('Zebra formatos ampliados');
+ assert.equal((await req(1,'create',newer))[0],200);
+ const pin={slotId:randomUUID(),questionId:cases[5].id,revision:1,pointsMills:1000};
+ const upgrade={...next(newer,1,newer.title,[pin]),upgrade:true};
+ assert.deepEqual(await req(2,'autosave',upgrade),[400,{error:'upgrade_requires_confirmation'}]);
+ assert.equal((await req(2,'save',upgrade))[0],200);
+ const v2save={...next(newer,2,'Zebra atualizada',[pin]),upgrade:false};
+ assert.equal((await req(2,'autosave',v2save))[0],200);
+ assert.equal((await list({q:'zebra'}))[1].items[0].itemCount,1);
+ assert.deepEqual(await list({q:'zebra'},{enabled:false}),[200,{items:[],cursor:null}]);
+ assert.deepEqual((await s.db.prepare(sql).bind(old.id).all()).results,original);
+ const current=(await read(2,newer.id))[1].draft;
+ assert.equal(current.lane,2);assert.equal(current.version,3);
+
+ for(let i=1;i<=11;i++)assert.equal((await req(1,'create',mutation('Avaliação '+String(i).padStart(2,'0'))))[0],200);
+ const found=await list({q:'avaliacao',sort:'title'});assert.equal(found[0],200,JSON.stringify(found));assert.equal(found[1].items.length,10);
+ assert(found[1].cursor);assert.equal(found[1].items[0].title,'Avaliação 01');
+ const second=await list({q:'avaliacao',sort:'title',cursor:found[1].cursor});
+ assert.deepEqual(second[1].items.map(x=>x.title),['Avaliação 11']);
+ assert.equal((await list({q:'avaliacao',sort:'recent',cursor:found[1].cursor}))[0],409);
+ assert.equal((await req(1,'create',mutation('Avaliação 12')))[0],200);
+ assert.equal((await list({q:'avaliacao',sort:'title',cursor:found[1].cursor}))[0],409);
+ assert.equal((await list({q:'avaliacao'}))[1].items[0].updatedAt>0,true);
+ const details=(await s.db.prepare('EXPLAIN QUERY PLAN '+METADATA_SQL)
+  .bind('fixture-teacher-b',...Object.values(scopeB),1,Date.now(),1,Date.now(),'fixture-teacher-b',...Object.values(scopeB)).all()).results.map(x=>x.detail);
+ assert(details.some(x=>/qcp_recovery_roots/u.test(x)),details.join('\n'));
+ assert(details.some(x=>/SEARCH h USING.*(?:PRIMARY KEY|sqlite_autoindex_qcp_commits_1)/u.test(x)),details.join('\n'));
+ await s.db.prepare("INSERT INTO qac_grants SELECT 'fixture-teacher-a',institution_id,class_id,period_id,enabled,epoch,expires_at FROM qac_grants WHERE principal_id='fixture-teacher-b' AND institution_id=? AND class_id=? AND period_id=?").bind(...Object.values(scopeB)).run();
+ assert.deepEqual(await list({}, {cookie:other}),[200,{items:[],cursor:null}]);
+ assert.equal((await s.legacyAuth('logout',a)).status,200);
+ assert.equal((await list())[0],401);
+});
