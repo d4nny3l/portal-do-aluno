@@ -26,7 +26,9 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').spli
   await page.locator('#loginForm').waitFor();
   assert.equal(await entry.count(),0);
   assert.equal(stage.calls().length,0);
-  assert.equal(await page.locator('#qapp-scope').count(),0);
+  assert(await page.locator('[data-salta-questoes-app]').isHidden());
+  assert.equal(await page.locator('#qapp-scope option').count(),0);
+  assert.equal(await page.locator('#qapp-code').textContent(),'');
   await page.fill('#usuario',stage.account.user);
   await page.fill('#senha',stage.account.password);
   await page.click('#loginForm button');

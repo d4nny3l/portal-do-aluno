@@ -115,27 +115,32 @@ function start(){
    draft.reset();refs.reset();assembly.reset();author.reset();timeline.reset();preview.reset();draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();preview?.sync();
  });
  ui('exit').addEventListener('click',()=>{if(!draft.isWaiting()&&(!hasWork()||confirm('Descartar as alterações não confirmadas?')))deactivate(true);});
- document.getElementById('sair')?.addEventListener('click',()=>{terminated=true;wipe();},{capture:true});
- new MutationObserver(()=>{if(shell.hidden){if(proof||active)wipe();}else void refresh();}).observe(shell,{attributes:true,attributeFilter:['hidden']});
+ // Preserve empty forms on the sign-in screen. Only poll while the native
+ // Professor panel is visible. The service still authorizes every operation.
+ let timer=null;
+ function stopPolling(){
+   if(timer!==null)clearInterval(timer);
+   timer=null;
+ }
+ function syncPanel(){
+   if(terminated||shell.hidden||document.hidden){
+     stopPolling();
+     if(shell.hidden)wipe();
+     return;
+   }
+   if(timer===null)timer=setInterval(()=>void refresh(),3000);
+   void refresh();
+ }
+ document.getElementById('sair')?.addEventListener('click',()=>{terminated=true;stopPolling();wipe();},{capture:true});
+ new MutationObserver(syncPanel).observe(shell,{attributes:true,attributeFilter:['hidden']});
  window.addEventListener('beforeunload',e=>{if(hasWork()){e.preventDefault();e.returnValue='';}});
- window.addEventListener('focus',()=>void refresh());
- document.addEventListener('visibilitychange',()=>{if(document.hidden){listing.clearDetail();draft.suspend();refs.suspend();timeline.suspend();preview.suspend();}else void refresh();});
- window.addEventListener('pagehide',()=>wipe());
- window.addEventListener('pageshow',e=>{if(e.persisted)void refresh();});
- void refresh();setInterval(()=>{if(document.visibilityState==='visible')void refresh();},3000);
-}
-
-// The native Professor shell owns sign-in. Mount once, only after it opens.
-// Visibility never grants access. refresh() still requires the server capability.
-function mountWhenSignedIn(){
- const shell=document.getElementById('appShell');
- if(!shell)return;
- if(!shell.hidden){start();return;}
- const watcher=new MutationObserver(()=>{
-   if(shell.hidden)return;
-   watcher.disconnect();
-   start();
+ window.addEventListener('focus',syncPanel);
+ document.addEventListener('visibilitychange',()=>{
+   if(document.hidden){listing.clearDetail();draft.suspend();refs.suspend();timeline.suspend();preview.suspend();}
+   syncPanel();
  });
- watcher.observe(shell,{attributes:true,attributeFilter:['hidden']});
+ window.addEventListener('pagehide',()=>{stopPolling();wipe();});
+ window.addEventListener('pageshow',e=>{if(e.persisted)syncPanel();});
+ syncPanel();
 }
-mountWhenSignedIn();
+start();

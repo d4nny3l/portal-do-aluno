@@ -12,7 +12,7 @@ A CI verifica corpo do Professor arquivado #212 com uma única inserção inerte
 
 ## DEC79 — entrada pelo formulário do Professor em HTTPS local
 
-A montagem espera a abertura do painel nativo do Professor. O servidor continua responsável por confirmar a sessão, o papel e as concessões antes de disponibilizar o acesso. Sem a inclusão explícita dos recursos do Banco, a página publicada permanece inerte.
+No ensaio com o módulo habilitado, a estrutura vazia permanece oculta. As consultas periódicas só são iniciadas com o painel nativo do Professor visível e param ao ocultar a aba ou sair. O servidor continua responsável por confirmar a sessão, o papel e as concessões antes de disponibilizar o acesso. Sem a inclusão explícita dos recursos do Banco, a página publicada permanece inerte.
 
 No modo de teste `nativeLogin`, somente a cópia em memória do HTML aponta para `/auth` no servidor HTTPS limitado a 127.0.0.1. O navegador envia o formulário original ao Auth executado pelo Miniflare com uma conta sintética temporária. O desafio externo e sua verificação são simulados offline. A rota de preparação de sessão fica desativada neste modo. A jornada verifica pesquisa, recarga sem segundo login e perda de acesso após a saída. O teste de integração verifica a restrição de origem e os atributos do cookie.
 
