@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {cpus} from 'node:os';
 import {createServer} from 'node:http';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -15,14 +16,26 @@ mkdirSync(out,{recursive:true});
 const playwright=await import(pathToFileURL(modulePath).href);
 const tracked=new Set(execFileSync('git',['ls-files','-z'],{cwd:root,encoding:'utf8'}).split('\0'));
 const types={'.html':'text/html;charset=utf-8','.css':'text/css;charset=utf-8','.js':'text/javascript;charset=utf-8','.mjs':'text/javascript;charset=utf-8','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.ico':'image/x-icon'};
+// Extra samples are isolated from the official capture map and PNGs.
+const base=process.env.GITHUB_HEAD_REF==='feat/quest-professor-login-local'
+  ?process.env.SALTA_QUALITY_BASE:undefined;
+if(base){
+  assert.match(base,/^[a-f0-9]{40}$/);
+  assert.equal(execFileSync('git',['rev-parse','HEAD^1'],{cwd:root,encoding:'utf8'}).trim(),base);
+}
+let sample=null;
 const server=createServer((req,res)=>{
   try{
     let rel=decodeURIComponent(new URL(req.url,'http://localhost').pathname).replace(/^\/+/,'');
     if(!rel||rel.endsWith('/'))rel+='index.html';
     const type=types[path.extname(rel)];
     if(req.method!=='GET'||!type||!tracked.has(rel))throw Error('not allowed');
+    const bytes=sample?.source==='base'
+      ?execFileSync('git',['show',base+':'+rel],{cwd:root,maxBuffer:8*1024*1024})
+      :readFileSync(path.join(root,rel));
+    if(sample)sample.assets[rel]=createHash('sha256').update(bytes).digest('hex');
     res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});
-    res.end(readFileSync(path.join(root,rel)));
+    res.end(bytes);
   }catch{if(!res.headersSent)res.writeHead(404);res.end();}
 });
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
@@ -30,9 +43,20 @@ const origin='http://127.0.0.1:'+server.address().port;
 const report={head:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),synthetic:true,productionRequests:0,captures:{},cases:[],failures:[],comparison:null};
 try{
   for(const engine of engines){
-    const browser=await playwright[engine].launch({headless:true});
+    // Repaint full tiles with one raster thread. Keep the original viewport,
+    // device scale, anti-aliasing and byte-for-byte PNG comparison.
+    const args=engine==='chromium'?['--disable-partial-raster','--num-raster-threads=1']:[];
+    const browser=await playwright[engine].launch({headless:true,args});
     try{
-      for(const width of widths)for(const screen of screens){
+      const cases=widths.flatMap(width=>screens.map(screen=>({width,screen})));
+      if(engine==='chromium'&&base){
+        report.loginDiagnostics={base,browser:browser.version(),cpu:cpus()[0]?.model,arch:process.arch,samples:[]};
+        const screen=screens.find(x=>x.id==='professor-login');
+        for(const width of widths)for(const [index,source] of ['base','candidate','candidate','base'].entries())
+          cases.push({width,screen,probe:{width,index,source,assets:{}}});
+      }
+      for(const {width,screen,probe} of cases){
+        sample=probe;
         const key=engine+'-'+width+'-'+screen.id;
         const ctx=await browser.newContext({viewport:{width,height:width===390?844:900},deviceScaleFactor:1,locale:'pt-BR',timezoneId:'UTC',reducedMotion:'reduce',serviceWorkers:'block',colorScheme:'light'});
         const errors=[],blocked=[],bad=[];
@@ -56,14 +80,35 @@ try{
           const response=await page.goto(origin+screen.path,{waitUntil:'load',timeout:20000});
           assert.equal(response.status(),200);
           await page.locator(screen.selector).first().waitFor({state:screen.attached?'attached':'visible',timeout:15000});
+          // The form exists even while verificarSessao() is still pending.
+          // Capture the signed-out view only after the native shell settles.
+          if(screen.id==='professor-login'){
+            await page.waitForFunction(()=>document.getElementById('sessionLoading')?.hidden===true
+              &&document.getElementById('appShell')?.hidden===true
+              &&document.getElementById('loginScreen')?.hidden===false,null,{timeout:15000});
+            await page.locator('#erro').waitFor({state:'hidden',timeout:15000});
+            await page.evaluate(async()=>{
+              await document.fonts.ready;
+              await Promise.all([...document.querySelectorAll('#loginScreen img')].map(img=>img.decode()));
+              await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+            });
+          }
           await page.evaluate(()=>document.fonts.ready);
           const metrics=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth}));
           assert.ok(metrics.document<=metrics.viewport+2,'Overflow horizontal: '+JSON.stringify(metrics));
           assert.deepEqual(errors,[],'Erros de JavaScript');
           assert.deepEqual(bad,[],'Recursos locais ausentes');
           assert.deepEqual(blocked,[],'Solicitações externas não previstas (bloqueadas)');
-          const png=await page.screenshot({path:path.join(out,key+'.png'),animations:'disabled',caret:'hide',fullPage:false,timeout:15000});
-          report.captures[key]=createHash('sha256').update(png).digest('hex');
+          const filename=probe?'diagnostic-'+key+'-'+probe.index+'-'+probe.source:key;
+          const png=await page.screenshot({path:path.join(out,filename+'.png'),animations:'disabled',caret:'hide',fullPage:false,timeout:15000});
+          const digest=createHash('sha256').update(png).digest('hex');
+          if(probe){
+            const fields=await page.locator('#loginForm input').evaluateAll(nodes=>
+              nodes.map(el=>el.getBoundingClientRect().toJSON()));
+            report.loginDiagnostics.samples.push({...probe,digest,fields});
+            continue;
+          }
+          report.captures[key]=digest;
           report.cases.push({key,metrics,status:'PASS'});
         }catch(e){report.failures.push({key,error:e.message,errors,bad,blocked});}
         finally{await ctx.close();}

@@ -1,0 +1,55 @@
+name: Banco de Questões | Professor e sessão local
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'plataforma/salta-questoes/**'
+      - 'questoes-service/authenticated-catalog/**'
+      - 'plataforma/professor.html'
+      - 'auth-worker/worker.js'
+      - 'scripts/quality/quest-archives.mjs'
+      - '.github/workflows/test-quest-professor.yml'
+permissions:
+  contents: read
+jobs:
+  browsers:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit, firefox]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install disposable local services and browser
+        run: |
+          npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/qa" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.62.1 axe-core@4.10.3
+          "$RUNNER_TEMP/qa/node_modules/.bin/playwright" install --with-deps ${{ matrix.browser }}
+          mkdir -p "$RUNNER_TEMP/captures"
+      - name: Historical Professor and draft migrations
+        run: |
+          node scripts/quality/quest-archives.mjs
+      - name: Integrated synthetic journeys, three engines, responsive and accessibility
+        env:
+          NODE_PATH: ${{ runner.temp }}/qa/node_modules
+          SALTA_BROWSERS: ${{ matrix.browser }}
+          SALTA_QUEST_P1_ONLY: '1'
+          SALTA_QUESTOES_STAGE_CAPTURES: ${{ runner.temp }}/captures
+        run: |
+          # The original A4 technical test from #237 is retained in source, not a P1 requirement.
+          node --test --test-concurrency=1 questoes-service/authenticated-catalog/app/tests/*.browser.spec.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quest-professor-${{ matrix.browser }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/captures/*.png
+          if-no-files-found: warn
+          retention-days: 7
