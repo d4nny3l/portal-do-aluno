@@ -1,0 +1,59 @@
+name: SALTA Quality — jornadas de navegador
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '47 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  jornadas-sinteticas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Verificar identidade do candidato
+        env:
+          EVENT_SHA: ${{ github.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EVENT_SHA"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            BASE_ACTUAL="$(git rev-parse HEAD^1)"
+            test "$BASE_ACTUAL" = "$(git rev-parse refs/remotes/origin/main)"
+            test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+            git merge-base --is-ancestor "$PR_BASE" "$BASE_ACTUAL"
+          fi
+      - name: Preparar navegador isolado
+        run: |
+          mkdir -p "$RUNNER_TEMP/salta-functional-browser"
+          cp scripts/quality/instrumentation/package.json scripts/quality/instrumentation/package-lock.json "$RUNNER_TEMP/salta-functional-browser/"
+          npm ci --prefix "$RUNNER_TEMP/salta-functional-browser" --ignore-scripts --no-audit --no-fund
+          node "$RUNNER_TEMP/salta-functional-browser/node_modules/playwright/cli.js" install chromium
+      - name: Executar jornadas e cobertura inline
+        run: |
+          mkdir -p "$RUNNER_TEMP/salta-quality-functional"
+          cp scripts/quality/instrumentation/package-lock.json "$RUNNER_TEMP/salta-quality-functional/instrumentation-package-lock.json"
+          SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-functional-browser/node_modules/playwright/index.mjs" \
+          SALTA_FUNCTIONAL_OUT="$RUNNER_TEMP/salta-quality-functional" \
+          node scripts/quality/browser-functional.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: salta-quality-functional-browser
+          path: ${{ runner.temp }}/salta-quality-functional/
+          if-no-files-found: error
+          retention-days: 14

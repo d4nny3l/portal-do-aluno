@@ -1,0 +1,26 @@
+{
+  "status": "approved",
+  "approvedSource": "Homologação do proprietário em 15/12/2026, 20h07 BRT; 20 capturas do candidato combinado 0e985f172c61da73c9f5446cc24b61cd7c7ef977, CI 49551539205, artefato 16885632192; cinco superfícies, Chromium/WebKit, 390/1440. DEC77-A, homologação de 16/12/2026 por Dannyel Moisés: somente chromium-390-professor-login substituída pela captura B, confirmada na CI 49792379303, artefato 16997231345. Outras 19 mantidas.",
+  "hashes": {
+    "chromium-390-entrada": "343368ae699c6041e8f3d71ba68ff96d87262b288b0676949abd3b21f5d21fa7",
+    "chromium-390-professor-login": "c97a79dc02f40706d3938c41db7a66b68eec1b8c94cf0ef9417b4240f49ecdf9",
+    "chromium-390-aluno-acesso": "e72144ba6a720435358d4754dc41ba0e98c7a9046a8da25fe4add8e5e0bd6261",
+    "chromium-390-avisos-bloqueado": "c368953d8814f0244c1dc80fb4b04aa99b7c4de1b8b4b8fb400a2c7a310b9421",
+    "chromium-390-atelie": "8d67a5577ab6940360b0d0096d8aaf253abc8e72e9a0514d5f965465c47b4e29",
+    "chromium-1440-entrada": "2f54ecd754888d83800f6f16d9e6dd692ef66591f6dbce5218cc752e6f12ea67",
+    "chromium-1440-professor-login": "6e559d0c18b31b4b7b95474c919212badfc4fdf11e578fa135601b88a26a6298",
+    "chromium-1440-aluno-acesso": "8290375b82da9bcbda35b6f89860b43b4e6c3d3b8e025022d5656d224acbd8c5",
+    "chromium-1440-avisos-bloqueado": "2d9e52dc71022db779b89784132ae25f24d403bc2c7556df9549a8d3ad3716e2",
+    "chromium-1440-atelie": "138b0696a0cc503e64be341be0784b470adc281c7c441bc9255f0f7f9a0e59db",
+    "webkit-390-entrada": "90d94bcdec62baf6467383140deb39d8e6556302c0ac3c331953044e8fab4420",
+    "webkit-390-professor-login": "ea5a31a4152106764a762161d3cd2b5248bd4e9ae0bba1d9e38b06e8b88d189e",
+    "webkit-390-aluno-acesso": "8f94992a64714af5aed48c56f1dfaf91539046c98aafd379ffd0fa16e16f96b9",
+    "webkit-390-avisos-bloqueado": "84e5e0e62669e1358aa9175e28275d45e66e7095f1a84e6a0a1e4ea302a96bce",
+    "webkit-390-atelie": "e7faff4dff256670f156e1b3abd93949710114309b9aee66b5321ea24eebaf93",
+    "webkit-1440-entrada": "fc7295673e65062bf6eb4e9994a4ba2db8230b8dd7661fb68a25e0c5b8d0f542",
+    "webkit-1440-professor-login": "536f593432369326a3ebfcb51bcc26ee920c0864019859686b6d1202e7268814",
+    "webkit-1440-aluno-acesso": "c4329ab18f6851478bf27343106ef60378617da15005934da77e8f1fc68a8e3c",
+    "webkit-1440-avisos-bloqueado": "f256e48f863fb005942b9589d305c84afae3d4717813645a77fad9d3d6f17d0c",
+    "webkit-1440-atelie": "503195c9703f5f81a0d46e5d2bb8e9c0c5b66225438bc5b967b517dd513a6308"
+  }
+}

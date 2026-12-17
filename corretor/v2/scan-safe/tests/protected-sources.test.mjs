@@ -21,6 +21,16 @@ test('frozen laboratory, optical engines, private library and all production ser
   // Library transport changed by #141; its pre-mission bytes must still match
   // the historical pin. The new dedicated scope guard checks the actual delta.
   let current=readFileSync(new URL(file,new URL('../../../../',import.meta.url)));
+  // DEC77-A: undo exactly the approved return-field edit for the historical
+  // byte comparison below. The published guard independently pins the live blob.
+  if(file==='stats-worker/worker.js'){
+   const fixed='nome:turma.name},ocorrencias:occurrences},request);';
+   const original='nome:turma.name},ocorrencias},request);';
+   const offset=current.indexOf(fixed);
+   assert.notEqual(offset,-1,'DEC77-A frequency return missing');
+   assert.equal(current.lastIndexOf(fixed),offset,'DEC77-A ambiguous frequency return');
+   current=Buffer.concat([current.subarray(0,offset),Buffer.from(original),current.subarray(offset+fixed.length)]);
+  }
   // Current backend v4 delta is exact-pinned by the unconditional guard above.
   // Optical/library historical comparison still uses the original approved bytes.
   if(isE303()&&file.startsWith('assessments-service/'))current=git('show',E303_BASE+':'+file);

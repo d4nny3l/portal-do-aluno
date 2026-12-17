@@ -1,0 +1,116 @@
+name: SALTA Quality integrada
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * *' # 03h17 de Brasília, UTC-3
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regressao-integrada:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Conferir a árvore que será testada
+        env:
+          EVENT_SHA: ${{ github.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EVENT_SHA"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            BASE_ACTUAL="$(git rev-parse HEAD^1)"
+            test "$BASE_ACTUAL" = "$(git rev-parse refs/remotes/origin/main)"
+            test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+            git merge-base --is-ancestor "$PR_BASE" "$BASE_ACTUAL"
+            echo "Base do evento: $PR_BASE; base combinada e atual: $BASE_ACTUAL"
+            echo "SALTA_QUALITY_BASE=$BASE_ACTUAL" >> "$GITHUB_ENV"
+          fi
+          git log -1 --format='Testando %H, árvore %T'
+      - name: Recuperar referências auditadas que podem faltar no checkout
+        run: git fetch --no-tags origin 7309f448a48d5e522232080b613b157d3caa1503 7080d2de0b5a01bbe417b71732221a869e7a4d42
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Instalar as dependências do laboratório
+        run: npm ci --prefix assessments-lab --ignore-scripts --no-audit --no-fund
+      - name: Preparar conversor de cobertura versionado
+        run: |
+          mkdir -p "$RUNNER_TEMP/salta-quality-c8"
+          cp scripts/quality/instrumentation/package.json scripts/quality/instrumentation/package-lock.json "$RUNNER_TEMP/salta-quality-c8/"
+          npm ci --prefix "$RUNNER_TEMP/salta-quality-c8" --ignore-scripts --no-audit --no-fund
+          echo "SALTA_C8_CLI=$RUNNER_TEMP/salta-quality-c8/node_modules/c8/bin/c8.js" >> "$GITHUB_ENV"
+      - name: Rodar as regressões e integrações sintéticas
+        env:
+          SALTA_QUALITY_OUT: ${{ runner.temp }}/salta-quality-coverage
+        run: |
+          mkdir -p "$SALTA_QUALITY_OUT"
+          cp scripts/quality/instrumentation/package-lock.json "$SALTA_QUALITY_OUT/instrumentation-package-lock.json"
+          node scripts/quality/run.mjs integrada
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: salta-quality-coverage
+          path: ${{ runner.temp }}/salta-quality-coverage/
+          if-no-files-found: error
+          retention-days: 14
+
+  visual-candidato:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Verificar candidato combinado
+        env:
+          EVENT_SHA: ${{ github.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EVENT_SHA"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            BASE_ACTUAL="$(git rev-parse HEAD^1)"
+            test "$BASE_ACTUAL" = "$(git rev-parse refs/remotes/origin/main)"
+            test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+            git merge-base --is-ancestor "$PR_BASE" "$BASE_ACTUAL"
+            echo "Base do evento: $PR_BASE; base combinada e atual: $BASE_ACTUAL"
+            echo "SALTA_QUALITY_BASE=$BASE_ACTUAL" >> "$GITHUB_ENV"
+          fi
+      - name: Instalar navegadores na área temporária
+        run: |
+          mkdir -p "$RUNNER_TEMP/salta-quality-browser"
+          cp scripts/quality/instrumentation/package.json scripts/quality/instrumentation/package-lock.json "$RUNNER_TEMP/salta-quality-browser/"
+          npm ci --prefix "$RUNNER_TEMP/salta-quality-browser" --ignore-scripts --no-audit --no-fund
+          node "$RUNNER_TEMP/salta-quality-browser/node_modules/playwright/cli.js" install --with-deps chromium webkit
+      - name: Capturas e responsividade sem acesso à produção
+        run: |
+          SALTA_PLAYWRIGHT_MODULE="$RUNNER_TEMP/salta-quality-browser/node_modules/playwright/index.mjs" \
+          SALTA_VISUAL_OUT="$RUNNER_TEMP/salta-quality-visual" \
+          node scripts/quality/visual.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: salta-quality-visual-candidate
+          path: ${{ runner.temp }}/salta-quality-visual/
+          if-no-files-found: error
+          retention-days: 14
