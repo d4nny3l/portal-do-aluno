@@ -43,7 +43,10 @@ const origin='http://127.0.0.1:'+server.address().port;
 const report={head:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),synthetic:true,productionRequests:0,captures:{},cases:[],failures:[],comparison:null};
 try{
   for(const engine of engines){
-    const browser=await playwright[engine].launch({headless:true});
+    // Repaint full tiles with one raster thread. Keep the original viewport,
+    // device scale, anti-aliasing and byte-for-byte PNG comparison.
+    const args=engine==='chromium'?['--disable-partial-raster','--num-raster-threads=1']:[];
+    const browser=await playwright[engine].launch({headless:true,args});
     try{
       const cases=widths.flatMap(width=>screens.map(screen=>({width,screen})));
       if(engine==='chromium'&&base){
@@ -66,19 +69,6 @@ try{
               return route.fulfill({contentType:'application/javascript',body:'window.turnstile={render:()=>1,reset:()=>{},execute:()=>{}}'});
             }
             if(u.protocol==='https:'&&u.hostname==='salta-stats.dannyel-moises.workers.dev'&&u.pathname==='/auth/session'&&req.method()==='GET'){
-              // Keep the synthetic session check pending until the login font
-              // has rendered. Do not race the removal of the loading overlay
-              // against the first layout with the local webfont.
-              if(engine==='chromium'&&screen.id==='professor-login'){
-                const frame=req.frame();
-                await frame.waitForLoadState('domcontentloaded',{timeout:15000});
-                await frame.evaluate(async()=>{
-                  const fonts=await document.fonts.load('16px SaltaInter');
-                  if(!fonts.length)throw Error('Fonte do Professor indisponível');
-                  await document.fonts.ready;
-                  await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
-                });
-              }
               return route.fulfill({json:{authenticated:false},headers:{'access-control-allow-origin':origin,'access-control-allow-credentials':'true'}});
             }
             blocked.push(u.origin+u.pathname);
