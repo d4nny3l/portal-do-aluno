@@ -56,6 +56,19 @@ try{
           const response=await page.goto(origin+screen.path,{waitUntil:'load',timeout:20000});
           assert.equal(response.status(),200);
           await page.locator(screen.selector).first().waitFor({state:screen.attached?'attached':'visible',timeout:15000});
+          // The form exists even while verificarSessao() is still pending.
+          // Capture the signed-out view only after the native shell settles.
+          if(screen.id==='professor-login'){
+            await page.waitForFunction(()=>document.getElementById('sessionLoading')?.hidden===true
+              &&document.getElementById('appShell')?.hidden===true
+              &&document.getElementById('loginScreen')?.hidden===false,null,{timeout:15000});
+            await page.locator('#erro').waitFor({state:'hidden',timeout:15000});
+            await page.evaluate(async()=>{
+              await document.fonts.ready;
+              await Promise.all([...document.querySelectorAll('#loginScreen img')].map(img=>img.decode()));
+              await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+            });
+          }
           await page.evaluate(()=>document.fonts.ready);
           const metrics=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth}));
           assert.ok(metrics.document<=metrics.viewport+2,'Overflow horizontal: '+JSON.stringify(metrics));
