@@ -16,6 +16,7 @@ function start(){
  if(!host||!shell||!grid||host.closest('#appShell')!==shell)return;
  const ui=markup(host);
  let active=false,scopes=[],selection=null,proof=null,entry=null,stamp=0,checking=false,terminated=false,paused=false,extended=false,recovery=false,referenceFlag=false,autoFlag=false,authorFlag=false,historyFlag=false,versionsFlag=false,recipesFlag=false;
+ let visibilityEpoch=0;
  const composerV2=()=>extended;
  const draftRecovery=()=>recovery;
  const scope=()=>active&&!paused?selection:null;
@@ -63,9 +64,9 @@ function start(){
  draft.reset();refs.reset();assembly.reset();author.reset();timeline.reset();preview.reset();
  async function refresh(){
    if(checking||terminated||shell.hidden||document.hidden)return;
-   checking=true;const t=stamp;
+   checking=true;const t=stamp,epoch=visibilityEpoch;
    try{
-     const r=await call('capability');if(t!==stamp||terminated||shell.hidden)return;
+     const r=await call('capability');if(epoch!==visibilityEpoch||document.hidden||t!==stamp||terminated||shell.hidden)return;
      if(r.enabled!==true||r.contract!=='salta-questions-app-v1'||!Array.isArray(r.scopes)||!r.scopes.length||!r.scopes.every(valid)||
        typeof r.continuity!=='string'||!/^[a-f0-9]{64}$/u.test(r.continuity)){wipe();return;}
      if(proof&&proof!==r.continuity){wipe();}
@@ -93,7 +94,7 @@ function start(){
      }
      paused=false;host.removeAttribute('data-suspended');
      ui('scope').disabled=false;
-     if(active){state(recovery?'Acesso confirmado. Salvamento automático após edição válida.':'Acesso confirmado. Salvamento manual do rascunho.');draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();preview?.sync();await listing.verify();}
+     if(active){host.hidden=false;state(recovery?'Acesso confirmado. Salvamento automático após edição válida.':'Acesso confirmado. Salvamento manual do rascunho.');draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();preview?.sync();await listing.verify();}
      else if(location.hash==='#questoes')activate();
    }catch(e){
      if(t!==stamp||terminated||shell.hidden)return;
@@ -102,7 +103,7 @@ function start(){
         paused=true;host.setAttribute('data-suspended','');ui('scope').disabled=true;listing.reset();
         state('Acesso não confirmado. O rascunho fica nesta aba até a conexão voltar.');draft.suspend();refs.suspend();assembly.suspend();author.suspend();timeline.suspend();preview.suspend();draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();preview?.sync();
      }else wipe();
-   }finally{checking=false;}
+   }finally{checking=false;if(epoch!==visibilityEpoch&&!document.hidden)void refresh();}
  }
  ui('scope').addEventListener('change',()=>{
    if(draft.isWaiting()||(hasWork()&&!confirm('Mudar de escopo e descartar as alterações não confirmadas?'))){
@@ -136,7 +137,12 @@ function start(){
  window.addEventListener('beforeunload',e=>{if(hasWork()){e.preventDefault();e.returnValue='';}});
  window.addEventListener('focus',syncPanel);
  document.addEventListener('visibilitychange',()=>{
-   if(document.hidden){listing.clearDetail();draft.suspend();refs.suspend();timeline.suspend();preview.suspend();}
+   if(document.hidden){
+     // Never reveal a previous draft on tab return until a fresh capability
+     // confirms the same session and grants. Ignore pre-hide responses.
+     visibilityEpoch++;
+     if(active){host.hidden=true;paused=true;}
+     listing.clearDetail();draft.suspend();refs.suspend();timeline.suspend();preview.suspend();}
    syncPanel();
  });
  window.addEventListener('pagehide',()=>{stopPolling();wipe();});

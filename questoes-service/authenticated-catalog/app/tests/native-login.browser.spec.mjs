@@ -51,3 +51,65 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').spli
   assert.deepEqual(errors,[]);
  });
 }
+
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').split(',')){
+ test(engine+' DEC80-B | three Professor logins, private drafts and loss of access on loopback',async t=>{
+  const stage=await startApp({nativeLogin:true,optIn:true,enabled:true,composerV2:true,draftRecovery:true});
+  t.after(()=>stage.close());
+  const browser=await engines[engine].launch();
+  t.after(()=>browser.close());
+  const errors=[];
+  const button=(p,name)=>p.getByRole('button',{name,exact:true});
+  async function signIn(index,width){
+   const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:900},serviceWorkers:'block'});
+   const p=await ctx.newPage(),account=stage.accounts[index];
+   p.on('pageerror',e=>errors.push(e.name));
+   await ctx.route('**/*',route=>{
+    const u=new URL(route.request().url());
+    if(u.origin===stage.origin&&!u.pathname.startsWith('/__fixture/'))return route.continue();
+    if(u.href==='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit')
+     return route.fulfill({contentType:'application/javascript',body:
+      'let widget;window.turnstile={render:(_,w)=>{widget=w;return 1},reset:()=>{},execute:()=>widget.callback('+JSON.stringify(account.challenge)+')}'});
+    return route.abort();
+   });
+   await Promise.all([p.waitForResponse(stage.origin+'/auth/session'),p.goto(stage.pageUrl)]);
+   await p.fill('#usuario',account.user);
+   await p.fill('#senha',account.password);
+   const [cap]=await Promise.all([p.waitForResponse(stage.origin+'/salta-questoes/api/capability'),p.click('#loginForm button')]);
+   assert.equal(cap.status(),index===2?403:200);
+   await p.locator('#appShell').waitFor();
+   return p;
+  }
+  const teachers=[];
+  for(const [i,width] of [390,1440].entries()){
+   const p=await signIn(i,width),title='Avaliação sintética '+width;
+   await p.locator('.qapp-entry').click();
+   await p.locator('#qapp-scope').selectOption({label:'inst-norte · turma-dois · periodo-dois'});
+   await p.getByLabel('Título do novo rascunho',{exact:true}).fill(title);
+   await button(p,'Criar rascunho').press('Enter');
+   await p.locator('#qapp-draft-status').getByText('Salvo · versão 1').waitFor();
+   teachers.push({p,title,width});
+  }
+  for(const [i,{p,title,width}] of teachers.entries()){
+   const library=p.getByRole('region',{name:'Minhas avaliações'});
+   await Promise.all([p.waitForResponse(r=>new URL(r.url()).pathname==='/salta-questoes/api/drafts'),button(p,'Atualizar lista').press('Enter')]);
+   await button(library,title).waitFor();
+   assert.equal(await button(library,teachers[1-i].title).count(),0);
+   const dir=process.env.SALTA_QUESTOES_STAGE_CAPTURES;
+   if(dir)await p.screenshot({path:dir+'/'+engine+'-private-'+width+'.png',fullPage:true,animations:'disabled'});
+  }
+  const denied=await signIn(2,390);
+  await denied.goto(stage.pageUrl+'#questoes');
+  assert.equal(await denied.evaluate(async()=> (await fetch('/salta-questoes/api/capability')).status),403);
+  assert.equal(await denied.locator('.qapp-entry').count(),0);
+  assert(await denied.locator('[data-salta-questoes-app]').isHidden());
+  const [{p},other]=teachers;
+  await stage.db.prepare("UPDATE qac_grants SET enabled=0,epoch=epoch+1 WHERE principal_id='fixture-teacher-a'").run();
+  await p.locator('.qapp-entry').waitFor({state:'detached'});
+  assert(await p.locator('[data-salta-questoes-app]').isHidden());
+  assert.equal(await p.locator('#qapp-code').textContent(),'');
+  assert.equal(await p.locator('#qapp-scope option').count(),0);
+  assert(await other.p.getByRole('region',{name:'Minhas avaliações'}).getByText(other.title,{exact:true}).first().isVisible());
+  assert.deepEqual(errors,[]);
+ });
+}

@@ -108,7 +108,7 @@ export async function startApp({nativeLogin=false,enabled=false,optIn=false,base
    {...common,name:'composer-no-recovery',script:nativeComposer[0],bindings:{...flags,QUESTOES_DRAFT_RECOVERY_ENABLED:'false'}},
    {...common,name:'archived',script:nativeComposer[1]??nativeComposer[0],bindings:{...flags,QUESTOES_COMPOSER_V2_ENABLED:(populatedAuthoring||populatedHistory||populatedVersions||populatedRecipes)?'true':'false',QUESTOES_DRAFT_RECOVERY_ENABLED:'false'}},
    {...common,name:'editor',script:editor,bindings:flags},{...common,name:'stimulus',script:stimulus,bindings:flags},
-   {name:'auth',...login?.options,script:readFileSync(join(root,'auth-worker/worker.js'),'utf8'),modules:true,compatibilityDate:'2026-09-29',
+   {name:'auth',...login?.options,script:login?(await build({...options,entryPoints:[path('./isolated-auth.mjs')]})).outputFiles[0].text:readFileSync(join(root,'auth-worker/worker.js'),'utf8'),modules:true,compatibilityDate:'2026-09-29',
     durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}}}]});
    opts.isolatedResourcePersistencePath=dir;opts.resourcePersistencePath=dir;mf=new Miniflare(opts);
    const db=await mf.getD1Database('QUESTOES_CATALOG_DB','app'),objects=await mf.getR2Bucket('QUESTOES_PRIVATE_PNG','app');
@@ -129,6 +129,16 @@ export async function startApp({nativeLogin=false,enabled=false,optIn=false,base
      if(!['teacher-a','teacher-b','student','no-entitlement','mapped-owner'].includes(name))throw Error('fixture account only');
      const token=salt(),r=await storage.fetch('https://sessions/create',{method:'POST',body:JSON.stringify({id:token,user:'synthetic-'+name,expiresAt:Math.floor(Date.now()/1000)+1800})});
      assert.equal(r.status,204);return token;
+   };
+   // Test-only access to the isolated SessionStore, never exposed as an HTTP route.
+   const expireTestSession=async token=>{
+     const current=await storage.fetch('https://sessions/read',{headers:{'X-Session-Id':token}});
+     assert.equal(current.status,200);
+     const {user}=await current.json();
+     assert(user.startsWith('synthetic-'));
+     const expired=await storage.fetch('https://sessions/create',{method:'POST',
+       body:JSON.stringify({id:token,user,expiresAt:Math.floor(Date.now()/1000)-1})});
+     assert.equal(expired.status,204);
    };
    const applyLane=()=>db.batch(readFileSync(path('../../composer/0009_draft_composition_lane.sql'),'utf8')
     .split('-- qcp:statement').slice(1).map(sql=>db.prepare(sql.trim())));
@@ -151,8 +161,8 @@ export async function startApp({nativeLogin=false,enabled=false,optIn=false,base
     return mf.dispatchFetch(url,{method:'POST',headers:{Cookie:cookie,Origin:virtual,'Content-Type':'application/json'},body:JSON.stringify(body)});
    };
    if(!baseline){await publishFixtures({db,actor,request:req});media=await seedMedia({db,objects,actor,request:req});}
-   return {account:login?.account,origin,pageUrl:origin+filePage,close,db,calls:()=>calls.slice(),enable:v=>{on=v===true;},hold:fn=>{hold=fn;},...media,
-    token:newToken,applyRecipes,recipeKey:flags.QUESTOES_VERSION_RECIPE_KEY,applyAuthoring,authoringEnable:v=>{if(v&&!privateAuthoring)throw Error('not provisioned');authorOn=v===true;},assemblyKey:flags.QUESTOES_ASSEMBLY_KEY,assemblyEnable:v=>{if(v&&!automaticAssembly)throw Error('not provisioned');autoOn=v===true;},applyLane,applyRecovery,applyRefs,referencesEnable:v=>{refsOn=v===true;},recoveryEnable:v=>{recoveryOn=v===true;},composerEnable:v=>{laneOn=v===true;},
+   return {accounts:login?.accounts,account:login?.account,origin,pageUrl:origin+filePage,close,db,calls:()=>calls.slice(),enable:v=>{on=v===true;},hold:fn=>{hold=fn;},...media,
+    token:newToken,expireTestSession,applyRecipes,recipeKey:flags.QUESTOES_VERSION_RECIPE_KEY,applyAuthoring,authoringEnable:v=>{if(v&&!privateAuthoring)throw Error('not provisioned');authorOn=v===true;},assemblyKey:flags.QUESTOES_ASSEMBLY_KEY,assemblyEnable:v=>{if(v&&!automaticAssembly)throw Error('not provisioned');autoOn=v===true;},applyLane,applyRecovery,applyRefs,referencesEnable:v=>{refsOn=v===true;},recoveryEnable:v=>{recoveryOn=v===true;},composerEnable:v=>{laneOn=v===true;},
     editor:(verb,body,scope)=>req('/editor/'+verb,actor,scope,body),
     nativeComposer:(version,verb,cookie,params,body,{archived=false,enabled=true,recovery=true}={})=>{
       if(archived&&!populatedUpgrade&&!populatedRecovery&&!populatedReferences&&!populatedAssembly&&!populatedAuthoring&&!populatedHistory&&!populatedVersions&&!populatedRecipes)throw Error('no archived fixture');

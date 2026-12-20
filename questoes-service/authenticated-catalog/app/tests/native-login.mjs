@@ -3,13 +3,15 @@ import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 
 export function nativeLoginFixture(html,legacyOrigin){
- const user='synthetic-teacher-b',password=randomUUID(),challenge=randomUUID();
+ const challenge=randomUUID();
+ const accounts=['teacher-a','teacher-b','no-entitlement'].map(name=>({user:'synthetic-'+name,password:randomUUID(),challenge}));
+ const passwords=Object.fromEntries(accounts.map(({password},i)=>['LOCAL_PASSWORD_'+i,password]));
  const source='const AUTH_API_URL = "'+legacyOrigin+'/auth";';
  assert.equal(html.split(source).length,2);
  const page=html.replace(source,'const AUTH_API_URL = "/auth";');
  const limits=namespace_id=>({namespace_id,simple:{limit:10,period:60}});
  const options={
-  bindings:{PROFESSOR_USER:user,PROFESSOR_PASSWORD:password,TURNSTILE_SECRET_KEY:randomUUID()},
+  bindings:{...passwords,PROFESSOR_USER:accounts[1].user,PROFESSOR_PASSWORD:accounts[1].password,TURNSTILE_SECRET_KEY:randomUUID()},
   ratelimits:{LOGIN_IP_LIMITER:limits('1'),LOGIN_ACCOUNT_LIMITER:limits('2')},
   outboundService:async request=>{
    if(request.url!=='https://challenges.cloudflare.com/turnstile/v0/siteverify'||request.method!=='POST')
@@ -33,5 +35,5 @@ export function nativeLoginFixture(html,legacyOrigin){
   if(cookies.length)out['Set-Cookie']=cookies;
   return reply(await r.text(),r.status,out);
  }
- return {page,options,serve,account:{user,password,challenge}};
+ return {page,options,serve,accounts,account:accounts[1]};
 }
