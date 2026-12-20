@@ -16,16 +16,23 @@ function start(){
  if(!host||!shell||!grid||host.closest('#appShell')!==shell)return;
  const ui=markup(host);
  let active=false,scopes=[],selection=null,proof=null,entry=null,stamp=0,checking=false,terminated=false,paused=false,extended=false,recovery=false,referenceFlag=false,autoFlag=false,authorFlag=false,historyFlag=false,versionsFlag=false,recipesFlag=false;
+ const notice=document.createElement('p');
+ notice.setAttribute('role','status');
+ notice.hidden=true;
+ host.after(notice);
+ function notify(text=''){notice.textContent=text;notice.hidden=!text;}
  let visibilityEpoch=0;
  const composerV2=()=>extended;
  const draftRecovery=()=>recovery;
  const scope=()=>active&&!paused?selection:null;
  const state=text=>spellStatus(ui('status'),text);
  function wipe(){
+   notify();
    stamp++;selection=null;scopes=[];proof=null;paused=false;extended=false;recovery=false;referenceFlag=false;autoFlag=false;authorFlag=false;historyFlag=false;versionsFlag=false;recipesFlag=false;host.removeAttribute('data-suspended');ui('scope').replaceChildren();ui('selected').textContent='';
    listing.reset();draft.reset();refs.reset();assembly?.reset();author?.reset();timeline?.reset();preview?.reset();ui('search').reset();ui('filters').open=false;active=false;host.hidden=true;tools.hidden=false;entry?.remove();entry=null;
  }
  function deactivate(restore=false){
+   notify();
    stamp++;listing.reset();draft.reset();refs.reset();assembly?.reset();author?.reset();timeline?.reset();preview?.reset();ui('search').reset();ui('filters').open=false;active=false;host.hidden=true;tools.hidden=false;
    selection=null;ui('scope').value='';ui('selected').textContent='';
    if(location.hash==='#questoes')history.replaceState(null,'','#inicio');
@@ -65,8 +72,10 @@ function start(){
  async function refresh(){
    if(checking||terminated||shell.hidden||document.hidden)return;
    checking=true;const t=stamp,epoch=visibilityEpoch;
+   const controller=new AbortController();
+   const timeout=setTimeout(()=>controller.abort(),10000);
    try{
-     const r=await call('capability');if(epoch!==visibilityEpoch||document.hidden||t!==stamp||terminated||shell.hidden)return;
+     const r=await call('capability',{signal:controller.signal});if(epoch!==visibilityEpoch||document.hidden||t!==stamp||terminated||shell.hidden)return;
      if(r.enabled!==true||r.contract!=='salta-questions-app-v1'||!Array.isArray(r.scopes)||!r.scopes.length||!r.scopes.every(valid)||
        typeof r.continuity!=='string'||!/^[a-f0-9]{64}$/u.test(r.continuity)){wipe();return;}
      if(proof&&proof!==r.continuity){wipe();}
@@ -92,7 +101,7 @@ function start(){
        scopes=r.scopes;ui('scope').replaceChildren(new Option('Selecione o escopo',''),...scopes.map((x,i)=>new Option(label(x),String(i))));
        ui('scope').value=selection?String(scopes.findIndex(x=>label(x)===label(selection))):'';
      }
-     paused=false;host.removeAttribute('data-suspended');
+     notify();paused=false;host.removeAttribute('data-suspended');
      ui('scope').disabled=false;
      if(active){host.hidden=false;state(recovery?'Acesso confirmado. Salvamento automático após edição válida.':'Acesso confirmado. Salvamento manual do rascunho.');draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();preview?.sync();await listing.verify();}
      else if(location.hash==='#questoes')activate();
@@ -100,10 +109,11 @@ function start(){
      if(t!==stamp||terminated||shell.hidden)return;
      if([401,403].includes(e.status)||e.message==='app_disabled'){wipe();return;}
      if(active&&proof){
+        if(host.hidden)notify('Acesso não confirmado. Tentando reconectar sem exibir dados privados.');
         paused=true;host.setAttribute('data-suspended','');ui('scope').disabled=true;listing.reset();
         state('Acesso não confirmado. O rascunho fica nesta aba até a conexão voltar.');draft.suspend();refs.suspend();assembly.suspend();author.suspend();timeline.suspend();preview.suspend();draft.sync();refs.sync();assembly?.sync(composerV2());author?.sync();timeline?.sync();preview?.sync();
      }else wipe();
-   }finally{checking=false;if(epoch!==visibilityEpoch&&!document.hidden)void refresh();}
+   }finally{clearTimeout(timeout);checking=false;if(epoch!==visibilityEpoch&&!document.hidden)void refresh();}
  }
  ui('scope').addEventListener('change',()=>{
    if(draft.isWaiting()||(hasWork()&&!confirm('Mudar de escopo e descartar as alterações não confirmadas?'))){
@@ -141,7 +151,7 @@ function start(){
      // Never reveal a previous draft on tab return until a fresh capability
      // confirms the same session and grants. Ignore pre-hide responses.
      visibilityEpoch++;
-     if(active){host.hidden=true;paused=true;}
+     if(active){host.hidden=true;paused=true;notify('Confirmando acesso ao Banco de Questões…');}
      listing.clearDetail();draft.suspend();refs.suspend();timeline.suspend();preview.suspend();}
    syncPanel();
  });

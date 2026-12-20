@@ -53,7 +53,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').spli
 }
 
 for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').split(',')){
- test(engine+' DEC80-B | three Professor logins, private drafts and loss of access on loopback',async t=>{
+ test(engine+' DEC80-B | three Professor logins, private drafts and loss of access on loopback',{timeout:120000},async t=>{
   const stage=await startApp({nativeLogin:true,optIn:true,enabled:true,composerV2:true,draftRecovery:true});
   t.after(()=>stage.close());
   const browser=await engines[engine].launch();
@@ -104,7 +104,30 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').spli
   assert.equal(await denied.locator('.qapp-entry').count(),0);
   assert(await denied.locator('[data-salta-questoes-app]').isHidden());
   const [{p},other]=teachers;
+  // Simulate the visibility event while an old successful capability is in flight.
+  const visible=hidden=>p.evaluate(value=>{
+   Object.defineProperty(document,'hidden',{configurable:true,value});
+   document.dispatchEvent(new Event('visibilitychange'));
+  },hidden);
+  const app=p.locator('[data-salta-questoes-app]');
+  const pending=Promise.withResolvers(),release=Promise.withResolvers();
+  stage.hold(async ({u,result})=>{
+   if(u.pathname.endsWith('/capability')&&result.ok){pending.resolve();await release.promise;}
+  });
+  try{
+   await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   await pending.promise;
+   await visible(true);
+   assert(await app.isHidden());
+   await p.route('**/salta-questoes/api/capability',route=>route.abort());
+   await visible(false);
+   assert(await app.isHidden());
+  }finally{stage.hold(null);release.resolve();}
+  await p.getByText('Acesso não confirmado. Tentando reconectar sem exibir dados privados.',{exact:true}).waitFor();
+  assert(await app.isHidden());
   await stage.db.prepare("UPDATE qac_grants SET enabled=0,epoch=epoch+1 WHERE principal_id='fixture-teacher-a'").run();
+  await p.unroute('**/salta-questoes/api/capability');
+  await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await p.locator('.qapp-entry').waitFor({state:'detached'});
   assert(await p.locator('[data-salta-questoes-app]').isHidden());
   assert.equal(await p.locator('#qapp-code').textContent(),'');

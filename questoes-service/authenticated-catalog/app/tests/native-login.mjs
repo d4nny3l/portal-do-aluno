@@ -21,15 +21,16 @@ export function nativeLoginFixture(html,legacyOrigin){
     hostname:'d4nny3l.github.io',action:'professor_login'});
   }
  };
- async function serve(req,u,auth,reply){
+ async function serve(req,u,stats,reply){
   const method=new Map([['/auth/login','POST'],['/auth/session','GET'],['/auth/logout','POST']]).get(u.pathname);
   if(!method||u.search||method!==req.method)return reply('',404);
   if(method==='POST'&&req.headers.origin!==u.origin)return reply('',403);
   const chunks=[];let length=0;
   for await(const c of req){length+=c.length;if(length>4096)return reply('',413);chunks.push(c);}
   const headers={'CF-Connecting-IP':'127.0.0.1','Content-Type':'application/json'};
+  if(req.headers.origin)headers.Origin=req.headers.origin;
   if(req.headers.cookie)headers.Cookie=req.headers.cookie;
-  const r=await auth.fetch('https://salta-auth'+u.pathname.slice(5),{method,headers,...(length?{body:Buffer.concat(chunks)}:{})});
+  const r=await stats.fetch(u.href,{method,headers,...(length?{body:Buffer.concat(chunks)}:{})});
   const out={'Content-Type':'application/json'};
   const cookies=r.headers.getSetCookie();
   if(cookies.length)out['Set-Cookie']=cookies;

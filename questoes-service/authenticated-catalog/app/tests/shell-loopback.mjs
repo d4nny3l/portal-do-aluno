@@ -54,7 +54,7 @@ export async function startApp({nativeLogin=false,enabled=false,optIn=false,base
     try{
       if(req.headers.host!==new URL(origin).host)return reply('',403);
       const u=new URL(req.url,origin);if(u.origin!==origin)return reply('',403);
-      if(login&&u.pathname.startsWith('/auth/'))return await login.serve(req,u,auth,reply);
+      if(login&&u.pathname.startsWith('/auth/'))return await login.serve(req,u,stats,reply);
       if(!login&&req.method==='GET'&&u.pathname.startsWith('/__fixture/session/')){
         const nonce=u.pathname.split('/').at(-1),token=pending.get(nonce);pending.delete(nonce);
         if(!token)return reply('',404);
@@ -98,6 +98,13 @@ export async function startApp({nativeLogin=false,enabled=false,optIn=false,base
    const appWorkers=variants.map(m=>({...common,name:variantName(m),script:app,bindings:{...flags,
     QUESTOES_COMPOSER_V2_ENABLED:String(m[0]==='1'),QUESTOES_DRAFT_RECOVERY_ENABLED:String(m[1]==='1'),
     QUESTOES_TEACHER_REFERENCES_ENABLED:String(m[2]==='1'),QUESTOES_ASSEMBLY_ENABLED:String(m[3]==='1'),QUESTOES_AUTHORING_ENABLED:String(m[4]==='1')}}));
+   // The public Stats allowlist has no ephemeral port. Extend only the in-memory
+   // loopback copy, leaving the wire Origin and the repo's Stats source intact.
+   const localStats=login?[{
+    name:'local-stats',modules:true,compatibilityDate:'2026-09-29',
+    serviceBindings:{AUTH:'auth'},outboundService:()=>new Response(null,{status:403}),
+    script:readFileSync(join(root,'stats-worker/worker.js'),'utf8')+'\nALLOWED_ORIGINS.add('+JSON.stringify(origin)+');'
+   }]:[];
    const opts=convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[{
     name:'fixture-router',modules:true,compatibilityDate:'2026-10-01',
     script:"export default {fetch(r,e){const p=new URL(r.url).pathname,enable=(name)=>r.headers.has('X-Fixture-'+name+'-Off')?'0':'1',m=enable('Composer')+enable('Recovery')+enable('Refs')+enable('Auto')+enable('Author');return (p.startsWith('/questoes/v2/editor/')?e.EDITOR:p.startsWith('/questoes/v2/stimulus/')?e.STIMULUS:p.startsWith('/questoes/v1/composer/')||p.startsWith('/questoes/v2/composer/')?r.headers.has('X-Fixture-Archived')?e.ARCHIVED:m[0]==='0'?e.COMPOSER_OFF:m[1]==='0'?e.COMPOSER_NO_RECOVERY:e.COMPOSER:r.headers.has('X-Fixture-Off')?e.OFF:e['APP_'+m]).fetch(r);}}",
@@ -108,7 +115,7 @@ export async function startApp({nativeLogin=false,enabled=false,optIn=false,base
    {...common,name:'composer-no-recovery',script:nativeComposer[0],bindings:{...flags,QUESTOES_DRAFT_RECOVERY_ENABLED:'false'}},
    {...common,name:'archived',script:nativeComposer[1]??nativeComposer[0],bindings:{...flags,QUESTOES_COMPOSER_V2_ENABLED:(populatedAuthoring||populatedHistory||populatedVersions||populatedRecipes)?'true':'false',QUESTOES_DRAFT_RECOVERY_ENABLED:'false'}},
    {...common,name:'editor',script:editor,bindings:flags},{...common,name:'stimulus',script:stimulus,bindings:flags},
-   {name:'auth',...login?.options,script:login?(await build({...options,entryPoints:[path('./isolated-auth.mjs')]})).outputFiles[0].text:readFileSync(join(root,'auth-worker/worker.js'),'utf8'),modules:true,compatibilityDate:'2026-09-29',
+   ...localStats,{name:'auth',...login?.options,script:login?(await build({...options,entryPoints:[path('./isolated-auth.mjs')]})).outputFiles[0].text:readFileSync(join(root,'auth-worker/worker.js'),'utf8'),modules:true,compatibilityDate:'2026-09-29',
     durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}}}]});
    opts.isolatedResourcePersistencePath=dir;opts.resourcePersistencePath=dir;mf=new Miniflare(opts);
    const db=await mf.getD1Database('QUESTOES_CATALOG_DB','app'),objects=await mf.getR2Bucket('QUESTOES_PRIVATE_PNG','app');
@@ -124,7 +131,7 @@ export async function startApp({nativeLogin=false,enabled=false,optIn=false,base
    await seedSyntheticCatalog(db);await db.prepare('UPDATE qmd_switch SET enabled=1 WHERE id=1').run();
    await db.prepare("INSERT INTO qac_grants SELECT 'fixture-teacher-b',institution_id,class_id,period_id,enabled,epoch,expires_at FROM qac_grants WHERE principal_id='fixture-teacher-a' AND class_id='turma-dois'").run();
    const ns=await mf.getDurableObjectNamespace('SESSIONS','auth'),storage=ns.get(ns.idFromName('salta-professor-sessions'));
-   const auth=await mf.getWorker('auth');
+   const auth=await mf.getWorker('auth'),stats=login?await mf.getWorker('local-stats'):null;
    const newToken=async name=>{
      if(!['teacher-a','teacher-b','student','no-entitlement','mapped-owner'].includes(name))throw Error('fixture account only');
      const token=salt(),r=await storage.fetch('https://sessions/create',{method:'POST',body:JSON.stringify({id:token,user:'synthetic-'+name,expiresAt:Math.floor(Date.now()/1000)+1800})});
