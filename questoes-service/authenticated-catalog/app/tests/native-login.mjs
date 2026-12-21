@@ -5,13 +5,14 @@ import assert from 'node:assert/strict';
 export function nativeLoginFixture(html,legacyOrigin){
  const challenge=randomUUID();
  const accounts=['teacher-a','teacher-b','no-entitlement'].map(name=>({user:'synthetic-'+name,password:randomUUID(),challenge}));
- const passwords=Object.fromEntries(accounts.map(({password},i)=>['LOCAL_PASSWORD_'+i,password]));
+ const passwords={QUEST_PILOT_ENABLED:'true',QUEST_PILOT_REVISION:'1',
+  QUEST_PILOT_A:accounts[0].password,QUEST_PILOT_B:accounts[1].password,QUEST_PILOT_DENIED:accounts[2].password};
  const source='const AUTH_API_URL = "'+legacyOrigin+'/auth";';
  assert.equal(html.split(source).length,2);
  const page=html.replace(source,'const AUTH_API_URL = "/auth";');
  const limits=namespace_id=>({namespace_id,simple:{limit:10,period:60}});
  const options={
-  bindings:{...passwords,PROFESSOR_USER:accounts[1].user,PROFESSOR_PASSWORD:accounts[1].password,TURNSTILE_SECRET_KEY:randomUUID()},
+  bindings:{...passwords,PROFESSOR_USER:'fixture-admin',PROFESSOR_PASSWORD:randomUUID(),TURNSTILE_SECRET_KEY:randomUUID()},
   ratelimits:{LOGIN_IP_LIMITER:limits('1'),LOGIN_ACCOUNT_LIMITER:limits('2')},
   outboundService:async request=>{
    if(request.url!=='https://challenges.cloudflare.com/turnstile/v0/siteverify'||request.method!=='POST')

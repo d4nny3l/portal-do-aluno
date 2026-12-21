@@ -41,7 +41,17 @@ export async function startApp({nativeLogin=false,enabled=false,optIn=false,base
  try{
    const bundles=await Promise.all(['../worker.mjs','../../formats/editor-worker.mjs','../../formats/stimulus-worker.mjs',
      '../../../../plataforma/salta-questoes/app/bootstrap.mjs'].map(f=>build({...options,entryPoints:[path(f)]}).then(r=>r.outputFiles[0].text)));
-   const [app,editor,stimulus,web]=bundles;
+   const [baseApp,editor,stimulus,web]=bundles;
+   // Exercise the restricted binding in the actual catalog and draft handlers.
+   // The synthetic editor used to prepare fixtures retains its own binding.
+   const app=nativeLogin?(await build({...options,stdin:{
+    resolveDir:path('./'),contents:`
+     import application from '../worker.mjs';
+     export default {fetch(request,env){
+      const scoped={fetch:r=>env.QUESTOES_AUTH.fetch(new Request('https://salta-auth/questions-session',r))};
+      return application.fetch(request,{...env,QUESTOES_AUTH:scoped});
+     }};
+    `}})).outputFiles[0].text:baseApp;
    const nativeComposer=[await build({...options,entryPoints:[path('../../composer/worker.mjs')]}).then(r=>r.outputFiles[0].text)];
    if(populatedRecipes||populatedVersions||populatedHistory||populatedAuthoring||populatedAssembly||populatedReferences||populatedRecovery||populatedUpgrade)nativeComposer.push(await build({...options,entryPoints:[join(populatedRecipes?process.env.SALTA_RECIPES_ARCHIVED_TREE:populatedVersions?process.env.SALTA_VERSIONS_ARCHIVED_TREE:populatedHistory?process.env.SALTA_HISTORY_ARCHIVED_TREE:populatedAuthoring?process.env.SALTA_AUTHOR_ARCHIVED_TREE:populatedAssembly?process.env.SALTA_AUTO_ARCHIVED_TREE:populatedReferences?process.env.SALTA_REFS_ARCHIVED_TREE:populatedRecovery?process.env.SALTA_RECOVERY_ARCHIVED_TREE:process.env.SALTA_COMPOSER_ARCHIVED_TREE,'questoes-service/authenticated-catalog/composer/worker.mjs')]}).then(r=>r.outputFiles[0].text));
    const cert=join(dir,'fixture.pem'),key=join(dir,'fixture.key');
@@ -139,11 +149,12 @@ export async function startApp({nativeLogin=false,enabled=false,optIn=false,base
    };
    // Test-only access to the isolated SessionStore, never exposed as an HTTP route.
    const expireTestSession=async token=>{
-     const current=await storage.fetch('https://sessions/read',{headers:{'X-Session-Id':token}});
+     const selected=login?ns.get(ns.idFromName('salta-professor-quest-pilot-1')):storage;
+     const current=await selected.fetch('https://sessions/read',{headers:{'X-Session-Id':token}});
      assert.equal(current.status,200);
      const {user}=await current.json();
      assert(user.startsWith('synthetic-'));
-     const expired=await storage.fetch('https://sessions/create',{method:'POST',
+     const expired=await selected.fetch('https://sessions/create',{method:'POST',
        body:JSON.stringify({id:token,user,expiresAt:Math.floor(Date.now()/1000)-1})});
      assert.equal(expired.status,204);
    };
