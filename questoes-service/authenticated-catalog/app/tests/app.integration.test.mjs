@@ -2,17 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {startApp} from './shell-loopback.mjs';
 import {scopeB,scopeA} from '../../tests/synthetic.mjs';
 import {direct} from '../../formats/media/staging/fixture.mjs';
 const minimal='<section data-salta-questoes-app hidden aria-label="Questões"></section>';
-test('Professor candidate is exact old shell plus one inert mount',()=>{
+test('Professor preserves exact archived shell, inert mount and pinned DEC83 pilot changes',()=>{
  const archive=process.env.SALTA_APP_ARCHIVED_TREE;assert(archive);
  const prev=readFileSync(join(archive,'plataforma/professor.html'),'utf8');
  const active=readFileSync(new URL('../../../../plataforma/professor.html',import.meta.url),'utf8');
  assert.equal(active.split(minimal).length,2);
- assert.equal(active.replace('      '+minimal+'\n',''),prev);
+ // Keep both byte identities. Reverse only the reviewed pilot additions,
+ // then apply the original exact comparison against the immutable archive.
+ const sha=s=>createHash('sha256').update(s).digest('hex');
+ assert.equal(sha(active),'35a6d30f7438f02fb548c7cc69ed0da7798f5dbc65bc5be559232cda097397e0');
+ const prior=active
+  .replace(/^body\.salta6\.quest-pilot .*\n/gm,'')
+  .replace(/function mostrarPainel\(dados\)\{[\s\S]*?\n    \}\n/,'function mostrarPainel(){\n')
+  .replace('headers:{Accept:"application/vnd.salta.professor+json, application/json"},','')
+  .replaceAll('mostrarPainel(dados);','mostrarPainel();');
+ assert.equal(sha(prior),'f23e44e303cfeff0d38f6bc0605cf910ee0a7368fa21c0f4843062d8ce924b0a');
+ assert.equal(prior.replace('      '+minimal+'\n',''),prev);
 });
 test('actual dispatcher requires native teacher, exact grant, originating host and current continuation; v2 is not attachable',async t=>{
  const s=await startApp({enabled:true});t.after(()=>s.close());
