@@ -26,7 +26,7 @@ test('frozen laboratory, optical engines, private library and all production ser
   const revised={
    'auth-worker/worker.js':'0137ef980e1ce470ef898a0ab8e3cf904d7933d6',
    'auth-worker/wrangler.toml':'dc87f58570def8fef0bc0c9359bcb9c3ef5e2085',
-   'stats-worker/worker.js':'e013a093b4425bc542c08238cff1a7a29d7538fd',
+   'stats-worker/worker.js':'2d5ccbd2131f2b0dc6d8faca81963decae6a62de',
    'stats-worker/wrangler.toml':'ef34e45aeb4ba17603f39297e2e6a889b9ead75f',
   };
   if(Object.hasOwn(revised,file)){

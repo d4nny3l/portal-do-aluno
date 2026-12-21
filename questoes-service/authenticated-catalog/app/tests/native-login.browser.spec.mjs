@@ -136,3 +136,58 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').spli
   assert.deepEqual(errors,[]);
  });
 }
+
+import {readFileSync} from 'node:fs';
+// Presentation only. Use the published URL layout with all network intercepted.
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').split(',')){
+ test(engine+' DEC83 | restricted Professor panel, original brand and native module paths',{timeout:90000},async t=>{
+  const browser=await engines[engine].launch();
+  t.after(()=>browser.close());
+  const origin='https://d4nny3l.github.io',base=origin+'/portal-do-aluno/';
+  const stats='https://salta-stats.dannyel-moises.workers.dev';
+  for(const width of [390,1440])for(const allowed of [true,false]){
+   const ctx=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block'});
+   const p=await ctx.newPage(),errors=[];
+   p.setDefaultTimeout(8000);
+   p.on('pageerror',e=>errors.push(e.message));
+   let calls=0;
+   await ctx.route('**/*',route=>{
+    const req=route.request(),u=new URL(req.url());
+    const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true'};
+    if(u.href===stats+'/auth/session'&&req.headers().accept==='application/vnd.salta.professor+json, application/json')
+     return route.fulfill({headers,json:{ok:true,authenticated:true,questPilot:true,questAllowed:allowed}});
+    if(u.href===stats+'/salta-questoes/api/capability'){
+     calls++;
+     return route.fulfill({headers,json:{enabled:true,contract:'salta-questions-app-v1',scopes:[{institutionId:'inst-norte',classId:'turma-dois',periodId:'periodo-dois'}],continuity:'a'.repeat(64),draftRecovery:true}});
+    }
+    const type={html:'text/html; charset=utf-8',css:'text/css',mjs:'application/javascript',woff2:'font/woff2',svg:'image/svg+xml',png:'image/png'}[u.pathname.split('.').pop()];
+    if(type&&u.href.startsWith(base)&&/^[a-zA-Z0-9._/-]+$/.test(u.pathname)){
+     try{return route.fulfill({contentType:type,body:readFileSync(new URL('../../../../'+u.pathname.slice('/portal-do-aluno/'.length),import.meta.url))});}catch{}
+    }
+    return route.abort();
+   });
+   await p.goto(base+'plataforma/professor.html');
+   await p.locator('#appShell').waitFor();
+   await p.locator('.teacher-shell-topbar').waitFor();
+   assert(await p.locator('.teacher-shell-sidebar').isHidden());
+   assert(await p.locator('#sair').isVisible());
+   assert.equal(await p.locator('.modules-grid .module-card:not(.qapp-entry)').count(),0);
+   assert.equal(await p.locator('#inicio').evaluate(el=>getComputedStyle(el).marginLeft),'0px');
+   if(allowed)await p.locator('.qapp-entry').waitFor();
+   else{
+    assert.equal(await p.locator('.qapp-entry').count(),0);
+    assert.match(await p.locator('#modulesTitle').textContent(),/Sem acesso/);
+   }
+   assert.equal(calls>0,allowed);
+   const dir=process.env.SALTA_QUESTOES_STAGE_CAPTURES;
+   if(dir)await p.screenshot({path:dir+'/'+engine+'-pilot-'+width+'-'+allowed+'.png',fullPage:true,animations:'disabled'});
+   if(allowed){
+    await p.locator('.qapp-entry').click();
+    await p.getByRole('heading',{name:'Questões',exact:true}).waitFor();
+    if(dir)await p.screenshot({path:dir+'/'+engine+'-bank-'+width+'.png',fullPage:true,animations:'disabled'});
+   }
+   assert.deepEqual(errors,[]);
+   await ctx.close();
+  }
+ });
+}

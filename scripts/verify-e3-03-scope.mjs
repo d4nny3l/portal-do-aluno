@@ -89,9 +89,9 @@ const dec77a=Object.freeze([
 const dec83=Object.freeze([
  Object.freeze({path:'auth-worker/worker.js',before:'66d2c111f0ba2faff8079e8a5b36d4c3462e47ca',after:'0137ef980e1ce470ef898a0ab8e3cf904d7933d6'}),
  Object.freeze({path:'auth-worker/wrangler.toml',before:'a31402793fa8e9da86cfbdf9718ef78f8757e00f',after:'dc87f58570def8fef0bc0c9359bcb9c3ef5e2085'}),
- Object.freeze({path:'stats-worker/worker.js',before:'deef12b71ec7bd67fb4f4eddaa466229f637df2c',after:'e013a093b4425bc542c08238cff1a7a29d7538fd'}),
+ Object.freeze({path:'stats-worker/worker.js',before:'deef12b71ec7bd67fb4f4eddaa466229f637df2c',after:'2d5ccbd2131f2b0dc6d8faca81963decae6a62de'}),
  Object.freeze({path:'stats-worker/wrangler.toml',before:'be05e804f654afd7b6ebe9da7aeb1b4aafdc50b9',after:'ef34e45aeb4ba17603f39297e2e6a889b9ead75f'}),
- Object.freeze({path:'corretor/v2/scan-safe/tests/protected-sources.test.mjs',before:'7e3a0abaa2d32bf6f5b9b79f851df9c8fbfba466',after:'e4de301e252ab3a9e12d964ff57e008b1e692d6b'})
+ Object.freeze({path:'corretor/v2/scan-safe/tests/protected-sources.test.mjs',before:'7e3a0abaa2d32bf6f5b9b79f851df9c8fbfba466',after:'7f700fc10600051a28e524624881d12af7ee8043'})
 ]);
 function maintainedTree(archived){
  const expected=[...archived];

@@ -14,10 +14,10 @@ test('DEC83 | protected Workers serve the native pilot, never the administrative
  const {accounts,options}=nativeLoginFixture('const AUTH_API_URL = "https://local.invalid/auth";','https://local.invalid');
  const admin={user:'fixture-legacy',password:randomUUID(),challenge:accounts[0].challenge};
  const common={modules:true,compatibilityDate:'2026-09-29'};
- const config=(version,revision,enabled='true')=>convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[
+ const config=(version,revision,enabled='true',offset=0)=>convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[
   {...common,name:'stats',script:script('stats'),bindings:{QUEST_NATIVE_ENABLED:enabled,QUEST_VERSION:{id:version}},
    serviceBindings:{AUTH:'auth'},outboundService:()=>new Response(null,{status:403})},
-  {...common,...options,name:'auth',script:script('auth'),durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}},
+  {...common,...options,name:'auth',script:script('auth')+(offset?'\nconst now=Date.now;Date.now=()=>now()+'+offset+';':''),durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}},
    bindings:{...options.bindings,PROFESSOR_USER:admin.user,PROFESSOR_PASSWORD:admin.password,
     QUEST_NATIVE_ENABLED:enabled,QUEST_PILOT_REVISION:String(revision),QUEST_VERSION:{id:'auth-version'}}}
  ]});
@@ -26,12 +26,14 @@ test('DEC83 | protected Workers serve the native pilot, never the administrative
  const send=(path,cookie='',body,headers={},method=body?'POST':'GET')=>mf.dispatchFetch(host+path,{
   method,headers:{Origin:origin,Cookie:cookie,'CF-Connecting-IP':'127.0.0.1',...(body?{'Content-Type':'application/json'}:{}),...headers},
   ...(body?{body:JSON.stringify(body)}:{})});
+ const panel=cookie=>send('/auth/session',cookie,null,{Accept:'application/vnd.salta.professor+json, application/json'});
  async function login(a,expected=200){
   const r=await send('/auth/login','',{username:a.user,password:a.password,turnstileToken:a.challenge});
   assert.equal(r.status,expected);
   if(expected!==200)return;
   const cookie=r.headers.getSetCookie().find(x=>x.startsWith('__Host-salta_session=')).split(';')[0];
-  const me=await send('/auth/session',cookie);
+  assert.equal((await send('/auth/session',cookie)).status,a===admin?200:401);
+  const me=await panel(cookie);
   assert.equal(me.status,200);
   const data=await me.json();
   assert.equal(data.user,a.user);
@@ -84,8 +86,15 @@ test('DEC83 | protected Workers serve the native pilot, never the administrative
  assert.equal((await capability(b)).status,403);
  await login(accounts[1],403);
  await mf.setOptions(config('second',2));
- const reopened=await bind(await login(accounts[0]));
+ const fresh=await login(accounts[0]);
+ const reopened=await bind(fresh);
  assert.equal((await (await reopened('draft',null,'&id='+one.id)).json()).draft.version,2);
  assert.equal((await capability(b)).status,401);
  assert.equal((await send('/auth/session',owner)).status,200);
+ // Advance only the test runtime clock, preserving the session and revision.
+ await mf.setOptions(config('second',2,'true',1801000));
+ assert.equal((await panel(fresh)).status,401);
+ assert.equal((await capability(fresh)).status,401);
+ assert.equal((await reopened('drafts')).status,401);
+ assert.equal((await reopened('draft/create',make('expired'))).status,401);
 });

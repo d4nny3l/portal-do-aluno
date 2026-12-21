@@ -57,7 +57,10 @@ async function proxyAuth(request, env, url) {
     return json({ ok: false, error: "Origem não autorizada." }, request, 403);
   }
   if (!env.AUTH) return json({ ok: false, error: "Serviço de autenticação indisponível." }, request, 503);
-  const pilot = env.QUEST_NATIVE_ENABLED==='true' && env.QUEST_VERSION?.id && origin==='https://d4nny3l.github.io';
+  // Only the Professor panel asks for the pilot representation. Legacy
+  // consumers must receive administrative session status exclusively.
+  const panel = route !== "/session" || request.headers.get("Accept")==="application/vnd.salta.professor+json, application/json";
+  const pilot = panel && env.QUEST_NATIVE_ENABLED==='true' && env.QUEST_VERSION?.id && origin==='https://d4nny3l.github.io';
   const target = new URL("https://salta-auth" + (pilot ? "/professor" : "") + route);
   const upstream = new Request(target, request);
   if(pilot) upstream.headers.set('X-Salta-Stats-Version',env.QUEST_VERSION.id);

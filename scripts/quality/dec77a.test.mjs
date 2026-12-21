@@ -27,10 +27,10 @@ test('DEC83: independent SHA-256 of every maintained object and guard',()=>{
   const expected={
     'auth-worker/worker.js':'551b9ff0927c6a116ac7d086f1afa4a212440b2fad6484a9881593e105f90c1f',
     'auth-worker/wrangler.toml':'ad40a8d134e0b68e277587913e37aebd5c6df8230e7a428bd7c7341ad2dd5175',
-    'stats-worker/worker.js':'598228ab5461cf8b9e10e49a1a2a83e366d19c86c169c1a566ce62f2ab4f80c1',
+    'stats-worker/worker.js':'ab27379bb3ca51b5d2c92ae75be83fad8f76d7ade7e52863646b529d2b3508cf',
     'stats-worker/wrangler.toml':'5bf5784ec509f29b4fdd11636eba431356acfa555bd40a81b6312b8c2d625364',
-    'corretor/v2/scan-safe/tests/protected-sources.test.mjs':'c3d02940eb352d8563ca3958bd32f08e1de5fb7524c5e7316ddd660ff5ff2e70',
-    'scripts/verify-e3-03-scope.mjs':'e11b8fce35288cbbccc1494f437d25d5a614eb87c69b5b6b41cb52bd5c5c585f',
+    'corretor/v2/scan-safe/tests/protected-sources.test.mjs':'49a339a626fcc7cfde1547a767026762550effe22a23b5f9a121022d51fc081d',
+    'scripts/verify-e3-03-scope.mjs':'c132e36ead9a81831f5a6147a473f400488198a45674c8af6569f6ee78d7fa15',
   };
   for(const [path,sha] of Object.entries(expected)){
     assert.equal(digest(readFileSync(join(root,path))),sha,path);

@@ -71,6 +71,8 @@ h1{margin:0;color:#303451;font-size:25px;letter-spacing:-.8px;font-weight:800}.p
 @media(max-width:760px){:root{--header-height:62px}.topbar-left{width:auto;flex:1;border:0;padding:0 15px}.topbar-right{padding:0 14px}.menu-toggle{display:grid}.top-context{display:none}.sidebar{top:var(--header-height);transform:translateX(-105%);box-shadow:12px 0 35px rgba(45,46,85,.08)}body.sidebar-open .sidebar{transform:translateX(0)}body.sidebar-open .mobile-overlay{display:block}.main{margin-left:0;max-width:100%;padding:calc(var(--header-height) + 22px) 18px 22px}.overview-grid{gap:9px}.overview-card{padding:12px 10px;gap:9px}.overview-icon{width:32px;height:32px;flex-basis:32px}.overview-info strong{font-size:12px}.bottom-note{align-items:flex-start;flex-direction:column}.bottom-note .platform-link{align-self:flex-start}.login-topbar{padding:0 18px}}
 @media(max-width:520px){.brand-sub{font-size:8px}.topbar-right{gap:5px}.platform-link{padding:8px 9px;font-size:9px}.platform-link svg{display:none}.page-heading{align-items:flex-start;flex-direction:column;gap:12px}.page-heading .logout{align-self:flex-start}.overview-grid{grid-template-columns:1fr}.overview-card{min-height:72px;padding:10px 13px}.section-head{align-items:flex-start}.footer{flex-direction:column;gap:5px}.login-card{padding:28px 23px 23px;border-radius:15px}.login-screen{padding-left:14px;padding-right:14px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+body.salta6.quest-pilot :is(.teacher-shell-sidebar,.teacher-shell-toggle,.teacher-shell-overlay,.teacher-shell-context){display:none!important}
+body.salta6.quest-pilot #inicio.main{margin-left:0!important;max-width:100%!important}
 </style>
 <link rel="stylesheet" href="./salta-visual/foundation.css?v=20261128">
 </head>
@@ -154,7 +156,7 @@ function mostrarPainel(dados){
     if(dados?.questPilot===true){
         // The server decides access. Remove unrelated administrative navigation.
         document.querySelector(".modules-grid").replaceChildren();
-        document.querySelector("[data-salta-admin-shell]")?.replaceChildren();
+        document.body.classList.add("quest-pilot");
         const titulo=document.getElementById("modulesTitle");
         titulo.textContent=dados.questAllowed===true?"Questões · use apenas dados fictícios":"Sem acesso ao Banco de Questões";
         if(dados.questAllowed===true){
@@ -188,7 +190,7 @@ function limparTokensLegados(){ localStorage.removeItem(SESSION_KEY); sessionSto
 async function verificarSessao(){
     limparTokensLegados();
     try{
-        const resposta=await fetch(AUTH_API_URL+"/session",{method:"GET",credentials:"include",cache:"no-store"});
+        const resposta=await fetch(AUTH_API_URL+"/session",{method:"GET",headers:{Accept:"application/vnd.salta.professor+json, application/json"},credentials:"include",cache:"no-store"});
         const dados=await resposta.json().catch(()=>({}));
         if(resposta.ok&&dados.authenticated) mostrarPainel(dados);
         else mostrarLogin();
