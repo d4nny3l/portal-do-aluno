@@ -10,6 +10,7 @@ export default {
     }
 
     try {
+      if (url.pathname.startsWith("/professor/") || url.pathname.startsWith("/salta-questoes/api/")) return questRequest(request,env,url);
       if (url.pathname === "/login" && request.method === "POST") return login(request, env);
       if (url.pathname === "/session" && request.method === "GET") return session(request, env);
       if (url.pathname === "/logout" && request.method === "POST") return logout(request, env);
@@ -20,7 +21,7 @@ export default {
   }
 };
 
-async function login(request, env) {
+async function login(request, env, pilot = null) {
   if (!env.SESSIONS || !env.LOGIN_IP_LIMITER || !env.LOGIN_ACCOUNT_LIMITER) {
     return json({ ok: false, error: "Autenticação temporariamente indisponível." }, 503, request);
   }
@@ -52,6 +53,7 @@ async function login(request, env) {
   const accountLimit = await env.LOGIN_ACCOUNT_LIMITER.limit({ key: username });
   if (!accountLimit.success) return rateLimited(request);
 
+  if (pilot && questUsers.includes(username)) return questLogin(request,env,pilot,questUsers.indexOf(username),password);
   const expectedUser = String(env.PROFESSOR_USER || "").trim().toLowerCase();
   const expectedPassword = String(env.PROFESSOR_PASSWORD || "");
   if (!expectedUser || !expectedPassword) {
@@ -168,6 +170,10 @@ class SessionStore {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if(url.pathname==='/quest-pilot'&&request.method==='POST'){
+      const command=await request.json();
+      return this.state.storage.transaction(tx=>questTransaction(tx,command));
+    }
     const id = request.headers.get("X-Session-Id") || "";
     if (url.pathname === "/create" && request.method === "POST") {
       const value = await request.json().catch(() => null);
@@ -270,3 +276,146 @@ function safeEqual(a, b) {
 }
 
 export { SessionStore };
+
+// DEC83. Only the Stats service binding reaches these routes. No pilot token
+// is ever written under session: or accepted by the legacy /session consumer.
+const questUsers=['synthetic-teacher-a','synthetic-teacher-b','synthetic-no-entitlement'];
+const questScope={institutionId:'inst-norte',classId:'turma-dois',periodId:'periodo-dois'};
+const questCatalog=[
+ ['q-007','Equações de outro período','Resolva 2x + 4 = 12.','equacoes','EF08MA07'],
+ ['q-008','Área do retângulo','Determine a área de um retângulo de lados 3 cm e 8 cm.','geometria','EF08MA19']
+].map(([id,title,value,topic,bncc])=>({id,title,revision:1,topic,bncc,stage:'ef',difficulty:'facil',
+ kind:'discursive',stem:[{kind:'text',value}],choices:[]}));
+const questError=(status,error)=>Response.json({error,authenticated:false,ok:false},{status,headers:{'Cache-Control':'no-store, private'}});
+function questConfig(env,request){
+ const secrets=[env.QUEST_PILOT_A,env.QUEST_PILOT_B,env.QUEST_PILOT_DENIED];
+ const revision=Number(env.QUEST_PILOT_REVISION),version=env.QUEST_VERSION?.id;
+ const stats=request.headers.get('X-Salta-Stats-Version');
+ if(env.QUEST_NATIVE_ENABLED!=='true'||!Number.isSafeInteger(revision)||revision<1||
+    !version||!stats||!env.PROFESSOR_PASSWORD||!env.PROFESSOR_USER||
+    questUsers.includes(env.PROFESSOR_USER.trim().toLowerCase())||
+    new Set([...secrets,env.PROFESSOR_PASSWORD]).size!==4||
+    secrets.some(p=>typeof p!=='string'||p.length<20||p.length>128))return null;
+ return {secrets,revision,version:version+':'+stats};
+}
+async function questCall(env,config,op,input){
+ const response=await sessionStore(env).fetch('https://sessions/quest-pilot',{
+  method:'POST',body:JSON.stringify({revision:config.revision,version:config.version,op,...input})
+ });
+ return response;
+}
+async function questLogin(request,env,config,index,password){
+ if(!safeEqual(password,config.secrets[index]))return json({ok:false,error:'Usuário ou senha incorretos.'},401,request);
+ const id=createSessionId(),ttl=1800;
+ const saved=await questCall(env,config,'login',{index,id,expires:Date.now()+ttl*1000,
+  continuity:crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')});
+ if(!saved.ok)return saved;
+ const result=json({ok:true,user:questUsers[index],questPilot:true,questAllowed:index<2},200,request);
+ result.headers.append('Set-Cookie',sessionCookie(id,ttl));
+ result.headers.append('Set-Cookie',expiredCookie(LEGACY_COOKIE));
+ return result;
+}
+async function questRequest(request,env,url){
+ if(url.hostname!=='salta-auth'||request.headers.get('Origin')!=='https://d4nny3l.github.io')
+  return questError(403,'origin_denied');
+ const config=questConfig(env,request);
+ if(url.pathname==='/professor/login'&&request.method==='POST')return login(request,env,config);
+ const checking=url.pathname==='/professor/session'&&request.method==='GET';
+ const leaving=url.pathname==='/professor/logout'&&request.method==='POST';
+ if(checking){
+  const admin=await session(request,env);
+  if(admin.ok||!config)return admin;
+ }
+ const tokens=(request.headers.get('Cookie')||'').split(';').map(x=>x.trim())
+  .filter(x=>/^(?:__Host-salta_session|salta_session)=/.test(x));
+ const id=tokens.length===1&&/^__Host-salta_session=[A-Za-z0-9_-]{43}$/.test(tokens[0])?tokens[0].split('=')[1]:null;
+ if(leaving){
+  if(id&&config)await questCall(env,config,'logout',{id});
+  return logout(request,env);
+ }
+ if(!config||!id||request.headers.has('Authorization'))return questError(401,'session_required');
+ if(checking)return questCall(env,config,'session',{id});
+ const op=url.pathname.slice('/salta-questoes/api/'.length);
+ const write=['draft/create','draft/save','draft/autosave'].includes(op);
+ if(!write&&!['capability','drafts','draft','catalog/search','catalog/item','compatible/item'].includes(op))
+  return questError(404,'not_found');
+ if(request.method!==(write?'POST':'GET'))return questError(405,'method_denied');
+ if(url.search.length>1000||new Set(url.searchParams.keys()).size!==url.searchParams.size)return questError(400,'invalid_query');
+ let body;
+ if(write){
+  if(request.headers.get('Content-Type')?.split(';')[0]!=='application/json'||!request.body)return questError(400,'invalid_draft');
+  const reader=request.body.getReader(),bytes=new Uint8Array(8192);
+  let size=0;
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)break;
+   if(size+value.byteLength>bytes.length){void reader.cancel();return questError(413,'invalid_draft');}
+   bytes.set(value,size);size+=value.byteLength;
+  }
+  try{body=JSON.parse(new TextDecoder().decode(bytes.subarray(0,size)));}catch{return questError(400,'invalid_draft');}
+ }
+ return questCall(env,config,op,{id,proof:request.headers.get('X-Salta-Continuity'),params:Object.fromEntries(url.searchParams),body});
+}
+const questUuid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
+function questDraft(b){
+ return b&&typeof b.title==='string'&&b.title.trim()&&b.title.length<=120&&!/[\p{Cc}\p{Cf}\p{Cs}]/u.test(b.title)&&
+  questUuid(b.id)&&questUuid(b.requestId)&&Number.isSafeInteger(b.expectedVersion)&&b.expectedVersion>=0&&
+  Object.keys(b).length===5&&Array.isArray(b.slots)&&b.slots.length<=questCatalog.length&&
+  b.slots.every(s=>s&&Object.keys(s).length===4&&questUuid(s.slotId)&&s.revision===1&&
+   questCatalog.some(q=>q.id===s.questionId)&&Number.isInteger(s.pointsMills)&&s.pointsMills>0&&s.pointsMills<=1000000)&&
+  new Set(b.slots.map(s=>s.slotId)).size===b.slots.length&&new Set(b.slots.map(s=>s.questionId)).size===b.slots.length;
+}
+// One current session per test principal. Serialize auth, version checks and
+// bounded draft updates in the same existing Durable Object transaction.
+async function questTransaction(tx,x){
+ const ok=value=>Response.json(value,{headers:{'Cache-Control':'no-store, private'}});
+ const epoch=await tx.get('quest:epoch');
+ if(epoch&&(x.revision<epoch.revision||x.revision===epoch.revision&&x.version!==epoch.version))return questError(403,'revision_retired');
+ if(x.op==='login'){
+  if(!epoch||epoch.revision<x.revision)await tx.put('quest:epoch',{revision:x.revision,version:x.version});
+  await tx.put('quest:session:'+x.index,x);
+  return ok({ok:true});
+ }
+ const records=await tx.get(questUsers.map((_,i)=>'quest:session:'+i));
+ const actor=[...records.values()].find(v=>v.id===x.id&&v.version===x.version&&v.revision===x.revision);
+ if(!actor||actor.expires<=Date.now())return questError(401,'session_required');
+ const i=actor.index;
+ if(x.op==='logout'){await tx.delete('quest:session:'+i);return ok({ok:true});}
+ if(x.op==='session')return ok({ok:true,authenticated:true,user:questUsers[i],questPilot:true,questAllowed:i<2});
+ if(i>=2)return questError(403,'scope_denied');
+ if(x.op==='capability')return ok({enabled:true,contract:'salta-questions-app-v1',scopes:[questScope],
+  continuity:actor.continuity,draftRecovery:true});
+ if(x.proof!==actor.continuity)return questError(403,'session_changed');
+ const p=x.params;
+ if(!Object.entries(questScope).every(([k,v])=>p[k]===v))return questError(403,'scope_denied');
+ const fold=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+ const match=t=>fold(t).includes(fold(p.q||''));
+ if(x.op==='catalog/search')return ok({scope:questScope,cursor:null,items:questCatalog.filter(q=>match(q.title)&&
+  ['id','topic','stage','difficulty','bncc'].every(k=>!p[k]||p[k]===q[k]))});
+ if(x.op==='catalog/item'||x.op==='compatible/item'){
+  const item=questCatalog.find(q=>q.id===p.id&&String(q.revision)===p.revision);
+  return !item?questError(404,'not_found'):ok(x.op==='catalog/item'?{scope:questScope,item}:{attachable:true});
+ }
+ const key='quest:drafts:'+i,rows=await tx.get(key)||[];
+ if(x.op==='drafts'){
+  const items=rows.filter(d=>match(d.title)).map(({id,title,version,slots,updatedAt})=>({id,title,version,itemCount:slots.length,updatedAt,status:'draft'}));
+  items.sort((a,b)=>p.sort==='title'?a.title.localeCompare(b.title,'pt-BR'):b.updatedAt-a.updatedAt);
+  return ok({items,cursor:null});
+ }
+ if(x.op==='draft'){
+  const d=rows.find(d=>d.id===p.id);
+  if(!d)return questError(404,'draft_not_found');
+  return ok({draft:{id:d.id,title:d.title,version:d.version,slots:d.slots.map(s=>({...s,availability:'available'}))}});
+ }
+ const b=x.body;
+ if(!questDraft(b))return questError(400,'invalid_draft');
+ const create=x.op==='draft/create',old=rows.find(d=>d.id===b.id);
+ if(!create&&!old)return questError(404,'draft_not_found');
+ const previous=rows.find(d=>d.requestId===b.requestId);
+ if(previous)return previous.last===JSON.stringify([x.op,b])?ok({receipt:previous.receipt}):questError(409,'version_conflict');
+ if(create&&(old||b.slots.length||rows.length>=10)||b.expectedVersion!==(old?.version??0))return questError(409,'version_conflict');
+ const receipt={id:b.id,version:b.expectedVersion+1,requestId:b.requestId};
+ const record={...receipt,title:b.title,slots:b.slots,updatedAt:Date.now(),receipt,last:JSON.stringify([x.op,b])};
+ await tx.put(key,[...rows.filter(d=>d.id!==b.id),record]);
+ return ok({receipt});
+}

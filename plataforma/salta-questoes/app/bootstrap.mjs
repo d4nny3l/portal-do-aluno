@@ -6,6 +6,8 @@ import {authoring} from './authoring.mjs';
 import {versions} from './versions.mjs';
 import {draftHistory} from './history.mjs';
 import {autoAssembly} from './assembly.mjs';
+const native=location.origin==='https://d4nny3l.github.io';
+const apiOrigin=native?'https://salta-stats.dannyel-moises.workers.dev':location.origin;
 const apiRoot='/salta-questoes/api/';
 const fields=['institutionId','classId','periodId'];
 const valid=x=>x&&fields.every(k=>typeof x[k]==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u.test(x[k]));
@@ -45,11 +47,11 @@ function start(){
  }
  async function call(path,{params,body,signal,binary=false}={}){
    if(path!=='capability'&&(!active||paused||!proof))throw Error('app_paused');
-   const u=new URL(apiRoot+path,location.origin);
+   const u=new URL(apiRoot+path,apiOrigin);
    if(params)u.search=new URLSearchParams(params).toString();
    const headers={Accept:binary?'image/png':'application/json',...(path!=='capability'?{'X-Salta-Continuity':proof}:{}),
     ...(body?{'Content-Type':'application/json'}:{})};
-   const response=await fetch(u,{signal,headers,cache:'no-store',credentials:'same-origin',redirect:'error',...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+   const response=await fetch(u,{signal,headers,cache:'no-store',credentials:native?'include':'same-origin',redirect:'error',...(body?{method:'POST',body:JSON.stringify(body)}:{})});
    if(binary&&response.ok)return response;
    const data=await response.json().catch(()=>null);
    if(!response.ok||!data){

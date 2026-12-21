@@ -1,0 +1,19 @@
+# DEC83 — Piloto do Banco dentro da SALTA
+
+A revisão parte do PR 242 em `7ca70637`. O proprietário autorizou a manutenção focal dos pontos de entrada do Auth e Stats, preservando o login e a infraestrutura. O piloto inicia desativado. Não há criação de Worker, site, base, rota de implantação ou credencial. A decisão de liberar depende da revisão independente e da validação operacional.
+
+## Identidade e armazenamento
+
+O Stats só encaminha o fluxo do Professor para a rota interna do Auth quando a opção de piloto está habilitada e a chamada vem da origem exata da SALTA. O Auth confere a origem, o Turnstile, limites de tentativas e o par de credenciais. O identificador nativo do cookie HttpOnly é o único vínculo do navegador. A validação administrativa continua pesquisando exclusivamente os registros históricos de sessão. A liberação do Banco depende do servidor em cada operação. Origem e cabeçalho de continuidade sozinhos não concedem acesso.
+
+O piloto limita-se a dois professores sintéticos na mesma turma e a um terceiro usuário sem concessão. O administrador comum não recebe acesso ao piloto. Uma sessão por perfil, expiração em 30 minutos, saída explícita e invalidação por avanço de versão. As versões implantadas dos dois Workers compõem a identidade do piloto. O registro de revisão no armazenamento rejeita versões diferentes com revisão igual e revisões inferiores. Ao alterar configurações, desativar, reativar ou reverter, usar revisão nova crescente. Não reativar uma versão arquivada com a configuração antiga. O desligamento bloqueia o serviço, sem apagar o histórico.
+
+Os rascunhos do piloto usam o mesmo objeto SessionStore já existente, com chaves próprias por identidade e transações de leitura e gravação. Até dez rascunhos por perfil e duas questões discursivas fictícias. O último recibo de cada rascunho permite confirmar a mesma operação. Versão divergente é recusada. O TTL da sessão não elimina rascunhos. Não inserir dados pessoais. O encerramento do piloto exige decidir a retenção ou descarte desses registros. Não usar para acervo, dados acadêmicos, autoria real, emissão ou arquivos. Nenhuma migração nos D1 do Diário ou da plataforma.
+
+## Controles de manutenção e aceite
+
+A regra de manutenção da [issue 233](https://github.com/d4nny3l/portal-do-aluno/issues/233#issuecomment-7771477151) é aplicada em sequência após a DEC77-A. A base `0f7da9c863afc656f992660fbf4d32adeb4c0bec` preserva a referência anterior. A matriz de transições exatas em scripts/verify-e3-03-scope.mjs cobre os dois scripts de Worker, dois manifestos de versão e o teste de identidade histórica. Os pares de blobs são específicos, sem exceção por pasta. O teste histórico verifica os bytes atuais antes de confrontar os antigos. scripts/quality/dec77a.test.mjs conserva os hashes históricos e exige SHA-256 independente dos cinco arquivos e do verificador, além de adulterações negativas no disco, índice e commit.
+
+A habilitação depende de QUEST_NATIVE_ENABLED nos dois Workers, dos metadados QUEST_VERSION e de QUEST_PILOT_REVISION crescente no Auth. Somente o custodiante configura os segredos QUEST_PILOT_A, QUEST_PILOT_B e QUEST_PILOT_DENIED, distintos entre si e do administrador. Nenhum valor pertence ao repositório. O ensaio nativo em Miniflare usa Turnstile simulado. A prova publicada ainda deve verificar cookies entre sites nos três navegadores, acesso pela interface e serviço, isolamento dos dois professores, recusa ao terceiro e aos usuários comuns, expiração, revogação, saída e recusa nas rotas administrativas. Se o navegador bloquear cookies entre sites, não oferecer sessão alternativa.
+
+Os dois TODO de folha distante continuam pendentes de fotos reais rotuladas. As contraprovas sintéticas em scripts/quality/omr-distance.test.mjs verificam somente a rejeição de retângulos minúsculos nos dois laboratórios. Nenhuma alteração de motor óptico ou de referência visual.

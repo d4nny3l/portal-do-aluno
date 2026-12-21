@@ -21,6 +21,19 @@ test('frozen laboratory, optical engines, private library and all production ser
   // Library transport changed by #141; its pre-mission bytes must still match
   // the historical pin. The new dedicated scope guard checks the actual delta.
   let current=readFileSync(new URL(file,new URL('../../../../',import.meta.url)));
+  // DEC83: validate the exact maintained bytes before replaying the prior
+  // historical comparison. verifyCorrectionLocalIntegrated also checks modes.
+  const revised={
+   'auth-worker/worker.js':'0137ef980e1ce470ef898a0ab8e3cf904d7933d6',
+   'auth-worker/wrangler.toml':'dc87f58570def8fef0bc0c9359bcb9c3ef5e2085',
+   'stats-worker/worker.js':'e013a093b4425bc542c08238cff1a7a29d7538fd',
+   'stats-worker/wrangler.toml':'ef34e45aeb4ba17603f39297e2e6a889b9ead75f',
+  };
+  if(Object.hasOwn(revised,file)){
+   assert.equal(git('hash-object','--no-filters',file).toString().trim(),revised[file]);
+   assert.deepEqual(current,git('cat-file','blob',revised[file]));
+   current=git('show','0f7da9c863afc656f992660fbf4d32adeb4c0bec:'+file);
+  }
   // DEC77-A: undo exactly the approved return-field edit for the historical
   // byte comparison below. The published guard independently pins the live blob.
   if(file==='stats-worker/worker.js'){

@@ -150,7 +150,23 @@ async function obterTokenTurnstile(){
     return new Promise((resolve,reject)=>{turnstilePending={resolve,reject};window.turnstile.execute(turnstileWidgetId);setTimeout(()=>{if(turnstilePending?.reject===reject){turnstilePending=null;reject(new Error("A verificação demorou demais. Tente novamente."))}},30000)});
 }
 
-function mostrarPainel(){
+function mostrarPainel(dados){
+    if(dados?.questPilot===true){
+        // The server decides access. Remove unrelated administrative navigation.
+        document.querySelector(".modules-grid").replaceChildren();
+        document.querySelector("[data-salta-admin-shell]")?.replaceChildren();
+        const titulo=document.getElementById("modulesTitle");
+        titulo.textContent=dados.questAllowed===true?"Questões · use apenas dados fictícios":"Sem acesso ao Banco de Questões";
+        if(dados.questAllowed===true){
+            const style=document.createElement("link");
+            style.rel="stylesheet";
+            style.href="./salta-questoes/app/app.css";
+            document.head.append(style);
+            import("./salta-questoes/app/bootstrap.mjs?v=dec83").catch(()=>{
+                titulo.textContent="Não foi possível carregar o Banco de Questões.";
+            });
+        }
+    }
     document.getElementById("sessionLoading").hidden=true;
     document.getElementById("loginScreen").hidden=true;
     document.getElementById("appShell").hidden=false;
@@ -174,7 +190,7 @@ async function verificarSessao(){
     try{
         const resposta=await fetch(AUTH_API_URL+"/session",{method:"GET",credentials:"include",cache:"no-store"});
         const dados=await resposta.json().catch(()=>({}));
-        if(resposta.ok&&dados.authenticated) mostrarPainel();
+        if(resposta.ok&&dados.authenticated) mostrarPainel(dados);
         else mostrarLogin();
     }catch(e){
         mostrarLogin("Não foi possível verificar a sessão. Tente novamente.");
@@ -214,7 +230,7 @@ document.getElementById("loginForm").addEventListener("submit",async event=>{
         }
 
         limparTokensLegados();
-        mostrarPainel();
+        mostrarPainel(dados);
     }catch(e){
         mostrarLogin(e?.message || "Não foi possível conectar ao servidor de autenticação.");
     }finally{
