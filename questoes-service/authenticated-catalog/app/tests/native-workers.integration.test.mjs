@@ -12,16 +12,23 @@ const script=name=>readFileSync(new URL('../../../../'+name+'-worker/worker.js',
 const origin='https://d4nny3l.github.io',host='https://salta-stats.dannyel-moises.workers.dev';
 const scope='?institutionId=inst-norte&classId=turma-dois&periodId=periodo-dois';
 const api='/salta-questoes/api/';
-for(const packaged of [false,true])test(packaged?'DEC83 | composed gateway preserves private assessments, administrative isolation and the pilot':'DEC83 | protected Workers serve the native pilot, never the administrative data',async t=>{
+for(const packaged of [false,true,'single'])test(packaged==='single'?'DEC83 | single-file gateway preserves historical routing and pilot isolation':packaged?'DEC83 | composed gateway preserves private assessments, administrative isolation and the pilot':'DEC83 | protected Workers serve the native pilot, never the administrative data',async t=>{
  const files=packaged?await composePilot():null;
  const privateCalls=[];
+ if(packaged==='single'){
+  const code=files['stats-gateway.mjs'];
+  assert.equal(createHash('sha256').update(code).digest('hex'),'b92ee012574cae8799c31cfd17f128613ca086ca0860546d814cd0eaa2b36c9e');
+  const [before,after]=code.split('export default (function(legacy){\n');
+  assert.equal(before+'export {\n  lifecycle_entry_default as default\n};\n',files['stats-lifecycle-candidate.mjs']);
+  assert.equal(after,files['stats-entry.mjs'].split('\n').slice(1).join('\n').replace('export default ','return ')+'\n})(lifecycle_entry_default);\n');
+ }
  if(packaged)assert.equal(createHash('sha256').update(files['stats-entry.mjs']).digest('hex'),'75d06498450f8b08aebf9692c3c41f4a54d958138e25f051416f2f45ed10eb68');
  const {accounts,options}=nativeLoginFixture('const AUTH_API_URL = "https://local.invalid/auth";','https://local.invalid');
  const admin={user:'fixture-legacy',password:randomUUID(),challenge:accounts[0].challenge};
  const common={modules:true,compatibilityDate:'2026-09-29'};
  const config=(version,revision,enabled='true',offset=0)=>convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[
   {...common,name:'stats',...(packaged?{
-    modules:['stats-entry.mjs','stats-lifecycle-candidate.mjs'].map(path=>({type:'ESModule',path,contents:files[path]})),
+    modules:(packaged==='single'?['stats-gateway.mjs']:['stats-entry.mjs','stats-lifecycle-candidate.mjs']).map(path=>({type:'ESModule',path,contents:files[path]})),
     ratelimits:Object.fromEntries(['PRIVATE_ACCOUNT_LIMITER','PRIVATE_IP_LIMITER','PRIVATE_WRITE_LIMITER','PRIVATE_PRINT_LIMITER'].map((k,i)=>[k,{namespace_id:String(11+i),simple:{limit:60,period:60}}]))
    }:{script:script('stats')}),
    bindings:{QUEST_NATIVE_ENABLED:enabled,QUEST_VERSION:{id:version},PRIVATE_GATEWAY_ENABLED:'true',PRIVATE_LIFECYCLE_ENABLED:'true'},

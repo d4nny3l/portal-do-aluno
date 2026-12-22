@@ -40,7 +40,15 @@ export async function composePilot(){
    }};`
   ].join('\n');
   assert(!entry.includes('d04-v1')&&!legacy.includes('d04-v1'));
-  return {'stats-entry.mjs':entry,'stats-lifecycle-candidate.mjs':legacy,'auth-entry.mjs':auth};
+  // Dashboard may omit a new sidecar module. Keep all gateway statements
+  // byte-identical. Only exchange the static module boundary, never eval code.
+  const tail='export {\n  lifecycle_entry_default as default\n};\n';
+  const head="import legacy from './stats-lifecycle-candidate.mjs';\n";
+  assert(legacy.endsWith(tail)&&entry.startsWith(head));
+  assert.equal(entry.split('export default ').length,2);
+  const single=legacy.slice(0,-tail.length)+'export default (function(legacy){\n'+
+   entry.slice(head.length).replace('export default ','return ')+'\n})(lifecycle_entry_default);\n';
+  return {'stats-gateway.mjs':single,'stats-entry.mjs':entry,'stats-lifecycle-candidate.mjs':legacy,'auth-entry.mjs':auth};
  }finally{await rm(work,{recursive:true,force:true});}
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
