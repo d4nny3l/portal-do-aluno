@@ -1,3 +1,5 @@
+import {composePilot} from '../dec83-package.mjs';
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -10,14 +12,24 @@ const script=name=>readFileSync(new URL('../../../../'+name+'-worker/worker.js',
 const origin='https://d4nny3l.github.io',host='https://salta-stats.dannyel-moises.workers.dev';
 const scope='?institutionId=inst-norte&classId=turma-dois&periodId=periodo-dois';
 const api='/salta-questoes/api/';
-test('DEC83 | protected Workers serve the native pilot, never the administrative data',async t=>{
+for(const packaged of [false,true])test(packaged?'DEC83 | composed gateway preserves private assessments, administrative isolation and the pilot':'DEC83 | protected Workers serve the native pilot, never the administrative data',async t=>{
+ const files=packaged?await composePilot():null;
+ const privateCalls=[];
+ if(packaged)assert.equal(createHash('sha256').update(files['stats-entry.mjs']).digest('hex'),'75d06498450f8b08aebf9692c3c41f4a54d958138e25f051416f2f45ed10eb68');
  const {accounts,options}=nativeLoginFixture('const AUTH_API_URL = "https://local.invalid/auth";','https://local.invalid');
  const admin={user:'fixture-legacy',password:randomUUID(),challenge:accounts[0].challenge};
  const common={modules:true,compatibilityDate:'2026-09-29'};
  const config=(version,revision,enabled='true',offset=0)=>convertV4MiniflareOptions({host:'127.0.0.1',port:0,workers:[
-  {...common,name:'stats',script:script('stats'),bindings:{QUEST_NATIVE_ENABLED:enabled,QUEST_VERSION:{id:version}},
-   serviceBindings:{AUTH:'auth'},outboundService:()=>new Response(null,{status:403})},
-  {...common,...options,name:'auth',script:script('auth')+(offset?'\nconst now=Date.now;Date.now=()=>now()+'+offset+';':''),durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}},
+  {...common,name:'stats',...(packaged?{
+    modules:['stats-entry.mjs','stats-lifecycle-candidate.mjs'].map(path=>({type:'ESModule',path,contents:files[path]})),
+    ratelimits:Object.fromEntries(['PRIVATE_ACCOUNT_LIMITER','PRIVATE_IP_LIMITER','PRIVATE_WRITE_LIMITER','PRIVATE_PRINT_LIMITER'].map((k,i)=>[k,{namespace_id:String(11+i),simple:{limit:60,period:60}}]))
+   }:{script:script('stats')}),
+   bindings:{QUEST_NATIVE_ENABLED:enabled,QUEST_VERSION:{id:version},PRIVATE_GATEWAY_ENABLED:'true',PRIVATE_LIFECYCLE_ENABLED:'true'},
+   serviceBindings:{AUTH:'auth',PRIVATE_ASSESSMENTS:async req=>{
+    privateCalls.push([new URL(req.url).pathname,req.headers.get('X-Salta-Assessment-Lifecycle')]);
+    return Response.json({synthetic:true});
+   }},outboundService:()=>new Response(null,{status:403})},
+  {...common,...options,name:'auth',script:(packaged?files['auth-entry.mjs']:script('auth'))+(offset?'\nconst now=Date.now;Date.now=()=>now()+'+offset+';':''),durableObjects:{SESSIONS:{className:'SessionStore',useSQLite:true}},
    bindings:{...options.bindings,PROFESSOR_USER:admin.user,PROFESSOR_PASSWORD:admin.password,
     QUEST_NATIVE_ENABLED:enabled,QUEST_PILOT_REVISION:String(revision),QUEST_VERSION:{id:'auth-version'}}}
  ]});
@@ -54,6 +66,12 @@ test('DEC83 | protected Workers serve the native pilot, never the administrative
  assert.equal((await capability('')).status,401);
  for(const who of [a,b,c])for(const route of ['/diario/frequencia/contrato','/admin/acessos-alunos'])
   assert.equal((await send(route,who)).status,401);
+ if(packaged){
+  for(const who of [a,b,c])assert.equal((await send('/assessments/v1/session',who)).status,401);
+  assert.deepEqual(privateCalls,[]);
+  assert.equal((await send('/assessments/v1/session',owner)).status,200);
+  assert.deepEqual(privateCalls,[['/assessments/v1/session','salta-assessment-lifecycle-v1']]);
+ }
  const bind=async cookie=>{
   const cap=await capability(cookie);
   assert.equal(cap.status,200);
@@ -82,6 +100,11 @@ test('DEC83 | protected Workers serve the native pilot, never the administrative
  assert.equal((await capability(b)).status,200);
  await mf.setOptions(config('off',1,'false'));
  assert.equal((await capability(b)).status,404);
+ if(packaged){
+  assert.equal((await send('/auth/session',owner)).status,200);
+  assert.equal((await send('/assessments/v1/session',owner)).status,200);
+  assert.equal(privateCalls.length,2);
+ }
  await mf.setOptions(config('second',1));
  assert.equal((await capability(b)).status,403);
  await login(accounts[1],403);
