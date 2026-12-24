@@ -158,6 +158,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').spli
      return route.fulfill({headers,json:{ok:true,authenticated:true,questPilot:true,questAllowed:allowed}});
     if(u.href===stats+'/salta-questoes/api/capability'){
      calls++;
+     if(!allowed)return route.fulfill({headers,status:403,json:{error:'scope_denied'}});
      return route.fulfill({headers,json:{enabled:true,contract:'salta-questions-app-v1',scopes:[{institutionId:'inst-norte',classId:'turma-dois',periodId:'periodo-dois'}],continuity:'a'.repeat(64),draftRecovery:true}});
     }
     const type={html:'text/html; charset=utf-8',css:'text/css',mjs:'application/javascript',woff2:'font/woff2',svg:'image/svg+xml',png:'image/png'}[u.pathname.split('.').pop()];
@@ -178,7 +179,11 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').spli
     assert.equal(await p.locator('.qapp-entry').count(),0);
     assert.match(await p.locator('#modulesTitle').textContent(),/Sem acesso/);
    }
-   assert.equal(calls>0,allowed);
+   if(!allowed){
+    await p.getByText('Sem acesso ao Banco de Questões · permissão negada pelo serviço',{exact:true}).waitFor();
+    assert.equal(calls,1);
+    assert(await p.locator('[data-salta-questoes-app]').isHidden());
+   }else assert(calls>0);
    const dir=process.env.SALTA_QUESTOES_STAGE_CAPTURES;
    if(dir)await p.screenshot({path:dir+'/'+engine+'-pilot-'+width+'-'+allowed+'.png',fullPage:true,animations:'disabled'});
    if(allowed){
@@ -187,6 +192,67 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').spli
     if(dir)await p.screenshot({path:dir+'/'+engine+'-bank-'+width+'.png',fullPage:true,animations:'disabled'});
    }
    assert.deepEqual(errors,[]);
+   await ctx.close();
+  }
+ });
+}
+
+// Two ordinary Professor tabs sharing one browser context. A successful but
+// stale capability must never restore a draft after another tab changes login.
+for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').split(',')){
+ test(engine+' DEC83 | cross-tab invalidation precedes network completion',{timeout:90000},async t=>{
+  const stage=await startApp({nativeLogin:true,optIn:true,enabled:true,draftRecovery:true});
+  t.after(()=>stage.close());
+  const browser=await engines[engine].launch();
+  t.after(()=>browser.close());
+  for(const change of ['login','logout']){
+   const ctx=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:'block'});
+   const first=await ctx.newPage(),second=await ctx.newPage();
+   ctx.setDefaultTimeout(10000);
+   await ctx.route('**/*',route=>{
+    const u=new URL(route.request().url());
+    if(u.origin===stage.origin)return route.continue();
+    if(u.href==='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit')
+     return route.fulfill({contentType:'application/javascript',body:
+      'let widget;window.turnstile={render:(_,w)=>{widget=w;return 1},reset:()=>{},execute:()=>widget.callback('+JSON.stringify(stage.account.challenge)+')}'});
+    return route.abort();
+   });
+   const prepare=async(p,i)=>{
+    await p.goto(stage.pageUrl);
+    await p.fill('#usuario',stage.accounts[i].user);
+    await p.fill('#senha',stage.accounts[i].password);
+   };
+   if(change==='login')await prepare(second,2);
+   await prepare(first,0);
+   await first.click('#loginForm button');
+   await first.click('.qapp-entry');
+   await first.selectOption('#qapp-scope',{label:'inst-norte · turma-dois · periodo-dois'});
+   await first.getByLabel('Título do novo rascunho',{exact:true}).fill('DEC83 '+change);
+   await first.getByRole('button',{name:'Criar rascunho'}).click();
+   await first.getByText('Salvo · versão 1',{exact:true}).waitFor();
+   if(change==='logout'){
+    await second.goto(stage.pageUrl);
+    await second.locator('#sair').waitFor();
+   }
+   const held=Promise.withResolvers(),release=Promise.withResolvers();
+   stage.hold(async({u,result})=>{
+    if(u.pathname.endsWith('/capability')&&result.ok){held.resolve();await release.promise;}
+   });
+   try{
+    await first.bringToFront();
+    await first.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await held.promise;
+    await second.route('**/auth/'+change,route=>route.abort());
+    await second.click(change==='login'?'#loginForm button':'#sair');
+    await first.getByText(/Sessão alterada em outra aba/).waitFor();
+    assert(await first.locator('#appShell').isHidden());
+    assert.equal(await first.locator('#qapp-code').textContent(),'');
+   }finally{stage.hold(null);release.resolve();}
+   await first.bringToFront();
+   await first.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   await first.getByText(/Sessão alterada em outra aba/).waitFor();
+   assert(await first.locator('[data-salta-questoes-app]').isHidden());
+   assert.equal(await first.locator('.qapp-entry').count(),0);
    await ctx.close();
   }
  });
