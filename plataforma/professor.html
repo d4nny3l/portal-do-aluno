@@ -160,9 +160,18 @@ function announceChange(){
     try{localStorage.setItem(sessionNotice,crypto.randomUUID())}catch{}
     channel?.postMessage("invalidate");
 }
+async function changeSession(operation){
+    const run=async()=>{
+        if(invalidated)throw Error("Sessão alterada em outra aba.");
+        announceChange();
+        try{return await operation()}finally{announceChange()}
+    };
+    return navigator.locks ? navigator.locks.request(sessionNotice,run) : run();
+}
 function invalidatePanel(){
     const shell=document.getElementById("appShell");
-    if(invalidated || (shell.hidden && !document.getElementById("loginScreen").hidden &&
+    if(invalidated || (shell.hidden && document.getElementById("sessionLoading").hidden &&
+       !document.getElementById("loginScreen").hidden &&
        !document.querySelector("#loginForm button").disabled))return;
     invalidated=true;
     shell.hidden=true;
@@ -175,7 +184,14 @@ function invalidatePanel(){
 channel?.addEventListener("message",e=>{if(e.data==="invalidate")invalidatePanel()});
 window.addEventListener("storage",e=>{if(e.key===sessionNotice)invalidatePanel()});
 window.addEventListener("pageshow",e=>{if(e.persisted)invalidatePanel()});
-document.getElementById("sair").addEventListener("click",announceChange,{capture:true});
+function checkOnLoad(){
+    if(!navigator.locks)return verificarSessao();
+    // A reload during a login/logout must not recover the previous cookie.
+    return navigator.locks.request(sessionNotice,{mode:"shared",ifAvailable:true},lock=>{
+        if(!lock)invalidatePanel();
+        else void verificarSessao();
+    });
+}
 // End DEC83 session boundary
 function mostrarPainel(dados){
     if(invalidated)return;
@@ -248,18 +264,17 @@ document.getElementById("loginForm").addEventListener("submit",async event=>{
     }
 
     if(invalidated)return;
-    announceChange();
     erro.style.display="none";
     botao.disabled=true;
     botao.innerHTML='<span class="login-button-loading"><span class="login-button-spinner" aria-hidden="true"></span>Entrando…</span>';
 
     try{
-        const resposta=await fetch(AUTH_API_URL+"/login",{
+        const resposta=await changeSession(async()=>fetch(AUTH_API_URL+"/login",{
             method:"POST",
             headers:{"Content-Type":"application/json"},
             credentials:"include",
             body:JSON.stringify({username:usuario,password:senha,turnstileToken:await obterTokenTurnstile()})
-        });
+        }));
 
         const dados=await resposta.json().catch(()=>({}));
 
@@ -281,7 +296,7 @@ document.getElementById("loginForm").addEventListener("submit",async event=>{
 
 document.getElementById("sair").addEventListener("click",async()=>{
     try{
-        await fetch(AUTH_API_URL+"/logout",{method:"POST",credentials:"include"});
+        await changeSession(()=>fetch(AUTH_API_URL+"/logout",{method:"POST",credentials:"include"}));
     }catch(e){
         // Mesmo que a rede falhe, encerramos a sessão na interface.
     }
@@ -290,7 +305,7 @@ document.getElementById("sair").addEventListener("click",async()=>{
 });
 
 
-verificarSessao();
+checkOnLoad();
 </script>
 </body>
 </html>

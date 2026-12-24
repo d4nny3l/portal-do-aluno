@@ -15,11 +15,15 @@ test('Professor preserves exact archived shell, inert mount and pinned DEC83 pil
  // Keep both byte identities. Reverse only the reviewed pilot additions,
  // then apply the original exact comparison against the immutable archive.
  const sha=s=>createHash('sha256').update(s).digest('hex');
- assert.equal(sha(active),'2cd9ca4d12a6585d047ba5c9038f7fa2256bc57ecedd6f1794c4062627b7994f');
+ assert.equal(sha(active),'fef7051774ebd4c7694d7a362459b5b87319fe1eea94bba9f3cc04a6e6fe5749');
  const reviewed=active
   .replace(/\/\/ DEC83 session boundary[\s\S]*?\/\/ End DEC83 session boundary\n/,'')
   .replaceAll('    if(invalidated)return;\n','')
-  .replace('    announceChange();\n','')
+  .replace('changeSession(async()=>fetch','fetch')
+  .replace('changeSession(()=>fetch','fetch')
+  .replace('obterTokenTurnstile()})\n        }));','obterTokenTurnstile()})\n        });')
+  .replace('"/logout",{method:"POST",credentials:"include"}));','"/logout",{method:"POST",credentials:"include"});')
+  .replace('checkOnLoad();','verificarSessao();')
   .replace(/\}else\{\n            \/\/ Confirm the service denial[\s\S]*?\n        \}/,'}');
  assert.equal(sha(reviewed),'35a6d30f7438f02fb548c7cc69ed0da7798f5dbc65bc5be559232cda097397e0');
  const prior=reviewed

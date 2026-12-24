@@ -205,7 +205,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').spli
   t.after(()=>stage.close());
   const browser=await engines[engine].launch();
   t.after(()=>browser.close());
-  for(const change of ['login','logout']){
+  for(const change of ['login','logout','reload']){
    const ctx=await browser.newContext({ignoreHTTPSErrors:true,serviceWorkers:'block'});
    const first=await ctx.newPage(),second=await ctx.newPage();
    ctx.setDefaultTimeout(10000);
@@ -222,7 +222,7 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').spli
     await p.fill('#usuario',stage.accounts[i].user);
     await p.fill('#senha',stage.accounts[i].password);
    };
-   if(change==='login')await prepare(second,2);
+   if(change!=='logout')await prepare(second,2);
    await prepare(first,0);
    await first.click('#loginForm button');
    await first.click('.qapp-entry');
@@ -238,16 +238,30 @@ for(const engine of (process.env.SALTA_BROWSERS??'chromium,firefox,webkit').spli
    stage.hold(async({u,result})=>{
     if(u.pathname.endsWith('/capability')&&result.ok){held.resolve();await release.promise;}
    });
+   const post=Promise.withResolvers(),finish=Promise.withResolvers();
    try{
     await first.bringToFront();
     await first.evaluate(()=>window.dispatchEvent(new Event('focus')));
     await held.promise;
-    await second.route('**/auth/'+change,route=>route.abort());
-    await second.click(change==='login'?'#loginForm button':'#sair');
+    if(change==='reload'){
+     await second.route('**/auth/login',async route=>{
+      post.resolve();await finish.promise;await route.continue();
+     });
+    }else await second.route('**/auth/'+change,route=>route.abort());
+    await second.click(change==='logout'?'#sair':'#loginForm button');
     await first.getByText(/Sessão alterada em outra aba/).waitFor();
     assert(await first.locator('#appShell').isHidden());
     assert.equal(await first.locator('#qapp-code').textContent(),'');
-   }finally{stage.hold(null);release.resolve();}
+    if(change==='reload'){
+     await post.promise;
+     await first.reload({waitUntil:'domcontentloaded'});
+     await first.getByText(/Sessão alterada em outra aba/).waitFor();
+     assert(await first.locator('#appShell').isHidden());
+     const denied=second.waitForResponse(stage.origin+'/salta-questoes/api/capability');
+     finish.resolve();
+     assert.equal((await denied).status(),403);
+    }
+   }finally{stage.hold(null);release.resolve();finish.resolve();}
    await first.bringToFront();
    await first.evaluate(()=>window.dispatchEvent(new Event('focus')));
    await first.getByText(/Sessão alterada em outra aba/).waitFor();
