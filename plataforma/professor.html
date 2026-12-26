@@ -71,6 +71,8 @@ h1{margin:0;color:#303451;font-size:25px;letter-spacing:-.8px;font-weight:800}.p
 @media(max-width:760px){:root{--header-height:62px}.topbar-left{width:auto;flex:1;border:0;padding:0 15px}.topbar-right{padding:0 14px}.menu-toggle{display:grid}.top-context{display:none}.sidebar{top:var(--header-height);transform:translateX(-105%);box-shadow:12px 0 35px rgba(45,46,85,.08)}body.sidebar-open .sidebar{transform:translateX(0)}body.sidebar-open .mobile-overlay{display:block}.main{margin-left:0;max-width:100%;padding:calc(var(--header-height) + 22px) 18px 22px}.overview-grid{gap:9px}.overview-card{padding:12px 10px;gap:9px}.overview-icon{width:32px;height:32px;flex-basis:32px}.overview-info strong{font-size:12px}.bottom-note{align-items:flex-start;flex-direction:column}.bottom-note .platform-link{align-self:flex-start}.login-topbar{padding:0 18px}}
 @media(max-width:520px){.brand-sub{font-size:8px}.topbar-right{gap:5px}.platform-link{padding:8px 9px;font-size:9px}.platform-link svg{display:none}.page-heading{align-items:flex-start;flex-direction:column;gap:12px}.page-heading .logout{align-self:flex-start}.overview-grid{grid-template-columns:1fr}.overview-card{min-height:72px;padding:10px 13px}.section-head{align-items:flex-start}.footer{flex-direction:column;gap:5px}.login-card{padding:28px 23px 23px;border-radius:15px}.login-screen{padding-left:14px;padding-right:14px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+body.salta6.quest-pilot :is(.teacher-shell-sidebar,.teacher-shell-toggle,.teacher-shell-overlay,.teacher-shell-context){display:none!important}
+body.salta6.quest-pilot #inicio.main{margin-left:0!important;max-width:100%!important}
 </style>
 <link rel="stylesheet" href="./salta-visual/foundation.css?v=20261128">
 </head>
@@ -150,7 +152,73 @@ async function obterTokenTurnstile(){
     return new Promise((resolve,reject)=>{turnstilePending={resolve,reject};window.turnstile.execute(turnstileWidgetId);setTimeout(()=>{if(turnstilePending?.reject===reject){turnstilePending=null;reject(new Error("A verificação demorou demais. Tente novamente."))}},30000)});
 }
 
-function mostrarPainel(){
+// DEC83 session boundary. Messages invalidate only and never grant access.
+const sessionNotice="salta.professor.session-change";
+let channel=null,invalidated=false;
+try{channel=new BroadcastChannel(sessionNotice)}catch{}
+function announceChange(){
+    try{localStorage.setItem(sessionNotice,crypto.randomUUID())}catch{}
+    channel?.postMessage("invalidate");
+}
+async function changeSession(operation){
+    const run=async()=>{
+        if(invalidated)throw Error("Sessão alterada em outra aba.");
+        announceChange();
+        try{return await operation()}finally{announceChange()}
+    };
+    return navigator.locks ? navigator.locks.request(sessionNotice,run) : run();
+}
+function invalidatePanel(){
+    const shell=document.getElementById("appShell");
+    if(invalidated || (shell.hidden && document.getElementById("sessionLoading").hidden &&
+       !document.getElementById("loginScreen").hidden &&
+       !document.querySelector("#loginForm button").disabled))return;
+    invalidated=true;
+    shell.hidden=true;
+    document.querySelector("[data-salta-questoes-app]").hidden=true;
+    document.getElementById("loginScreen").hidden=true;
+    const notice=document.getElementById("sessionLoading");
+    notice.textContent="Sessão alterada em outra aba. Atualize a página para continuar.";
+    notice.hidden=false;
+}
+channel?.addEventListener("message",e=>{if(e.data==="invalidate")invalidatePanel()});
+window.addEventListener("storage",e=>{if(e.key===sessionNotice)invalidatePanel()});
+window.addEventListener("pageshow",e=>{if(e.persisted)invalidatePanel()});
+function checkOnLoad(){
+    if(!navigator.locks)return verificarSessao();
+    // A reload during a login/logout must not recover the previous cookie.
+    return navigator.locks.request(sessionNotice,{mode:"shared",ifAvailable:true},lock=>{
+        if(!lock)invalidatePanel();
+        else void verificarSessao();
+    });
+}
+// End DEC83 session boundary
+function mostrarPainel(dados){
+    if(invalidated)return;
+    if(dados?.questPilot===true){
+        // The server decides access. Remove unrelated administrative navigation.
+        document.querySelector(".modules-grid").replaceChildren();
+        document.body.classList.add("quest-pilot");
+        const titulo=document.getElementById("modulesTitle");
+        titulo.textContent=dados.questAllowed===true?"Questões · use apenas dados fictícios":"Sem acesso ao Banco de Questões";
+        if(dados.questAllowed===true){
+            const style=document.createElement("link");
+            style.rel="stylesheet";
+            style.href="./salta-questoes/app/app.css";
+            document.head.append(style);
+            import("./salta-questoes/app/bootstrap.mjs?v=dec83").catch(()=>{
+                titulo.textContent="Não foi possível carregar o Banco de Questões.";
+            });
+        }else{
+            // Confirm the service denial using the current cookie. Never render data here.
+            fetch(AUTH_API_URL.replace(/\/auth$/,"")+"/salta-questoes/api/capability",{
+                credentials:"include",cache:"no-store",redirect:"error",headers:{Accept:"application/json"}
+            }).then(async response=>{
+                if(response.status!==403 || (await response.json()).error!=="scope_denied")throw Error();
+                if(!invalidated)titulo.textContent="Sem acesso ao Banco de Questões · permissão negada pelo serviço";
+            }).catch(()=>{if(!invalidated)titulo.textContent="Sem acesso ao Banco de Questões · permissão não confirmada"});
+        }
+    }
     document.getElementById("sessionLoading").hidden=true;
     document.getElementById("loginScreen").hidden=true;
     document.getElementById("appShell").hidden=false;
@@ -158,6 +226,7 @@ function mostrarPainel(){
 }
 
 function mostrarLogin(mensagem=""){
+    if(invalidated)return;
     document.getElementById("sessionLoading").hidden=true;
     document.getElementById("loginScreen").hidden=false;
     document.getElementById("appShell").hidden=true;
@@ -172,9 +241,9 @@ function limparTokensLegados(){ localStorage.removeItem(SESSION_KEY); sessionSto
 async function verificarSessao(){
     limparTokensLegados();
     try{
-        const resposta=await fetch(AUTH_API_URL+"/session",{method:"GET",credentials:"include",cache:"no-store"});
+        const resposta=await fetch(AUTH_API_URL+"/session",{method:"GET",headers:{Accept:"application/vnd.salta.professor+json, application/json"},credentials:"include",cache:"no-store"});
         const dados=await resposta.json().catch(()=>({}));
-        if(resposta.ok&&dados.authenticated) mostrarPainel();
+        if(resposta.ok&&dados.authenticated) mostrarPainel(dados);
         else mostrarLogin();
     }catch(e){
         mostrarLogin("Não foi possível verificar a sessão. Tente novamente.");
@@ -194,17 +263,18 @@ document.getElementById("loginForm").addEventListener("submit",async event=>{
         return;
     }
 
+    if(invalidated)return;
     erro.style.display="none";
     botao.disabled=true;
     botao.innerHTML='<span class="login-button-loading"><span class="login-button-spinner" aria-hidden="true"></span>Entrando…</span>';
 
     try{
-        const resposta=await fetch(AUTH_API_URL+"/login",{
+        const resposta=await changeSession(async()=>fetch(AUTH_API_URL+"/login",{
             method:"POST",
             headers:{"Content-Type":"application/json"},
             credentials:"include",
             body:JSON.stringify({username:usuario,password:senha,turnstileToken:await obterTokenTurnstile()})
-        });
+        }));
 
         const dados=await resposta.json().catch(()=>({}));
 
@@ -214,7 +284,7 @@ document.getElementById("loginForm").addEventListener("submit",async event=>{
         }
 
         limparTokensLegados();
-        mostrarPainel();
+        mostrarPainel(dados);
     }catch(e){
         mostrarLogin(e?.message || "Não foi possível conectar ao servidor de autenticação.");
     }finally{
@@ -226,7 +296,7 @@ document.getElementById("loginForm").addEventListener("submit",async event=>{
 
 document.getElementById("sair").addEventListener("click",async()=>{
     try{
-        await fetch(AUTH_API_URL+"/logout",{method:"POST",credentials:"include"});
+        await changeSession(()=>fetch(AUTH_API_URL+"/logout",{method:"POST",credentials:"include"}));
     }catch(e){
         // Mesmo que a rede falhe, encerramos a sessão na interface.
     }
@@ -235,7 +305,7 @@ document.getElementById("sair").addEventListener("click",async()=>{
 });
 
 
-verificarSessao();
+checkOnLoad();
 </script>
 </body>
 </html>

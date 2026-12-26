@@ -20,3 +20,6 @@ simple = { limit = 12, period = 60 }
 name = "LOGIN_ACCOUNT_LIMITER"
 namespace_id = "21061102"
 simple = { limit = 20, period = 60 }
+
+[version_metadata]
+binding = "QUEST_VERSION"

@@ -57,8 +57,13 @@ async function proxyAuth(request, env, url) {
     return json({ ok: false, error: "Origem não autorizada." }, request, 403);
   }
   if (!env.AUTH) return json({ ok: false, error: "Serviço de autenticação indisponível." }, request, 503);
-  const target = new URL("https://salta-auth" + route);
+  // Only the Professor panel asks for the pilot representation. Legacy
+  // consumers must receive administrative session status exclusively.
+  const panel = route !== "/session" || request.headers.get("Accept")==="application/vnd.salta.professor+json, application/json";
+  const pilot = panel && env.QUEST_NATIVE_ENABLED==='true' && env.QUEST_VERSION?.id && origin==='https://d4nny3l.github.io';
+  const target = new URL("https://salta-auth" + (pilot ? "/professor" : "") + route);
   const upstream = new Request(target, request);
+  if(pilot) upstream.headers.set('X-Salta-Stats-Version',env.QUEST_VERSION.id);
   const response = await env.AUTH.fetch(upstream);
   const headers = new Headers(response.headers);
   for (const [key, value] of Object.entries(corsHeaders(request))) headers.set(key, value);
@@ -2923,6 +2928,8 @@ async function handleDiarioRequest(request, env, url) {
 
 export default {
   async fetch(request, env) {
+    const endpoint = new URL(request.url);
+    if(endpoint.pathname.startsWith('/salta-questoes/api/'))return questProxy(request,env,endpoint);
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders(request) });
     }
@@ -3173,3 +3180,29 @@ export default {
     }
   }
 };
+
+// DEC83: only the fixed Professor origin, with the original HttpOnly session.
+async function questProxy(request,env,url){
+ const portal='https://d4nny3l.github.io';
+ const headers={'Vary':'Origin, Access-Control-Request-Headers, Access-Control-Request-Method','Cache-Control':'no-store, private'};
+ if(request.headers.get('Origin')!==portal||request.headers.has('Authorization'))
+  return new Response(null,{status:403,headers});
+ headers['Access-Control-Allow-Origin']=portal;
+ headers['Access-Control-Allow-Credentials']='true';
+ if(env.QUEST_NATIVE_ENABLED!=='true'||!env.QUEST_VERSION?.id||!env.AUTH)return new Response(null,{status:404,headers});
+ const op=url.pathname.slice('/salta-questoes/api/'.length);
+ const method=['draft/create','draft/save','draft/autosave'].includes(op)?'POST':
+  ['capability','drafts','draft','catalog/search','catalog/item','compatible/item'].includes(op)?'GET':null;
+ if(!method)return new Response(null,{status:404,headers});
+ if(request.method==='OPTIONS'){
+  const keys=(request.headers.get('Access-Control-Request-Headers')||'').toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
+  if(request.headers.get('Access-Control-Request-Method')!==method||keys.some(k=>!['content-type','x-salta-continuity'].includes(k)))
+   return new Response(null,{status:403,headers});
+  return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':method,'Access-Control-Allow-Headers':'Content-Type, X-Salta-Continuity'}});
+ }
+ if(request.method!==method)return new Response(null,{status:405,headers});
+ const upstream=new Request('https://salta-auth'+url.pathname+url.search,request);
+ upstream.headers.set('X-Salta-Stats-Version',env.QUEST_VERSION.id);
+ const result=await env.AUTH.fetch(upstream);
+ return new Response(result.body,{status:result.status,headers:{...headers,'Content-Type':'application/json','X-Content-Type-Options':'nosniff'}});
+}

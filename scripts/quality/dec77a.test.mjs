@@ -13,14 +13,29 @@ const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const git=(cwd,...args)=>execFileSync('git',['--no-replace-objects',...args],{cwd,stdio:'pipe'});
 
 test('DEC77-A: verificador revisado e fonte de frequência têm identidade independente',()=>{
-  assert.equal(digest(readFileSync(join(root,'scripts/verify-e3-03-scope.mjs'))),
+  assert.equal(digest(git(root,'show','0f7da9c863afc656f992660fbf4d32adeb4c0bec:scripts/verify-e3-03-scope.mjs')),
     '73cb14b7e9bd749b8e421b64fbf76c23e219493fc9dd1f0f2496fd2d7e1377af');
   const previous=git(root,'show','ee047bfe506ce3830199574765b743400b47e245:stats-worker/worker.js');
   assert.equal(digest(previous),'0cb758af08663d3b745709ee8f0668a5a0ebebd4f411204056a524e5235a8df3');
-  const actual=readFileSync(join(root,'stats-worker/worker.js'));
+  const actual=git(root,'show','0f7da9c863afc656f992660fbf4d32adeb4c0bec:stats-worker/worker.js');
   assert.equal(digest(actual),'3821eb684344e68f741dfc3e61dd4fa335a5b2f2ab07bfb11f7e4aa24beb5fe0');
   assert.deepEqual(actual,Buffer.from(previous.toString().replace(
     'nome:turma.name},ocorrencias},request);','nome:turma.name},ocorrencias:occurrences},request);')));
+});
+
+test('DEC83: independent SHA-256 of every maintained object and guard',()=>{
+  const expected={
+    'auth-worker/worker.js':'551b9ff0927c6a116ac7d086f1afa4a212440b2fad6484a9881593e105f90c1f',
+    'auth-worker/wrangler.toml':'ad40a8d134e0b68e277587913e37aebd5c6df8230e7a428bd7c7341ad2dd5175',
+    'stats-worker/worker.js':'ab27379bb3ca51b5d2c92ae75be83fad8f76d7ade7e52863646b529d2b3508cf',
+    'stats-worker/wrangler.toml':'5bf5784ec509f29b4fdd11636eba431356acfa555bd40a81b6312b8c2d625364',
+    'corretor/v2/scan-safe/tests/protected-sources.test.mjs':'49a339a626fcc7cfde1547a767026762550effe22a23b5f9a121022d51fc081d',
+    'scripts/verify-e3-03-scope.mjs':'c132e36ead9a81831f5a6147a473f400488198a45674c8af6569f6ee78d7fa15',
+  };
+  for(const [path,sha] of Object.entries(expected)){
+    assert.equal(digest(readFileSync(join(root,path))),sha,path);
+    assert.equal(digest(git(root,'show','HEAD:'+path)),sha,path);
+  }
 });
 
 test('DEC77-A: somente B substitui A entre as 20 referências homologadas',()=>{
@@ -51,7 +66,7 @@ test('DEC77-A: rejeita edição adicional nos dois arquivos, inclusive após com
     git(root,'worktree','add','--detach',cwd,head);
     added=true;
     assert.equal(run().status,0);
-    for(const file of ['stats-worker/worker.js','corretor/v2/scan-safe/tests/protected-sources.test.mjs']){
+    for(const file of ['auth-worker/worker.js', 'auth-worker/wrangler.toml', 'stats-worker/worker.js', 'stats-worker/wrangler.toml', 'corretor/v2/scan-safe/tests/protected-sources.test.mjs']){
       appendFileSync(join(cwd,file),'\n// contraprova sintética DEC77-A\n');
       reject(/E303 published protected worktree bytes changed/);
       git(cwd,'add','--',file);

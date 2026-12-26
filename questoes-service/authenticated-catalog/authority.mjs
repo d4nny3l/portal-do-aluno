@@ -30,7 +30,8 @@ export async function authenticate(env,cookie){
  try{res=await env.QUESTOES_AUTH.fetch(new Request('https://salta-auth/session',{
    method:'GET',headers:{Cookie:cookie,Accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(4000)
  }));}catch{deny(503,'auth_unavailable');}
- if(res.status===401||res.status===403)deny(401,'session_required');
+ if(res.status===401)deny(401,'session_required');
+ if(res.status===403)deny(403,'scope_denied');
  if(res.status!==200||res.headers.get('Content-Type')?.split(';')[0].trim()!=='application/json')deny(503,'auth_unavailable');
  const s=await res.json().catch(()=>null);
  if(s?.ok!==true||s.authenticated!==true||typeof s.user!=='string'||s.user.length<1||s.user.length>120||

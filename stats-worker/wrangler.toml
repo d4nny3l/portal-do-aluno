@@ -16,3 +16,6 @@ database_id = "44259972-59ed-4ef7-8db8-4fc442e1b90c"
 [[services]]
 binding = "AUTH"
 service = "salta-auth"
+
+[version_metadata]
+binding = "QUEST_VERSION"
